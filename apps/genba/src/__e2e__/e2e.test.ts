@@ -569,7 +569,7 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         agentEvents().find((event) => event['event'] === 'hang'),
       );
 
-      genba('scale', '0');
+      genba('scale', '0', '--force');
 
       expect(() => process.kill(hang['pid'] as number, 0)).toThrow();
       expect(orderOf('scale-down').steps[0]).toMatchObject({
@@ -578,6 +578,34 @@ describe('standalone genba on a fresh non-Bun repo', () => {
       });
       genba('scale', '1');
       expect((await settled('scale-down')).order.status).toBe('delivered');
+    },
+    SETTLE_MS,
+  );
+
+  it(
+    'drains a running cell on scale down so its active job finishes before exit',
+    async () => {
+      genba('orders', 'import', addOrder('scale-drain', 'Add a note.'));
+      await eventually(() => {
+        const queue = JSON.parse(genba('queue', '--json')) as {
+          cells: { cellId: string; state: string }[];
+        };
+        return queue.cells.find((cell) => cell.state === 'running');
+      });
+
+      genba('scale', '0');
+
+      const queueAfter = JSON.parse(genba('queue', '--json')) as {
+        desired: number;
+      };
+      expect(queueAfter.desired).toBe(0);
+      expect((await settled('scale-drain')).order.status).toBe('delivered');
+      await eventually(() => {
+        const queue = JSON.parse(genba('queue', '--json')) as {
+          cells: unknown[];
+        };
+        return queue.cells.length === 0 ? true : undefined;
+      });
     },
     SETTLE_MS,
   );

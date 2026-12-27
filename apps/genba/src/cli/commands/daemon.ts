@@ -43,10 +43,14 @@ export const runStart = async (
 export const runScale = async (
   deps: CliDeps,
   requested: string,
+  options: { force?: boolean } = {},
 ): Promise<number> => {
   const count = countOf(requested);
   const { api } = await requireDaemon(deps);
-  await api.request('POST', '/cells/scale', { count });
+  await api.request('POST', '/cells/scale', {
+    count,
+    ...(options.force ? { force: true } : {}),
+  });
   deps.out(`scaled to ${count} cell(s)`);
   return EXIT.ok;
 };

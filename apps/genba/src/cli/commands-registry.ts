@@ -38,7 +38,7 @@ export const USAGE = `usage: genba <command>
                                install or update genba herdr-app mods (--sidebar adds grouped UI)
   test pr [--json]             open and update a real PR and issue (skips git hooks)
   start [cells]                start the daemon with N cells
-  scale <cells>                change the number of cells
+  scale <cells> [--force]      change the number of cells (--force kills running cells)
   stop                         stop cells and the daemon
   orders inbox [--json]        list orders/*.md against daemon queue and lines
   orders create --title <title> [--slug <slug>] [--line <line>] [--priority <p>] [--parent <slug>] [--type <t>] [--body <text> | --body-stdin] [--import] [--json]
@@ -169,12 +169,16 @@ const commandsList = (): readonly CommandEntry[] => [
   defineCommand(['start'], {}, (deps, { positionals }) =>
     positionals.length <= 1 ? runStart(deps, positionals[0]) : null,
   ),
-  defineCommand(['scale'], {}, (deps, { positionals }) => {
-    const [count] = positionals;
-    return positionals.length === 1 && count !== undefined
-      ? runScale(deps, count)
-      : null;
-  }),
+  defineCommand(
+    ['scale'],
+    { force: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) => {
+      const [count] = positionals;
+      return positionals.length === 1 && count !== undefined
+        ? runScale(deps, count, { force: Boolean(values.force) })
+        : null;
+    },
+  ),
   defineCommand(['stop'], {}, (deps, { positionals }) =>
     positionals.length === 0 ? runStop(deps) : null,
   ),

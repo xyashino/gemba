@@ -104,7 +104,11 @@ describe('genba queue', () => {
 
     expect(code).toBe(EXIT.ok);
     expect(daemon.paths).toEqual(['/orders?limit=100&cursor=0&since=7d']);
-    const parsed = JSON.parse(out.join('\n')) as { orders: OrderSummary[] };
+    const parsed = JSON.parse(out.join('\n')) as {
+      desired: number;
+      orders: OrderSummary[];
+    };
+    expect(parsed.desired).toBe(1);
     expect(parsed.orders.map((o) => o.slug)).toEqual([
       'order-6',
       'order-5',
@@ -149,7 +153,11 @@ describe('genba queue', () => {
     expect(daemon.paths).toEqual([
       '/orders?limit=100&cursor=0&since=30d&until=2026-12-25',
     ]);
-    const parsed = JSON.parse(out.join('\n')) as { orders: OrderSummary[] };
+    const parsed = JSON.parse(out.join('\n')) as {
+      desired: number;
+      orders: OrderSummary[];
+    };
+    expect(parsed.desired).toBe(1);
     expect(parsed.orders.map((o) => o.slug)).toEqual(['c', 'b']);
   });
 

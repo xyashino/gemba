@@ -41,7 +41,7 @@ export type RunnerProcess = z.infer<typeof runnerSchema>;
 export type CellView = {
   cellId: string;
   pid: number;
-  state: 'idle' | 'running';
+  state: 'idle' | 'running' | 'draining';
   jobId: string | null;
   startedAt: string;
 };
@@ -62,7 +62,7 @@ export type SupervisorDeps = {
 export type Supervisor = {
   /** kills what a previous daemon left behind, then requeues its jobs */
   recover(): Promise<void>;
-  scale(count: number): Promise<void>;
+  scale(count: number, options?: { force?: boolean }): Promise<void>;
   /** one health pass: bury dead Cells, then respawn up to the target */
   reconcile(): Promise<void>;
   status(): { desired: number; crashLoop: boolean; cells: CellView[] };
@@ -267,10 +267,59 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
     }
   };
 
-  // The highest names go first, so what remains is always cell_1 to cell_N.
-  const trim = async (): Promise<void> => {
+  const sortedAsc = (list: Entry[]): Entry[] =>
+    [...list].sort((a, b) => slotOf(a.cellId)! - slotOf(b.cellId)!);
+
+  const sortedDesc = (list: Entry[]): Entry[] =>
+    [...list].sort((a, b) => slotOf(b.cellId)! - slotOf(a.cellId)!);
+
+  // Stops excess idle cells first, then drains (or force-kills) excess running cells.
+  const trim = async (force: boolean): Promise<void> => {
+    if (force) {
+      for (const entry of sortedDesc([...cells.values()])) {
+        if (slotOf(entry.cellId)! > desired) await stopCell(entry);
+      }
+      return;
+    }
+    const idleEntries = sortedDesc(
+      [...cells.values()].filter((entry) => jobOf(entry.cellId) === undefined),
+    );
+    for (const entry of idleEntries) {
+      if (cells.size <= desired && !entry.stopping) continue;
+      await stopCell(entry);
+      await homes.close(entry.cellId);
+      crashed.delete(entry.cellId);
+    }
+    const running = [...cells.values()].filter(
+      (entry) => jobOf(entry.cellId) !== undefined,
+    );
+    const active = running.filter((entry) => !entry.stopping);
+    if (active.length < desired) {
+      let need = desired - active.length;
+      for (const entry of sortedAsc(running.filter((e) => e.stopping))) {
+        if (need === 0) break;
+        entry.stopping = false;
+        need -= 1;
+      }
+      changed();
+      return;
+    }
+    let excess = active.length - desired;
+    if (excess === 0) return;
+    for (const entry of sortedDesc(active)) {
+      if (excess === 0) break;
+      entry.stopping = true;
+      excess -= 1;
+    }
+    changed();
+  };
+
+  const reapDrained = async (): Promise<void> => {
     for (const entry of Array.from(cells.values())) {
-      if (slotOf(entry.cellId)! > desired) await stopCell(entry);
+      if (!entry.stopping || jobOf(entry.cellId) !== undefined) continue;
+      await stopCell(entry);
+      await homes.close(entry.cellId);
+      crashed.delete(entry.cellId);
     }
   };
 
@@ -304,20 +353,21 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
         }
         await persist();
       }),
-    scale: (count) =>
+    scale: (count, options = {}) =>
       exclusive(async () => {
         desired = count;
         exits = [];
         crashLoop = false;
         nextSpawnAt = 0;
         await bury();
-        await trim();
+        await trim(options.force ?? false);
         await purge(count);
         await fill();
       }),
     reconcile: () =>
       exclusive(async () => {
         await bury();
+        await reapDrained();
         await fill();
       }),
     status: () => ({
@@ -328,7 +378,11 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
         return {
           cellId: entry.cellId,
           pid: entry.pid,
-          state: job === undefined ? 'idle' : 'running',
+          state: entry.stopping
+            ? 'draining'
+            : job === undefined
+              ? 'idle'
+              : 'running',
           jobId: job?.id ?? null,
           startedAt: entry.startedAt,
         };
@@ -355,7 +409,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       exclusive(async () => {
         desired = 0;
         await bury();
-        await trim();
+        await trim(true);
         await purge(0);
       }),
   };

@@ -27,7 +27,7 @@ const cellEventBodySchema = z.object({
 const cellViewSchema = z.object({
   cellId: z.string().min(1),
   pid: z.number().int().positive(),
-  state: z.enum(['idle', 'running']),
+  state: z.enum(['idle', 'running', 'draining']),
   jobId: z.string().nullable(),
   startedAt: z.string().min(1),
 });
@@ -122,7 +122,12 @@ export const healthContract = {
 } satisfies ZodContract;
 
 export const scaleCellsContract = {
-  in: { body: z.object({ count: z.number().int().min(0).max(32) }) },
+  in: {
+    body: z.object({
+      count: z.number().int().min(0).max(32),
+      force: z.boolean().optional(),
+    }),
+  },
   out: {
     200: z.object({ code: z.literal(200), ...fleetShape }),
     409: errorResponse(409, 'invalid_state'),

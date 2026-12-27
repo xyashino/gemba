@@ -232,4 +232,104 @@ describe('herdr workspaces', () => {
       ['rm', 't2'],
     ]);
   });
+
+  it('spawns a detached logs terminal when none is live', async () => {
+    const { port, calls } = hcWith([]);
+
+    await port.ensure('genba:my proj-abc123:cell_1', [
+      'genba',
+      'watch',
+      '--full',
+      '--clear',
+      '--cell',
+      'cell_1',
+    ]);
+
+    expect(calls).toEqual([
+      {
+        command: 'hc',
+        args: [
+          'ls',
+          '--all',
+          '--json',
+          '--label',
+          'genba=true',
+          '--label',
+          'genba_workspace=genba:my-proj-abc123:cell_1',
+          '--label',
+          'herdr.tab=logs',
+        ],
+        cwd: '/repo',
+      },
+      {
+        command: 'hc',
+        args: [
+          'run',
+          '--bg',
+          '--no-parent',
+          '--no-notify',
+          '--cwd',
+          '/repo',
+          '--name',
+          'genba-my-proj-abc123-cell_1-logs',
+          '--label',
+          'genba=true',
+          '--label',
+          'genba_tab=logs',
+          '--label',
+          'genba_workspace=genba:my-proj-abc123:cell_1',
+          '--label',
+          'herdr.space=genba:my-proj-abc123:cell_1',
+          '--label',
+          'herdr.tab=logs',
+          '--label',
+          'where=genba:my-proj-abc123:cell_1 / logs',
+          '--',
+          'genba',
+          'watch',
+          '--full',
+          '--clear',
+          '--cell',
+          'cell_1',
+        ],
+        cwd: '/repo',
+      },
+    ]);
+  });
+
+  it('skips spawning when a live logs terminal already exists', async () => {
+    const { port, calls } = hcWith([
+      {
+        address: 't1',
+        state: 'live',
+        labels: {
+          genba: 'true',
+          genba_workspace: 'genba:proj-abc123:cell_1',
+          'herdr.tab': 'logs',
+        },
+      },
+    ]);
+
+    await port.ensure('genba:proj-abc123:cell_1', ['genba', 'watch']);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0]).toBe('ls');
+  });
+
+  it('succeeds silently when hc is unavailable during ensure', async () => {
+    const processes: ProcessPort = {
+      ...createProcessAdapter(),
+      run: async () => {
+        throw new Error('ENOENT: hc not found');
+      },
+    };
+    const port = createHerdrWorkspaces({
+      process: processes,
+      repoRoot: '/repo',
+    });
+
+    await expect(
+      port.ensure('genba:proj:cell_1', ['genba', 'watch']),
+    ).resolves.toBeUndefined();
+  });
 });
