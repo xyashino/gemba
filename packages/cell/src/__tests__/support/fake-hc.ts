@@ -354,6 +354,336 @@ const runCli = (): void => {
   process.exit(1);
 };
 
+const toTerminalView = (term: FakeTerminal): Record<string, unknown> => ({
+  address: term.address,
+  name: term.name ?? null,
+  cwd: term.cwd,
+  argv: [],
+  labels: term.labels,
+  pid: term.pid,
+  state: term.state,
+  exit_code: term.state === 'finished' ? 0 : null,
+  cols: 200,
+  rows: 120,
+  created_ms: Date.now(),
+  screen: 'exact',
+  turn: 0,
+});
+
+const parseLabelRecord = (value: unknown): [string, string][] => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return [];
+  }
+  return Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
+};
+
+const sendRpcResult = (id: unknown, result: unknown): void => {
+  printJson({ jsonrpc: '2.0', id, result });
+};
+
+const sendRpcError = (id: unknown, code: number, message: string): void => {
+  printJson({ jsonrpc: '2.0', id, error: { code, message } });
+};
+
+const runConnect = (statePath: string): void => {
+  let buffer = '';
+  let eventsTimer: ReturnType<typeof setInterval> | undefined;
+
+  const stop = (): void => {
+    if (eventsTimer !== undefined) {
+      clearInterval(eventsTimer);
+      eventsTimer = undefined;
+    }
+    process.exit(0);
+  };
+
+  const handleRequest = (raw: string): void => {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return;
+    let msg: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        return;
+      }
+      msg = parsed as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    const id = msg['id'];
+    const method = msg['method'];
+    const params =
+      typeof msg['params'] === 'object' &&
+      msg['params'] !== null &&
+      !Array.isArray(msg['params'])
+        ? (msg['params'] as Record<string, unknown>)
+        : {};
+    if (typeof method !== 'string') return;
+
+    if (method === 'hello') {
+      sendRpcResult(id, {
+        protocol: 1,
+        generation: 1,
+        core: { id: 'fake-hc', name: 'fake-hc' },
+        features: [],
+      });
+      return;
+    }
+
+    if (method === 'terminal.list') {
+      const includeAll = params['all'] === true;
+      const filters = parseLabelRecord(params['labels']);
+      const terminals = withState(statePath, (state) =>
+        state.terminals
+          .filter(
+            (term) =>
+              (includeAll || term.state === 'live') &&
+              matchesLabels(term, filters),
+          )
+          .map(toTerminalView),
+      );
+      sendRpcResult(id, { terminals, hidden_finished: 0, machines: [] });
+      return;
+    }
+
+    if (method === 'terminal.run') {
+      const argv = Array.isArray(params['argv'])
+        ? params['argv'].filter((v): v is string => typeof v === 'string')
+        : [];
+      if (argv.length === 0) {
+        sendRpcError(id, -32602, 'terminal.run: missing argv');
+        return;
+      }
+      const cwd =
+        typeof params['cwd'] === 'string' ? params['cwd'] : process.cwd();
+      const name =
+        typeof params['name'] === 'string' ? params['name'] : undefined;
+      const labels = Object.fromEntries(parseLabelRecord(params['labels']));
+      const extraEnv =
+        typeof params['env'] === 'object' &&
+        params['env'] !== null &&
+        !Array.isArray(params['env'])
+          ? (Object.fromEntries(
+              Object.entries(params['env']).filter(
+                (entry): entry is [string, string] =>
+                  typeof entry[1] === 'string',
+              ),
+            ) as Record<string, string>)
+          : undefined;
+      const size =
+        typeof params['size'] === 'object' &&
+        params['size'] !== null &&
+        !Array.isArray(params['size'])
+          ? (params['size'] as Record<string, unknown>)
+          : undefined;
+      const cols = typeof size?.['cols'] === 'number' ? size['cols'] : 200;
+      const rows = typeof size?.['rows'] === 'number' ? size['rows'] : 120;
+      const term = withState(statePath, (state) => {
+        const addr = `t${state.nextId}`;
+        state.nextId += 1;
+        const logPath = join(dirname(statePath), `hc-${addr}.log`);
+        const logFd = openSync(logPath, 'a');
+        const child = spawn(argv[0]!, argv.slice(1), {
+          cwd,
+          env: extraEnv ?? process.env,
+          detached: true,
+          stdio: ['ignore', logFd, logFd],
+        });
+        closeSync(logFd);
+        child.unref();
+        const entry: FakeTerminal = {
+          address: addr,
+          name,
+          cwd,
+          labels,
+          pid: child.pid ?? 0,
+          state: 'live',
+          logPath,
+        };
+        state.terminals.push(entry);
+        return entry;
+      });
+      sendRpcResult(id, {
+        ...toTerminalView(term),
+        argv,
+        cols,
+        rows,
+      });
+      return;
+    }
+
+    if (method === 'terminal.get') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      const term = withState(statePath, (state) =>
+        state.terminals.find((t) => t.address === addr),
+      );
+      if (term === undefined) {
+        sendRpcError(id, -32004, `no terminal ${addr}`);
+        return;
+      }
+      sendRpcResult(id, toTerminalView(term));
+      return;
+    }
+
+    if (method === 'terminal.read') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      const maxLines =
+        typeof params['lines'] === 'number' && params['lines'] > 0
+          ? params['lines']
+          : DEFAULT_READ_LINES;
+      const term = withState(statePath, (state) =>
+        state.terminals.find((t) => t.address === addr),
+      );
+      let text = '';
+      if (term !== undefined && existsSync(term.logPath)) {
+        const lines = readFileSync(term.logPath, 'utf8').split('\n');
+        text = lines.slice(-maxLines).join('\n');
+      }
+      sendRpcResult(id, { text, complete: true, how: 'history', why: null });
+      return;
+    }
+
+    if (method === 'terminal.send') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      const ok = withState(statePath, (state) => {
+        const term = state.terminals.find((t) => t.address === addr);
+        return term !== undefined && term.state === 'live';
+      });
+      if (!ok) {
+        sendRpcError(id, -32001, `terminal ${addr} is not live`);
+        return;
+      }
+      sendRpcResult(id, { turn: 0, started: true, status: 'idle', wait: null });
+      return;
+    }
+
+    if (method === 'terminal.interrupt') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      const ok = withState(statePath, (state) => {
+        const term = state.terminals.find((t) => t.address === addr);
+        return term !== undefined && term.state === 'live';
+      });
+      sendRpcResult(id, {
+        outcome: ok ? 'stopped' : 'exited',
+        key: 'ctrl+c',
+      });
+      return;
+    }
+
+    if (method === 'terminal.kill') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      const term = withState(statePath, (state) => {
+        const found = state.terminals.find((t) => t.address === addr);
+        if (found === undefined) return undefined;
+        if (found.pid > 0) {
+          try {
+            process.kill(-found.pid, 'SIGTERM');
+          } catch {
+            try {
+              process.kill(found.pid, 'SIGTERM');
+            } catch {
+              // Process already exited.
+            }
+          }
+        }
+        found.state = 'finished';
+        return found;
+      });
+      if (term === undefined) {
+        sendRpcError(id, -32004, `no terminal ${addr}`);
+        return;
+      }
+      sendRpcResult(id, toTerminalView(term));
+      return;
+    }
+
+    if (method === 'terminal.rm') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      withState(statePath, (state) => {
+        state.terminals = state.terminals.filter((t) => t.address !== addr);
+      });
+      sendRpcResult(id, { removed: addr });
+      return;
+    }
+
+    if (method === 'events.subscribe') {
+      const filters = parseLabelRecord(params['labels']);
+      const seenState = new Map<string, 'live' | 'finished'>();
+      let seq = 0;
+      const snapshot = withState(statePath, (state) => {
+        const matching = state.terminals.filter((t) =>
+          matchesLabels(t, filters),
+        );
+        for (const term of matching) seenState.set(term.address, term.state);
+        return matching.map(toTerminalView);
+      });
+      sendRpcResult(id, { seq, terminals: snapshot, channel: null });
+      if (eventsTimer !== undefined) clearInterval(eventsTimer);
+      eventsTimer = setInterval(() => {
+        const current = withState(statePath, (state) =>
+          state.terminals
+            .filter((t) => matchesLabels(t, filters))
+            .map((t) => ({ address: t.address, state: t.state })),
+        );
+        for (const term of current) {
+          const prev = seenState.get(term.address);
+          if (prev !== term.state) {
+            seenState.set(term.address, term.state);
+            if (term.state === 'finished') {
+              seq += 1;
+              printJson({
+                jsonrpc: '2.0',
+                method: 'event',
+                params: {
+                  seq,
+                  type: 'finished',
+                  terminal: term.address,
+                  data: { reason: 'exited', exit_code: 0, signal: null },
+                },
+              });
+            }
+          }
+        }
+      }, EVENTS_POLL_MS);
+      return;
+    }
+
+    sendRpcError(id, -32601, `unknown method ${method}`);
+  };
+
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk: string) => {
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) handleRequest(line);
+  });
+  process.stdin.on('end', stop);
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+};
+
 if (process.argv[2] === 'hc') {
-  runCli();
+  if (process.argv[3] === 'connect') {
+    const statePath = process.env[HC_STATE_ENV];
+    if (!statePath) {
+      process.stderr.write(`missing ${HC_STATE_ENV}\n`);
+      process.exit(1);
+    }
+    runConnect(statePath);
+  } else {
+    runCli();
+  }
 }
