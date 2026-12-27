@@ -7,15 +7,19 @@ import {
   DASHBOARD_MOD_FILES,
   DASHBOARD_MOD_NAME,
   SHIPPED_SIDEBAR_MOD_NAME,
+  SHIPPED_TABS_MOD_NAME,
   SIDEBAR_MOD_FILES,
   SIDEBAR_MOD_NAME,
+  TABS_MOD_FILES,
+  TABS_MOD_NAME,
 } from '@repo/herdr-genba-mod/mods';
 import { writeTextFile } from '@repo/os-kit/fs/write-text';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
 
-const DEFAULT_LAYOUT = 'main';
+const DEFAULT_LAYOUT = 'genba';
+const BASE_LAYOUT = 'main';
 const HERDR_APP_BIN = 'herdr-app';
 const HERDR_APP_HOME_ENV = 'HERDR_APP_HOME';
 
@@ -50,11 +54,14 @@ export type HerdrInstallModResult = {
   layoutChanged: boolean;
   sidebarDir?: string;
   sidebarChanged?: boolean;
+  tabsDir?: string;
+  tabsChanged?: boolean;
   dashboardDir?: string;
   dashboardChanged?: boolean;
   dryRun: boolean;
   check: HerdrModCheckResult;
   sidebarCheck?: HerdrModCheckResult;
+  tabsCheck?: HerdrModCheckResult;
   dashboardCheck?: HerdrModCheckResult;
 };
 
@@ -117,6 +124,9 @@ const replaceSidebarMod = (
   for (const [key, entry] of Object.entries(node)) {
     if (key === 'mod' && entry === SHIPPED_SIDEBAR_MOD_NAME) {
       next[key] = SIDEBAR_MOD_NAME;
+      changed = true;
+    } else if (key === 'mod' && entry === SHIPPED_TABS_MOD_NAME) {
+      next[key] = TABS_MOD_NAME;
       changed = true;
     } else {
       const updated = replaceSidebarMod(entry);
@@ -203,6 +213,14 @@ const formatResult = (result: HerdrInstallModResult): string => {
       : 'unchanged';
     lines.push(`sidebar ${sidebarVerb}: ${result.sidebarDir}`);
   }
+  if (result.tabsDir !== undefined) {
+    const tabsVerb = result.tabsChanged
+      ? result.dryRun
+        ? 'would write'
+        : 'wrote'
+      : 'unchanged';
+    lines.push(`tabs ${tabsVerb}: ${result.tabsDir}`);
+  }
   if (result.dashboardDir !== undefined) {
     const dashboardVerb = result.dashboardChanged
       ? result.dryRun
@@ -216,10 +234,38 @@ const formatResult = (result: HerdrInstallModResult): string => {
   if (result.sidebarCheck !== undefined) {
     lines.push(formatCheckLine('sidebar check', result.sidebarCheck));
   }
+  if (result.tabsCheck !== undefined) {
+    lines.push(formatCheckLine('tabs check', result.tabsCheck));
+  }
   if (result.dashboardCheck !== undefined) {
     lines.push(formatCheckLine('dashboard check', result.dashboardCheck));
   }
   return lines.join('\n');
+};
+
+const syncSharedLayout = async (
+  appHome: string,
+  layoutName: string,
+  dryRun: boolean,
+): Promise<void> => {
+  const sharedPath = join(appHome, 'shared.json');
+  const raw = readTextIfExists(sharedPath);
+  let data: Record<string, unknown> = {};
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (isRecord(parsed)) data = parsed;
+    } catch {
+      return;
+    }
+  }
+  if (data.layout === layoutName) return;
+  if (!dryRun) {
+    await writeTextFile(
+      sharedPath,
+      `${JSON.stringify({ ...data, layout: layoutName })}\n`,
+    );
+  }
 };
 
 export const runHerdrInstallMod = async (
@@ -235,21 +281,28 @@ export const runHerdrInstallMod = async (
 
   const layoutName = layoutNameOf(options.layout);
   const layoutPath = join(appHome, 'layouts', `${layoutName}.json`);
-  if (!existsSync(layoutPath)) {
+  const seedFromBase =
+    !existsSync(layoutPath) &&
+    layoutName === DEFAULT_LAYOUT &&
+    existsSync(join(appHome, 'layouts', `${BASE_LAYOUT}.json`));
+  const sourceLayoutPath = seedFromBase
+    ? join(appHome, 'layouts', `${BASE_LAYOUT}.json`)
+    : layoutPath;
+  if (!existsSync(sourceLayoutPath)) {
     throw new CliError(`herdr-app layout file not found: ${layoutPath}`);
   }
 
   let layout: unknown;
   try {
-    layout = JSON.parse(readFileSync(layoutPath, 'utf8'));
+    layout = JSON.parse(readFileSync(sourceLayoutPath, 'utf8'));
   } catch (error) {
     throw new CliError(
-      `herdr-app layout file is invalid JSON (${layoutPath}): ${error instanceof Error ? error.message : String(error)}`,
+      `herdr-app layout file is invalid JSON (${sourceLayoutPath}): ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   if (!isRecord(layout) || !Array.isArray(layout.children)) {
     throw new CliError(
-      `herdr-app layout file has no root children array: ${layoutPath}`,
+      `herdr-app layout file has no root children array: ${sourceLayoutPath}`,
     );
   }
 
@@ -270,6 +323,13 @@ export const runHerdrInstallMod = async (
     sidebarDir !== undefined
       ? await syncModFiles(sidebarDir, SIDEBAR_MOD_FILES, options.dryRun)
       : undefined;
+  const tabsDir = installSidebar
+    ? join(appHome, 'mods', TABS_MOD_NAME)
+    : undefined;
+  const tabsChanged =
+    tabsDir !== undefined
+      ? await syncModFiles(tabsDir, TABS_MOD_FILES, options.dryRun)
+      : undefined;
   const dashboardDir = installSidebar
     ? join(appHome, 'mods', DASHBOARD_MOD_NAME)
     : undefined;
@@ -278,8 +338,10 @@ export const runHerdrInstallMod = async (
       ? await syncModFiles(dashboardDir, DASHBOARD_MOD_FILES, options.dryRun)
       : undefined;
 
-  let nextLayout: Record<string, unknown> = layout;
-  let layoutChanged = false;
+  let nextLayout: Record<string, unknown> = seedFromBase
+    ? { title: 'Genba', ...layout }
+    : layout;
+  let layoutChanged = seedFromBase;
   if (!hasModBlock(nextLayout)) {
     nextLayout = {
       ...nextLayout,
@@ -297,6 +359,9 @@ export const runHerdrInstallMod = async (
   if (layoutChanged && !options.dryRun) {
     await writeTextFile(layoutPath, `${JSON.stringify(nextLayout, null, 2)}\n`);
   }
+  if (layoutName === DEFAULT_LAYOUT) {
+    await syncSharedLayout(appHome, layoutName, options.dryRun);
+  }
 
   const check: HerdrModCheckResult = options.dryRun
     ? { status: 'skipped', reason: 'dry-run' }
@@ -306,6 +371,12 @@ export const runHerdrInstallMod = async (
       ? options.dryRun
         ? { status: 'skipped', reason: 'dry-run' }
         : await runHerdrCheck(deps, sidebarDir)
+      : undefined;
+  const tabsCheck: HerdrModCheckResult | undefined =
+    tabsDir !== undefined
+      ? options.dryRun
+        ? { status: 'skipped', reason: 'dry-run' }
+        : await runHerdrCheck(deps, tabsDir)
       : undefined;
   const dashboardCheck: HerdrModCheckResult | undefined =
     dashboardDir !== undefined
@@ -323,10 +394,12 @@ export const runHerdrInstallMod = async (
     modChanged,
     layoutChanged,
     ...(sidebarDir !== undefined ? { sidebarDir, sidebarChanged } : {}),
+    ...(tabsDir !== undefined ? { tabsDir, tabsChanged } : {}),
     ...(dashboardDir !== undefined ? { dashboardDir, dashboardChanged } : {}),
     dryRun: options.dryRun,
     check,
     ...(sidebarCheck !== undefined ? { sidebarCheck } : {}),
+    ...(tabsCheck !== undefined ? { tabsCheck } : {}),
     ...(dashboardCheck !== undefined ? { dashboardCheck } : {}),
   };
 

@@ -115,13 +115,19 @@ describe('herdr install-mod', () => {
     const modDir = join(appHome, 'mods', 'genba-auto-rename');
     const modJsonPath = join(modDir, 'mod.json');
     const mainJsPath = join(modDir, 'main.js');
-    const layoutPath = join(appHome, 'layouts', 'main.json');
+    const layoutPath = join(appHome, 'layouts', 'genba.json');
     const modJson = JSON.parse(readFileSync(modJsonPath, 'utf8'));
     const layout = JSON.parse(readFileSync(layoutPath, 'utf8')) as {
+      title?: string;
       children: Array<Record<string, unknown>>;
     };
+    const shared = JSON.parse(
+      readFileSync(join(appHome, 'shared.json'), 'utf8'),
+    ) as { layout?: string };
 
     expect(code).toBe(EXIT.ok);
+    expect(layout.title).toBe('Genba');
+    expect(shared.layout).toBe('genba');
     expect(modJson).toEqual({
       place: 'bottom',
       size: 0,
@@ -182,7 +188,7 @@ describe('herdr install-mod', () => {
     });
 
     const layout = JSON.parse(
-      readFileSync(join(appHome, 'layouts', 'main.json'), 'utf8'),
+      readFileSync(join(appHome, 'layouts', 'genba.json'), 'utf8'),
     ) as { children: Array<Record<string, unknown>> };
     expect(secondCode).toBe(EXIT.ok);
     expect(layout.children).toHaveLength(3);
@@ -204,24 +210,27 @@ describe('herdr install-mod', () => {
   });
 
   it('updates outdated mod files in place without duplicating a nested layout block', async () => {
-    const appHome = createAppHome({
-      id: 'root',
-      type: 'row',
-      children: [
-        {
-          id: 'nested',
-          type: 'column',
-          children: [
-            {
-              id: 'custom-slot',
-              type: 'block',
-              size: { px: 0 },
-              content: { mod: 'genba-auto-rename' },
-            },
-          ],
-        },
-      ],
-    });
+    const appHome = createAppHome(
+      {
+        id: 'root',
+        type: 'row',
+        children: [
+          {
+            id: 'nested',
+            type: 'column',
+            children: [
+              {
+                id: 'custom-slot',
+                type: 'block',
+                size: { px: 0 },
+                content: { mod: 'genba-auto-rename' },
+              },
+            ],
+          },
+        ],
+      },
+      'genba',
+    );
     const modDir = join(appHome, 'mods', 'genba-auto-rename');
     mkdirSync(modDir, { recursive: true });
     writeFileSync(join(modDir, 'main.js'), '// old');
@@ -234,7 +243,7 @@ describe('herdr install-mod', () => {
     });
 
     const layout = JSON.parse(
-      readFileSync(join(appHome, 'layouts', 'main.json'), 'utf8'),
+      readFileSync(join(appHome, 'layouts', 'genba.json'), 'utf8'),
     ) as { children: Array<Record<string, unknown>> };
     expect(code).toBe(EXIT.ok);
     expect(readFileSync(join(modDir, 'main.js'), 'utf8')).toContain(
@@ -467,6 +476,11 @@ describe('herdr install-mod', () => {
           type: 'block',
           content: { mod: 'sheet-side', props: { part: 'spaces' } },
         },
+        {
+          id: 'tabs',
+          type: 'block',
+          content: { mod: 'sheet-tabs' },
+        },
       ],
     });
     const out: string[] = [];
@@ -482,15 +496,18 @@ describe('herdr install-mod', () => {
     );
 
     const sidebarDir = join(appHome, 'mods', 'sheet-side-genba');
+    const tabsDir = join(appHome, 'mods', 'sheet-tabs-genba');
     const dashboardDir = join(appHome, 'mods', 'genba-dashboard');
     const layout = JSON.parse(
-      readFileSync(join(appHome, 'layouts', 'main.json'), 'utf8'),
+      readFileSync(join(appHome, 'layouts', 'genba.json'), 'utf8'),
     ) as { children: Array<Record<string, unknown>> };
 
     expect(code).toBe(EXIT.ok);
     expect(existsSync(join(sidebarDir, 'mod.json'))).toBe(true);
     expect(existsSync(join(sidebarDir, 'spaces.js'))).toBe(true);
     expect(existsSync(join(sidebarDir, 'agents.js'))).toBe(true);
+    expect(existsSync(join(tabsDir, 'mod.json'))).toBe(true);
+    expect(existsSync(join(tabsDir, 'main.js'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'mod.json'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'main.js'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'art', 'backdrop-dark.svg'))).toBe(
@@ -506,6 +523,11 @@ describe('herdr install-mod', () => {
       content: { mod: 'sheet-side-genba', props: { part: 'spaces' } },
     });
     expect(layout.children[1]).toEqual({
+      id: 'tabs',
+      type: 'block',
+      content: { mod: 'sheet-tabs-genba' },
+    });
+    expect(layout.children[2]).toEqual({
       id: 'genba-auto-rename',
       type: 'block',
       size: { px: 0 },
@@ -517,6 +539,9 @@ describe('herdr install-mod', () => {
       sidebarDir,
       sidebarChanged: true,
       sidebarCheck: { status: 'passed', output: 'check passed' },
+      tabsDir,
+      tabsChanged: true,
+      tabsCheck: { status: 'passed', output: 'check passed' },
       dashboardDir,
       dashboardChanged: true,
       dashboardCheck: { status: 'passed', output: 'check passed' },
