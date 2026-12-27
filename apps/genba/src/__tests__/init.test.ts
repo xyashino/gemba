@@ -64,6 +64,12 @@ const depsOf = (repo: string, installed: string[], hasHc = false): CliDeps => {
       getPrInfo: async () => {
         throw new Error('not used by init');
       },
+      getPrDetails: async () => {
+        throw new Error('not used by init');
+      },
+      mergePr: async () => {
+        throw new Error('not used by init');
+      },
       getPrChecks: async () => [],
     }),
     out: () => {},

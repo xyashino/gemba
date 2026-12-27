@@ -28,6 +28,8 @@ export const guardedForge = (forge: ForgePort): ForgePort => ({
   },
   getPrStatus: (cwd, prNumber) => forge.getPrStatus(cwd, prNumber),
   getPrInfo: (cwd, prNumber) => forge.getPrInfo(cwd, prNumber),
+  getPrDetails: (cwd, prNumber) => forge.getPrDetails(cwd, prNumber),
+  mergePr: (cwd, prNumber, options) => forge.mergePr(cwd, prNumber, options),
   getPrChecks: (cwd, prNumber) => forge.getPrChecks(cwd, prNumber),
   checkAuth: (cwd) => forge.checkAuth(cwd),
 });

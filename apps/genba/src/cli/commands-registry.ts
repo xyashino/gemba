@@ -17,6 +17,7 @@ import {
   runQueue,
   runRun,
 } from './commands/orders.ts';
+import { runPrMerge, runPrView } from './commands/pr.ts';
 import { runStats } from './commands/stats.ts';
 import { runSync } from './commands/sync.ts';
 import { runTestPr } from './commands/test.ts';
@@ -52,6 +53,9 @@ export const USAGE = `usage: genba <command>
   rebase [slug|pr] [--line <name>] [--dry-run] [--json]
                                rebase conflicting or behind delivered PRs
   checks [--json]              CI result of each delivered PR
+  pr view <slug> [--json]      show PR details, CI checks and evidence files
+  pr merge <slug> [--method squash|rebase|merge] [--no-delete-branch] [--json]
+                               merge a delivered PR and sync Factory state
   stats [--json] [--line <name>] [--since <iso|duration>]
                                aggregate job cost, token, duration, and retry stats
   order <slug> [--json]        show one order
@@ -299,6 +303,34 @@ const commandsList = (): readonly CommandEntry[] => [
       positionals.length === 0
         ? runChecks(deps, { json: Boolean(values.json) })
         : null,
+  ),
+  defineCommand(
+    ['pr', 'view'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) => {
+      const [slug] = positionals;
+      return positionals.length === 1 && slug !== undefined
+        ? runPrView(deps, slug, { json: Boolean(values.json) })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['pr', 'merge'],
+    {
+      method: { type: 'string' },
+      'no-delete-branch': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [slug] = positionals;
+      return positionals.length === 1 && slug !== undefined
+        ? runPrMerge(deps, slug, {
+            method: stringOpt(values.method),
+            deleteBranch: !values['no-delete-branch'],
+            json: Boolean(values.json),
+          })
+        : null;
+    },
   ),
   defineCommand(
     ['stats'],
