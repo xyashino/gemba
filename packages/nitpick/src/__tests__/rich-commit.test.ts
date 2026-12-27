@@ -149,10 +149,13 @@ describe('Commit validation works when', () => {
 });
 
 describe('Rule metadata works when', () => {
-  it('describes the commit format in an instruction file', async () => {
-    const { doc } = richCommit;
+  it('describes the commit format in an instruction file and template ref', async () => {
+    const { doc, refs } = richCommit;
     if (typeof doc !== 'object') throw new Error('expected file');
-    expect(await readFile(doc.file, 'utf8')).toContain(
+    expect(await readFile(doc.file, 'utf8')).toContain('rich-commit-template');
+    const template = refs?.['rich-commit-template'];
+    if (typeof template !== 'object') throw new Error('expected template ref');
+    expect(await readFile(template.file, 'utf8')).toContain(
       'fix(repo)!: prevent racing of requests',
     );
   });

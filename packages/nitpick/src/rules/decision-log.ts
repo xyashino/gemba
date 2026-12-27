@@ -431,7 +431,16 @@ export const decisionLog = (options: Options): RuleUnit => {
     fix: renderPrompt(FIX_PROMPT, { inputs: docInputs }).trim(),
     doc: {
       file: fileURLToPath(new URL('decision-log.md', import.meta.url)),
-      inputs: docInputs,
+      inputs: { dir: DIR },
+    },
+    refs: {
+      'decision-log-template': {
+        file: fileURLToPath(
+          new URL('decision-log-template.md', import.meta.url),
+        ),
+        listed: false,
+        inputs: docInputs,
+      },
     },
     run: async ({ files, git, readText, report }) => {
       for (const file of git.stagedAddedFiles.filter((item) =>

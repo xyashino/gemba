@@ -6,7 +6,6 @@ export type CheckContext = {
   git: {
     commitMessages: string[];
     stagedAddedFiles: string[];
-    /** Files the commits of the checked range add (`origin/main..HEAD` by default); empty when none. */
     committedAddedFiles?: string[];
     stagedFiles: string[];
     lastCommitMessages: (count: number) => Promise<string[]>;
@@ -40,6 +39,9 @@ export type Settings = {
   [key: string]: unknown;
 };
 
+export type RefSource =
+  string | { file: string; listed?: boolean; inputs?: Record<string, unknown> };
+
 type Ctx<I extends string, K extends string> = {
   ref: (id: I) => string;
   file: (key: K) => string;
@@ -49,7 +51,12 @@ type Ctx<I extends string, K extends string> = {
 type UnitIds<
   R extends Record<string, Record<string, unknown>>,
   A extends string,
-> = { [G in keyof R]: keyof R[G] & string }[keyof R] | A;
+  RF extends Record<string, RuleFile> = Record<never, never>,
+> =
+  | (keyof R & string)
+  | { [G in keyof R]: keyof R[G] & string }[keyof R]
+  | (keyof RF & string)
+  | A;
 
 type FileDoc = {
   file: string;
@@ -74,10 +81,11 @@ type Output = {
 };
 
 export type RuleUnit<I extends string = never, K extends string = never> = {
-  importance: Importance;
+  importance?: Importance;
   doc: Doc<I, K>;
   include?: string[];
   exclude?: string[];
+  refs?: Record<string, RefSource>;
 } & Check;
 
 export type EntryDoc<I extends string, K extends string> =
@@ -104,7 +112,7 @@ export type Config = {
   ruleFiles?: Record<string, RuleFile>;
   agents?: Record<string, AgentUnit<string, string>>;
   skills?: Record<string, SkillUnit>;
-  refs?: Record<string, string>;
+  refs?: Record<string, RefSource>;
   output?: Output[];
 };
 
@@ -122,18 +130,19 @@ export const config = <
   const R extends Record<string, Record<string, unknown>>,
   const A extends string = never,
   const S extends string = never,
-  const F extends Record<string, string> = Record<never, never>,
+  const F extends Record<string, RefSource> = Record<never, never>,
+  const RF extends Record<string, RuleFile> = Record<never, never>,
 >(value: {
   settings?: Settings;
   plugins?: Plugin[];
-  entry?: { doc: EntryDoc<UnitIds<R, A | S>, keyof F & string> };
+  entry?: { doc: EntryDoc<UnitIds<R, A | S, RF>, keyof F & string> };
   rules: {
     [G in keyof R]: {
-      [I in keyof R[G]]: RuleUnit<UnitIds<R, A | S>, keyof F & string>;
+      [I in keyof R[G]]: RuleUnit<UnitIds<R, A | S, RF>, keyof F & string>;
     };
   };
-  ruleFiles?: Record<string, RuleFile>;
-  agents?: { [I in A]: AgentUnit<UnitIds<R, A | S>, keyof F & string> };
+  ruleFiles?: RF;
+  agents?: { [I in A]: AgentUnit<UnitIds<R, A | S, RF>, keyof F & string> };
   skills?: { [I in S]: SkillUnit };
   refs?: F;
   output?: Output[];

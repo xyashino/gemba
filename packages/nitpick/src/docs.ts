@@ -3,7 +3,7 @@ import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePrompt, renderPrompt } from '@repo/prompt/prompt';
 import { listRules } from './config.ts';
-import type { Config, EntryDoc, Importance } from './config.ts';
+import type { Config, EntryDoc, Importance, RefSource } from './config.ts';
 import { buildSettings } from './settings.ts';
 import type { SettingsSource } from './settings.ts';
 
@@ -115,17 +115,42 @@ const itemsOf = (text: string): Item[] =>
       : [];
   });
 
+const refSpecOf = (
+  source: RefSource,
+): { file: string; listed: boolean; inputs?: Record<string, unknown> } =>
+  typeof source === 'string'
+    ? { file: source, listed: true }
+    : {
+        file: source.file,
+        listed: source.listed ?? true,
+        ...(source.inputs !== undefined ? { inputs: source.inputs } : {}),
+      };
+
 const readSources = (
-  refs: Record<string, string>,
+  refs: Record<string, RefSource>,
   configDir: string,
   problems: string[],
 ): Map<string, string> => {
   const sources = new Map<string, string>();
-  for (const [key, source] of Object.entries(refs)) {
+  for (const [key, entry] of Object.entries(refs)) {
+    const spec = refSpecOf(entry);
     try {
-      sources.set(key, readSource(configDir, source));
+      const raw = readSource(configDir, spec.file);
+      if (frontmatterOf(raw).get('stage') === 'sync') {
+        try {
+          sources.set(
+            key,
+            renderPrompt(parsePrompt(raw), { inputs: spec.inputs ?? {} }),
+          );
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          problems.push(`Knowledge "${key}": ${reason}`);
+        }
+      } else {
+        sources.set(key, raw);
+      }
     } catch {
-      problems.push(`Knowledge "${key}": missing file ${source}`);
+      problems.push(`Knowledge "${key}": missing file ${spec.file}`);
     }
   }
   return sources;
@@ -153,7 +178,7 @@ const findCycles = (graph: Map<string, string[]>): string[] => {
 };
 
 const validateRefs = (
-  refs: Record<string, string>,
+  refs: Record<string, RefSource>,
   sources: Map<string, string>,
 ): string[] => {
   const problems: string[] = [];
@@ -252,7 +277,17 @@ export const buildDocs = (
 ): Docs => {
   const problems: string[] = [];
   const files = new Map<string, string | Uint8Array>();
-  const refs = config.refs ?? {};
+  const rules = listRules(config);
+  const refs: Record<string, RefSource> = { ...config.refs };
+  for (const rule of rules) {
+    for (const [key, source] of Object.entries(rule.refs ?? {})) {
+      if (key in refs) {
+        problems.push(`Knowledge "${key}": duplicate ref`);
+        continue;
+      }
+      refs[key] = source;
+    }
+  }
   const target = (key: string): string => posix.join('references', `${key}.md`);
 
   const sources = readSources(refs, configDir, problems);
@@ -261,7 +296,6 @@ export const buildDocs = (
   const [primary = DEFAULT_OUTPUT[0] as Output, ...rest] = config.output ?? [];
   const others = rest.filter(({ mirror }) => !mirror);
   const mirrors = rest.filter(({ mirror }) => mirror);
-  const rules = listRules(config);
   const groups = [
     ...new Set([
       ...Object.keys(config.rules),
@@ -277,6 +311,7 @@ export const buildDocs = (
     id,
   }));
   const unitTargets = new Map<string, string>([
+    ...groups.map((group): [string, string] => [group, groupPath(group)]),
     ...rules.map(({ id, group, doc }): [string, string] => [
       id,
       ownsFile(doc) ? instructionPath(id) : groupPath(group),
@@ -367,7 +402,9 @@ export const buildDocs = (
     ruleTexts.set(id, text.trim());
     instructionFiles.set(
       instructionPath(id),
-      primary.triggers ? withTrigger(text, [importance], `${id} rule`) : text,
+      primary.triggers
+        ? withTrigger(text, importance ? [importance] : ['A'], `${id} rule`)
+        : text,
     );
   }
 
@@ -390,14 +427,14 @@ export const buildDocs = (
   const list = (group: string, from: string): string =>
     rules
       .filter((rule) => rule.group === group)
-      .map(
-        (rule, index) =>
-          `${index + 1}. (${rule.importance}) ${
-            ownsFile(rule.doc)
-              ? link(from, instructionPath(rule.id), rule.id)
-              : ruleTexts.get(rule.id)
-          }`,
-      )
+      .map((rule, index) => {
+        const prefix = rule.importance ? `(${rule.importance}) ` : '';
+        return `${index + 1}. ${prefix}${
+          ownsFile(rule.doc)
+            ? link(from, instructionPath(rule.id), rule.id)
+            : ruleTexts.get(rule.id)
+        }`;
+      })
       .join('\n');
 
   const header = '# Information for AI';
@@ -421,9 +458,10 @@ export const buildDocs = (
         }),
         ...listed.map((rule) => {
           const summary = summaryOf(ruleTexts.get(rule.id));
+          const prefix = rule.importance ? `(${rule.importance}) ` : '';
           const label = ownsFile(rule.doc)
-            ? `(${rule.importance}) ${link('root.md', instructionPath(rule.id), rule.id)}`
-            : `(${rule.importance}) ${rule.id}`;
+            ? `${prefix}${link('root.md', instructionPath(rule.id), rule.id)}`
+            : `${prefix}${rule.id}`;
           return summary ? `- ${label}: ${summary}` : `- ${label}`;
         }),
       ].filter(Boolean);
@@ -445,7 +483,7 @@ export const buildDocs = (
       ...itemsOf(prose ?? '').map(({ importance }) => importance),
       ...rules
         .filter((rule) => rule.group === group)
-        .map((rule) => rule.importance),
+        .flatMap((rule) => (rule.importance ? [rule.importance] : [])),
     ];
     groupFiles.set(
       file,
@@ -498,10 +536,13 @@ export const buildDocs = (
       }
     }
   }
-  if (sources.size > 0) {
+  const listedRefs = [...sources.keys()].filter(
+    (key) => refSpecOf(refs[key]!).listed,
+  );
+  if (listedRefs.length > 0) {
     sections.push(
       '## Reference files',
-      [...sources.keys()]
+      listedRefs
         .map((key) => `- ${link('root.md', target(key), target(key))}`)
         .join('\n'),
     );

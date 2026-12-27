@@ -687,6 +687,14 @@ describe('Rich commit through the CLI works when', () => {
     );
     expect(
       await readFile(join(root, '.ai', 'rules', 'rich-commit.md'), 'utf8'),
+    ).toContain(
+      '[rich-commit-template](../references/rich-commit-template.md)',
+    );
+    expect(
+      await readFile(
+        join(root, '.ai', 'references', 'rich-commit-template.md'),
+        'utf8',
+      ),
     ).toContain('Follow this conventional commit convention');
   });
 });
