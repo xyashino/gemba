@@ -14,9 +14,37 @@ const STATUS_FILTERS = [
 ];
 const TABS = [
   { id: 'queue', label: 'Queue' },
+  { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },
 ];
+const INBOX_STATE_ORDER = ['ready', 'invalid', 'not_queued', 'known'];
+const ORDER_PRIORITIES = ['low', 'medium', 'high', 'critical'];
+const MODAL_FIELDS = ['title', 'slug', 'body'];
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SHIFT_CHAR_MAP = {
+  1: '!',
+  2: '@',
+  3: '#',
+  4: '$',
+  5: '%',
+  6: '^',
+  7: '&',
+  8: '*',
+  9: '(',
+  0: ')',
+  '-': '_',
+  '=': '+',
+  '[': '{',
+  ']': '}',
+  '\\': '|',
+  ';': ':',
+  "'": '"',
+  ',': '<',
+  '.': '>',
+  '/': '?',
+  '`': '~',
+};
 const STATUS_ORDER = [
   'running',
   'blocked',
@@ -148,6 +176,57 @@ const parseJson = (text) => {
   }
 };
 
+const inboxTone = (p, state) => {
+  switch (state) {
+    case 'ready':
+      return { fg: p.hisui, bg: p.hisuiSoft };
+    case 'invalid':
+      return { fg: p.shu, bg: p.shuSoft };
+    case 'not_queued':
+      return { fg: p.kin, bg: p.kinSoft };
+    default:
+      return { fg: p.dim, bg: p.inset };
+  }
+};
+
+const sortInboxFiles = (files) =>
+  (files ?? []).slice().sort((a, b) => {
+    const rankA = INBOX_STATE_ORDER.indexOf(a.state);
+    const rankB = INBOX_STATE_ORDER.indexOf(b.state);
+    const orderA = rankA === -1 ? INBOX_STATE_ORDER.length : rankA;
+    const orderB = rankB === -1 ? INBOX_STATE_ORDER.length : rankB;
+    if (orderA !== orderB) return orderA - orderB;
+    const nameA = a.slug ?? a.path ?? '';
+    const nameB = b.slug ?? b.path ?? '';
+    return nameA.localeCompare(nameB);
+  });
+
+const slugifyTitle = (title) =>
+  title
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+
+const emptyOrderDraft = (line) => ({
+  title: '',
+  slug: '',
+  line: line ?? '',
+  priority: 'medium',
+  parent: '',
+  body: '',
+});
+
+const keyTextOf = (e) => {
+  if (typeof e.key_char === 'string' && e.key_char.length > 0) {
+    return e.key_char;
+  }
+  const key = e.key;
+  if (key === 'space') return ' ';
+  if (typeof key !== 'string' || key.length !== 1) return null;
+  if (e.modifiers?.shift) return SHIFT_CHAR_MAP[key] ?? key.toUpperCase();
+  return key;
+};
+
 export default class GenbaDashboard extends View {
   constructor() {
     super();
@@ -155,14 +234,21 @@ export default class GenbaDashboard extends View {
     this.filter = 'all';
     this.page = 0;
     this.selectedSlug = null;
+    this.selectedInboxPath = null;
     this.loading = false;
     this.busy = null;
     this.error = null;
     this.notice = null;
     this.queue = null;
+    this.inbox = null;
     this.incidents = [];
     this.stats = null;
     this.version = null;
+    this.newOrderOpen = false;
+    this.newOrderField = 'title';
+    this.newOrderError = null;
+    this.newOrderDraft = emptyOrderDraft('');
+    this.modalFocus = null;
   }
 
   target() {
@@ -183,18 +269,22 @@ export default class GenbaDashboard extends View {
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(REFRESH_MS, (timerCx) => {
-      if (!this.loading && !this.busy) {
+      if (!this.loading && !this.busy && !this.newOrderOpen) {
         this.refresh(timerCx);
       }
     });
   }
 
-  async runGenba(args) {
+  async runCmd(cmd, args, timeout = 15000) {
     const { machine, cwd } = this.target();
-    const opts = { timeout: 15000 };
+    const opts = { timeout };
     if (machine) opts.on = machine;
     if (cwd) opts.cwd = cwd;
-    return exec('genba', args, opts);
+    return exec(cmd, args, opts);
+  }
+
+  async runGenba(args) {
+    return this.runCmd('genba', args);
   }
 
   refresh(cx) {
@@ -204,12 +294,14 @@ export default class GenbaDashboard extends View {
     cx.notify();
     cx.spawn(async (taskCx) => {
       try {
-        const [verRes, queueRes, incRes, statsRes] = await Promise.all([
-          this.runGenba(['--version']).catch(() => null),
-          this.runGenba(['queue', '--json']),
-          this.runGenba(['incident', '--json']),
-          this.runGenba(['stats', '--json']),
-        ]);
+        const [verRes, queueRes, inboxRes, incRes, statsRes] =
+          await Promise.all([
+            this.runGenba(['--version']).catch(() => null),
+            this.runGenba(['queue', '--json']),
+            this.runGenba(['orders', 'inbox', '--json']).catch(() => null),
+            this.runGenba(['incident', '--json']),
+            this.runGenba(['stats', '--json']),
+          ]);
         if (verRes && verRes.code === 0) {
           this.version = verRes.stdout.trim() || null;
         }
@@ -222,6 +314,16 @@ export default class GenbaDashboard extends View {
           throw new Error('Failed to parse genba queue --json output');
         }
         this.queue = parsedQueue;
+        this.inbox =
+          inboxRes && inboxRes.code === 0 ? parseJson(inboxRes.stdout) : null;
+        if (
+          this.selectedInboxPath &&
+          !(this.inbox?.files ?? []).some(
+            (f) => f.path === this.selectedInboxPath,
+          )
+        ) {
+          this.selectedInboxPath = null;
+        }
         this.incidents =
           incRes.code === 0 ? (parseJson(incRes.stdout) ?? []) : [];
         this.stats = statsRes.code === 0 ? parseJson(statsRes.stdout) : null;
@@ -234,7 +336,7 @@ export default class GenbaDashboard extends View {
     });
   }
 
-  act(label, args, cx) {
+  actCmd(label, cmd, args, cx, timeout = 15000) {
     if (this.busy) return;
     this.busy = label;
     this.error = null;
@@ -242,7 +344,7 @@ export default class GenbaDashboard extends View {
     cx.notify();
     cx.spawn(async (taskCx) => {
       try {
-        const res = await this.runGenba(args);
+        const res = await this.runCmd(cmd, args, timeout);
         if (res.code !== 0) {
           const msg = `${res.stderr}${res.stdout}`.trim();
           throw new Error(msg || `${label} failed (exit ${res.code})`);
@@ -252,6 +354,176 @@ export default class GenbaDashboard extends View {
         this.refresh(taskCx);
       } catch (err) {
         this.error = err instanceof Error ? err.message : String(err);
+        this.busy = null;
+        taskCx.notify();
+      }
+    });
+  }
+
+  act(label, args, cx) {
+    this.actCmd(label, 'genba', args, cx);
+  }
+
+  openNewOrder(cx) {
+    const lines = this.inbox?.lines ?? [];
+    this.newOrderDraft = emptyOrderDraft(lines[0] ?? '');
+    this.newOrderField = 'title';
+    this.newOrderError = null;
+    this.newOrderOpen = true;
+    if (!this.modalFocus && typeof cx.focus_handle === 'function') {
+      this.modalFocus = cx.focus_handle();
+    }
+    this.modalFocus?.focus?.();
+    cx.notify();
+  }
+
+  closeNewOrder(cx) {
+    if (this.busy === 'Create order') return;
+    this.newOrderOpen = false;
+    this.newOrderError = null;
+    cx.notify();
+  }
+
+  handleModalKey(e, cx) {
+    if (!this.newOrderOpen) return;
+    const mod = Boolean(e.modifiers?.control || e.modifiers?.platform);
+    if (e.key === 'escape') {
+      this.closeNewOrder(cx);
+      cx.stop_propagation();
+      return;
+    }
+    if (e.key === 'tab') {
+      const idx = MODAL_FIELDS.indexOf(this.newOrderField);
+      const delta = e.modifiers?.shift ? -1 : 1;
+      const next = (idx + delta + MODAL_FIELDS.length) % MODAL_FIELDS.length;
+      this.newOrderField = MODAL_FIELDS[next];
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
+    if (mod && e.key === 'enter') {
+      this.submitNewOrder(cx);
+      cx.stop_propagation();
+      return;
+    }
+    if (mod && e.key === 'v') {
+      cx.stop_propagation();
+      if (typeof cx.read_from_clipboard !== 'function') return;
+      const pasted = cx.read_from_clipboard();
+      const applyPaste = (value) => {
+        if (typeof value !== 'string' || value.length === 0) return;
+        const clean =
+          this.newOrderField === 'body'
+            ? value
+            : value.replaceAll(/[\r\n]+/g, ' ');
+        this.newOrderDraft[this.newOrderField] =
+          `${this.newOrderDraft[this.newOrderField]}${clean}`;
+        this.newOrderError = null;
+      };
+      if (pasted && typeof pasted.then === 'function') {
+        cx.spawn(async (taskCx) => {
+          try {
+            applyPaste(await pasted);
+          } catch {}
+          taskCx.notify();
+        });
+      } else {
+        applyPaste(pasted);
+        cx.notify();
+      }
+      return;
+    }
+    if (mod || e.modifiers?.alt) return;
+    if (e.key === 'backspace') {
+      const cur = this.newOrderDraft[this.newOrderField];
+      this.newOrderDraft[this.newOrderField] = cur.slice(0, -1);
+      this.newOrderError = null;
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
+    if (e.key === 'enter') {
+      if (this.newOrderField === 'body') {
+        this.newOrderDraft.body = `${this.newOrderDraft.body}\n`;
+      } else {
+        const idx = MODAL_FIELDS.indexOf(this.newOrderField);
+        this.newOrderField = MODAL_FIELDS[idx + 1] ?? 'body';
+      }
+      this.newOrderError = null;
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
+    const text = keyTextOf(e);
+    if (text !== null) {
+      this.newOrderDraft[this.newOrderField] =
+        `${this.newOrderDraft[this.newOrderField]}${text}`;
+      this.newOrderError = null;
+      cx.stop_propagation();
+      cx.notify();
+    }
+  }
+
+  submitNewOrder(cx) {
+    if (this.busy) return;
+    const title = this.newOrderDraft.title.trim();
+    const rawSlug = this.newOrderDraft.slug.trim();
+    const slug = rawSlug || slugifyTitle(title);
+    const lines = this.inbox?.lines ?? [];
+    const line = this.newOrderDraft.line || lines[0] || '';
+    const priority = this.newOrderDraft.priority || 'medium';
+    const parent = this.newOrderDraft.parent;
+    const body = this.newOrderDraft.body;
+    if (!title) {
+      this.newOrderError = 'Title is required.';
+      cx.notify();
+      return;
+    }
+    if (!SLUG_RE.test(slug)) {
+      this.newOrderError =
+        'Slug must be lowercase kebab-case (letters, digits, hyphens).';
+      cx.notify();
+      return;
+    }
+    if (!line) {
+      this.newOrderError = 'Select a line (none available from inbox).';
+      cx.notify();
+      return;
+    }
+    const args = [
+      'orders',
+      'create',
+      '--title',
+      title,
+      '--line',
+      line,
+      '--priority',
+      priority,
+    ];
+    if (rawSlug) args.push('--slug', rawSlug);
+    if (parent) args.push('--parent', parent);
+    if (body.trim()) args.push('--body', body);
+    args.push('--import', '--json');
+    this.busy = 'Create order';
+    this.newOrderError = null;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.runGenba(args);
+        if (res.code !== 0) {
+          const msg = `${res.stderr}${res.stdout}`.trim();
+          throw new Error(msg || `genba orders create exited ${res.code}`);
+        }
+        const parsed = parseJson(res.stdout);
+        const createdSlug = parsed?.slug ?? slug;
+        this.newOrderOpen = false;
+        this.newOrderDraft = emptyOrderDraft(line);
+        this.notice = `Created ${createdSlug}`;
+        this.busy = null;
+        this.refresh(taskCx);
+      } catch (err) {
+        this.newOrderError = err instanceof Error ? err.message : String(err);
         this.busy = null;
         taskCx.notify();
       }
@@ -474,6 +746,15 @@ export default class GenbaDashboard extends View {
           )
           .child(
             this.button(
+              'genba-new-order',
+              '+ New Order',
+              p,
+              (_e, cx) => this.openNewOrder(cx),
+              { active: true, disabled: Boolean(this.busy) },
+            ),
+          )
+          .child(
+            this.button(
               'genba-sync',
               'Sync',
               p,
@@ -516,6 +797,9 @@ export default class GenbaDashboard extends View {
 
   renderTabs(p) {
     const orderCount = this.queue?.orders?.length ?? 0;
+    const readyCount = (this.inbox?.files ?? []).filter(
+      (f) => f.state === 'ready',
+    ).length;
     const incCount = this.incidents.length;
     return h_flex()
       .w_full()
@@ -531,9 +815,11 @@ export default class GenbaDashboard extends View {
           const badge =
             item.id === 'queue'
               ? orderCount
-              : item.id === 'incidents'
-                ? incCount
-                : null;
+              : item.id === 'inbox'
+                ? readyCount
+                : item.id === 'incidents'
+                  ? incCount
+                  : null;
           const active = this.tab === item.id;
           const alert = item.id === 'incidents' && incCount > 0;
           const lineColor = active ? (alert ? p.shu : p.kin) : '#00000000';
@@ -897,6 +1183,595 @@ export default class GenbaDashboard extends View {
                 .child((order.body ?? '').slice(0, 1800) || '(no body)'),
             ),
         ),
+      );
+  }
+
+  renderInbox(p) {
+    const files = sortInboxFiles(this.inbox?.files);
+    const readyFiles = files.filter((f) => f.state === 'ready');
+    const selected =
+      files.find((f) => f.path === this.selectedInboxPath) ?? null;
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .px(20)
+      .py(16)
+      .gap(12)
+      .child(
+        h_flex()
+          .gap(8)
+          .items_center()
+          .child(
+            div()
+              .text_size(11.5)
+              .text_color(p.muted)
+              .child(
+                this.inbox
+                  ? `${readyFiles.length} ready · ${files.length} files`
+                  : 'Inbox unavailable',
+              ),
+          )
+          .child(div().flex_1())
+          .child(
+            this.button(
+              'inbox-pull',
+              'Pull',
+              p,
+              (_e, cx) =>
+                this.actCmd('Pull', 'git', ['pull', '--ff-only'], cx, 30000),
+              { disabled: Boolean(this.busy) },
+            ),
+          )
+          .child(
+            this.button(
+              'inbox-add-all',
+              'Add all ready',
+              p,
+              (_e, cx) =>
+                this.act(
+                  'Add all ready',
+                  ['orders', 'import', ...readyFiles.map((f) => f.path)],
+                  cx,
+                ),
+              {
+                active: readyFiles.length > 0,
+                disabled: readyFiles.length === 0 || Boolean(this.busy),
+              },
+            ),
+          ),
+      )
+      .when(files.length === 0, (el) =>
+        el.child(
+          div()
+            .p(24)
+            .rounded(4)
+            .border_1()
+            .border_color(p.border)
+            .bg(p.panel)
+            .text_size(12.5)
+            .text_color(p.dim)
+            .child(
+              this.inbox
+                ? 'No order files found in orders/.'
+                : 'Unable to load genba orders inbox --json.',
+            ),
+        ),
+      )
+      .when(files.length > 0, (el) =>
+        el.child(
+          h_flex()
+            .flex_1()
+            .min_h(0)
+            .gap(12)
+            .child(
+              v_flex()
+                .flex_1()
+                .min_w(0)
+                .min_h(0)
+                .gap(7)
+                .overflow_y_scroll()
+                .children(files.map((file) => this.renderInboxRow(file, p))),
+            )
+            .child(this.renderInboxPreview(selected, p)),
+        ),
+      );
+  }
+
+  renderInboxRow(file, p) {
+    const selected = this.selectedInboxPath === file.path;
+    const tone = inboxTone(p, file.state);
+    return h_flex()
+      .id(`inbox-${file.slug}`)
+      .w_full()
+      .flex_none()
+      .rounded(4)
+      .border_1()
+      .border_color(selected ? p.kin : p.border)
+      .bg(selected ? p.panelSelected : p.panel)
+      .overflow_hidden()
+      .items_center()
+      .cursor_pointer()
+      .hover((s) => s.bg(p.panelHover))
+      .on_click((_e, cx) => {
+        this.selectedInboxPath = file.path;
+        cx.notify();
+      })
+      .child(div().w(3).h(40).flex_none().bg(tone.fg))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .px(12)
+          .py(8)
+          .gap(8)
+          .items_center()
+          .child(
+            div()
+              .w(78)
+              .flex_none()
+              .px(6)
+              .py(2)
+              .rounded(2)
+              .bg(tone.bg)
+              .text_size(10)
+              .text_color(tone.fg)
+              .child(file.state),
+          )
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w(0)
+              .gap(1)
+              .child(
+                div()
+                  .truncate()
+                  .text_size(12)
+                  .font_medium()
+                  .text_color(p.ink)
+                  .child(file.slug),
+              )
+              .child(
+                div()
+                  .truncate()
+                  .text_size(10.5)
+                  .text_color(file.error ? p.shu : p.dim)
+                  .child(file.error ?? file.title ?? file.path),
+              ),
+          )
+          .when(Boolean(file.line), (el) =>
+            el.child(
+              div()
+                .px(6)
+                .py(1)
+                .rounded(2)
+                .border_1()
+                .border_color(p.border)
+                .bg(p.inset)
+                .text_size(10)
+                .text_color(p.dim)
+                .child(file.line),
+            ),
+          )
+          .when(file.state === 'ready', (el) =>
+            el.child(
+              this.button(
+                `inbox-add-${file.slug}`,
+                'Add',
+                p,
+                (e, cx) => {
+                  e?.stop_propagation?.();
+                  cx.stop_propagation?.();
+                  this.act(
+                    `Add ${file.slug}`,
+                    ['orders', 'import', file.path],
+                    cx,
+                  );
+                },
+                { active: true, disabled: Boolean(this.busy) },
+              ),
+            ),
+          ),
+      );
+  }
+
+  renderInboxPreview(file, p) {
+    if (!file) {
+      return v_flex()
+        .w(360)
+        .flex_none()
+        .h_full()
+        .p(16)
+        .rounded(4)
+        .border_1()
+        .border_color(p.border)
+        .bg(p.panel)
+        .child(
+          div()
+            .text_size(12)
+            .text_color(p.dim)
+            .child('Select an inbox file to preview.'),
+        );
+    }
+    const tone = inboxTone(p, file.state);
+    return v_flex()
+      .w(360)
+      .flex_none()
+      .h_full()
+      .min_h(0)
+      .p(14)
+      .gap(10)
+      .rounded(4)
+      .border_1()
+      .border_color(p.border)
+      .bg(p.panel)
+      .child(
+        h_flex()
+          .gap(8)
+          .items_center()
+          .child(
+            div()
+              .px(6)
+              .py(2)
+              .rounded(2)
+              .bg(tone.bg)
+              .text_size(10)
+              .text_color(tone.fg)
+              .child(file.state),
+          )
+          .child(
+            div()
+              .flex_1()
+              .truncate()
+              .text_size(12.5)
+              .font_semibold()
+              .text_color(p.ink)
+              .child(file.slug),
+          )
+          .when(file.state === 'ready', (el) =>
+            el.child(
+              this.button(
+                'inbox-preview-add',
+                'Add',
+                p,
+                (_e, cx) =>
+                  this.act(
+                    `Add ${file.slug}`,
+                    ['orders', 'import', file.path],
+                    cx,
+                  ),
+                { active: true, disabled: Boolean(this.busy) },
+              ),
+            ),
+          ),
+      )
+      .child(
+        v_flex()
+          .gap(4)
+          .p(10)
+          .rounded(3)
+          .border_1()
+          .border_color(p.border)
+          .bg(p.inset)
+          .text_size(11)
+          .child(
+            h_flex()
+              .gap(8)
+              .child(div().w(68).text_color(p.dim).child('slug'))
+              .child(div().flex_1().text_color(p.ink).child(file.slug)),
+          )
+          .child(
+            h_flex()
+              .gap(8)
+              .child(div().w(68).text_color(p.dim).child('line'))
+              .child(
+                div()
+                  .flex_1()
+                  .text_color(p.muted)
+                  .child(file.line ?? '-'),
+              ),
+          )
+          .child(
+            h_flex()
+              .gap(8)
+              .child(div().w(68).text_color(p.dim).child('priority'))
+              .child(
+                div()
+                  .flex_1()
+                  .text_color(p.muted)
+                  .child(file.priority ?? '-'),
+              ),
+          )
+          .child(
+            h_flex()
+              .gap(8)
+              .child(div().w(68).text_color(p.dim).child('parentSlug'))
+              .child(
+                div()
+                  .flex_1()
+                  .text_color(p.muted)
+                  .child(file.parentSlug ?? '-'),
+              ),
+          )
+          .when(Boolean(file.error), (el) =>
+            el.child(
+              h_flex()
+                .gap(8)
+                .child(div().w(68).text_color(p.shu).child('error'))
+                .child(div().flex_1().text_color(p.shu).child(file.error)),
+            ),
+          ),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_h(0)
+          .overflow_y_scroll()
+          .p(12)
+          .rounded(3)
+          .border_1()
+          .border_color(p.border)
+          .bg(p.inset)
+          .text_size(11.5)
+          .text_color(p.muted)
+          .child(file.body || '(no body)'),
+      );
+  }
+
+  renderTextField(id, label, field, placeholder, p, opts = {}) {
+    const focused = this.newOrderField === field;
+    const value = this.newOrderDraft[field] ?? '';
+    const multiline = Boolean(opts.multiline);
+    return v_flex()
+      .gap(4)
+      .child(div().text_size(11).text_color(p.muted).child(label))
+      .child(
+        div()
+          .id(id)
+          .w_full()
+          .when(multiline, (el) => el.h(120).overflow_y_scroll())
+          .px(10)
+          .py(7)
+          .rounded(3)
+          .border_1()
+          .border_color(focused ? p.kin : p.border)
+          .bg(p.inset)
+          .cursor_pointer()
+          .text_size(12)
+          .text_color(value ? p.ink : p.dim)
+          .on_click((_e, cx) => {
+            this.newOrderField = field;
+            this.modalFocus?.focus?.();
+            cx.notify();
+          })
+          .child(
+            value
+              ? `${value}${focused ? '|' : ''}`
+              : `${placeholder}${focused ? '|' : ''}`,
+          ),
+      );
+  }
+
+  renderNewOrderModal(p) {
+    const lines = this.inbox?.lines ?? [];
+    const knownOrders = this.queue?.orders ?? [];
+    const derivedSlug = slugifyTitle(this.newOrderDraft.title.trim());
+    const activeLine = this.newOrderDraft.line || lines[0] || '';
+    return div()
+      .id('new-order-backdrop')
+      .absolute()
+      .top(0)
+      .left(0)
+      .size_full()
+      .bg('#00000099')
+      .flex()
+      .items_center()
+      .justify_center()
+      .child(
+        v_flex()
+          .id('new-order-modal')
+          .when(Boolean(this.modalFocus), (el) =>
+            el.track_focus(this.modalFocus),
+          )
+          .on_key_down((e, cx) => this.handleModalKey(e, cx))
+          .w(620)
+          .max_h(640)
+          .p(18)
+          .gap(12)
+          .rounded(5)
+          .border_1()
+          .border_color(p.borderStrong)
+          .bg(p.panelSelected)
+          .overflow_y_scroll()
+          .child(
+            h_flex()
+              .items_center()
+              .child(
+                div()
+                  .text_size(14)
+                  .font_semibold()
+                  .text_color(p.ink)
+                  .child('New Order'),
+              )
+              .child(div().flex_1())
+              .child(
+                this.button('modal-close', 'Close', p, (_e, cx) =>
+                  this.closeNewOrder(cx),
+                ),
+              ),
+          )
+          .child(
+            this.renderTextField(
+              'field-title',
+              'Title *',
+              'title',
+              'Short single-line title',
+              p,
+            ),
+          )
+          .child(
+            this.renderTextField(
+              'field-slug',
+              'Slug (optional)',
+              'slug',
+              derivedSlug || 'auto-from-title',
+              p,
+            ),
+          )
+          .child(
+            v_flex()
+              .gap(4)
+              .child(div().text_size(11).text_color(p.muted).child('Line *'))
+              .child(
+                h_flex()
+                  .gap(6)
+                  .flex_wrap()
+                  .when(lines.length === 0, (el) =>
+                    el.child(
+                      div()
+                        .text_size(11)
+                        .text_color(p.shu)
+                        .child('No lines found from inbox.'),
+                    ),
+                  )
+                  .children(
+                    lines.map((line) =>
+                      this.button(
+                        `line-${line}`,
+                        line,
+                        p,
+                        (_e, cx) => {
+                          this.newOrderDraft.line = line;
+                          this.newOrderError = null;
+                          cx.notify();
+                        },
+                        { active: activeLine === line },
+                      ),
+                    ),
+                  ),
+              ),
+          )
+          .child(
+            v_flex()
+              .gap(4)
+              .child(div().text_size(11).text_color(p.muted).child('Priority'))
+              .child(
+                h_flex()
+                  .gap(6)
+                  .flex_wrap()
+                  .children(
+                    ORDER_PRIORITIES.map((priority) =>
+                      this.button(
+                        `priority-${priority}`,
+                        priority,
+                        p,
+                        (_e, cx) => {
+                          this.newOrderDraft.priority = priority;
+                          cx.notify();
+                        },
+                        { active: this.newOrderDraft.priority === priority },
+                      ),
+                    ),
+                  ),
+              ),
+          )
+          .child(
+            v_flex()
+              .gap(4)
+              .child(
+                div()
+                  .text_size(11)
+                  .text_color(p.muted)
+                  .child('Parent (optional)'),
+              )
+              .child(
+                h_flex()
+                  .gap(6)
+                  .flex_wrap()
+                  .max_h(72)
+                  .overflow_y_scroll()
+                  .child(
+                    this.button(
+                      'parent-none',
+                      'none',
+                      p,
+                      (_e, cx) => {
+                        this.newOrderDraft.parent = '';
+                        cx.notify();
+                      },
+                      { active: !this.newOrderDraft.parent },
+                    ),
+                  )
+                  .children(
+                    knownOrders.map((order) =>
+                      this.button(
+                        `parent-${order.slug}`,
+                        order.slug,
+                        p,
+                        (_e, cx) => {
+                          this.newOrderDraft.parent = order.slug;
+                          cx.notify();
+                        },
+                        { active: this.newOrderDraft.parent === order.slug },
+                      ),
+                    ),
+                  ),
+              ),
+          )
+          .child(
+            this.renderTextField(
+              'field-body',
+              'Body (markdown, Enter for newline)',
+              'body',
+              'Describe objective and acceptance criteria...',
+              p,
+              { multiline: true },
+            ),
+          )
+          .when(Boolean(this.newOrderError), (el) =>
+            el.child(
+              div()
+                .p(8)
+                .rounded(3)
+                .border_1()
+                .border_color(p.shuBorder)
+                .bg(p.shuSoft)
+                .text_size(11.5)
+                .text_color(p.shu)
+                .child(this.newOrderError),
+            ),
+          )
+          .child(
+            h_flex()
+              .gap(8)
+              .items_center()
+              .child(
+                div()
+                  .text_size(10.5)
+                  .text_color(p.dim)
+                  .child('Tab next field · Ctrl/Cmd+Enter submit · Esc close'),
+              )
+              .child(div().flex_1())
+              .child(
+                this.button(
+                  'modal-cancel',
+                  'Cancel',
+                  p,
+                  (_e, cx) => this.closeNewOrder(cx),
+                  { disabled: this.busy === 'Create order' },
+                ),
+              )
+              .child(
+                this.button(
+                  'modal-submit',
+                  this.busy === 'Create order'
+                    ? 'Creating...'
+                    : 'Create & Queue',
+                  p,
+                  (_e, cx) => this.submitNewOrder(cx),
+                  { active: true, disabled: Boolean(this.busy) },
+                ),
+              ),
+          ),
       );
   }
 
@@ -1277,11 +2152,14 @@ export default class GenbaDashboard extends View {
               .child(
                 this.tab === 'queue'
                   ? this.renderQueue(p)
-                  : this.tab === 'incidents'
-                    ? this.renderIncidents(p)
-                    : this.renderStats(p),
+                  : this.tab === 'inbox'
+                    ? this.renderInbox(p)
+                    : this.tab === 'incidents'
+                      ? this.renderIncidents(p)
+                      : this.renderStats(p),
               ),
           ),
-      );
+      )
+      .when(this.newOrderOpen, (el) => el.child(this.renderNewOrderModal(p)));
   }
 }
