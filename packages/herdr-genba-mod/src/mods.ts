@@ -13,11 +13,15 @@ import sidebarMenusJs from '../mods/sheet-side-genba/menus.js' with { type: 'tex
 import sidebarModJson from '../mods/sheet-side-genba/mod.json' with { type: 'json' };
 import sidebarSidebarJs from '../mods/sheet-side-genba/sidebar.js' with { type: 'text' };
 import sidebarSpacesJs from '../mods/sheet-side-genba/spaces.js' with { type: 'text' };
+import tabsMainJs from '../mods/sheet-tabs-genba/main.js' with { type: 'text' };
+import tabsModJson from '../mods/sheet-tabs-genba/mod.json' with { type: 'json' };
 
 export const AUTO_RENAME_MOD_NAME = 'genba-auto-rename';
 export const DASHBOARD_MOD_NAME = 'genba-dashboard';
 export const SIDEBAR_MOD_NAME = 'sheet-side-genba';
 export const SHIPPED_SIDEBAR_MOD_NAME = 'sheet-side';
+export const TABS_MOD_NAME = 'sheet-tabs-genba';
+export const SHIPPED_TABS_MOD_NAME = 'sheet-tabs';
 
 export const AUTO_RENAME_MOD_FILES: Record<string, string> = {
   'mod.json': `${JSON.stringify(autoRenameModJson, null, 2)}\n`,
@@ -41,4 +45,10 @@ export const SIDEBAR_MOD_FILES: Record<string, string> = {
   'sidebar.js': sidebarSidebarJs,
   'spaces.js': sidebarSpacesJs,
   'agents.js': sidebarAgentsJs,
+};
+
+export const TABS_MOD_FILES: Record<string, string> = {
+  'mod.json': `${JSON.stringify(tabsModJson, null, 2)}\n`,
+  'main.js': tabsMainJs,
+  'sidebar.js': sidebarSidebarJs,
 };
