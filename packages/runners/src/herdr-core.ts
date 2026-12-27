@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { dirname } from 'node:path';
 import type { ProcessPort } from '@repo/host/ports/process.port';
 import type {
   AgentStatus,
@@ -8,6 +8,19 @@ import type {
   RunSpec,
 } from './runner.port.ts';
 import { childEnvOf } from './child-env.ts';
+import { createHerdrAppHelper, sleep } from './herdr-core-app.ts';
+import {
+  agentStatusOf,
+  factPayloadOf,
+  isFactKind,
+  isInterruptAccepted,
+  isRecord,
+  isSendAccepted,
+  numberOrNull,
+  parseRunResult,
+  sanitizeLabel,
+  sanitizeName,
+} from './herdr-core-protocol.ts';
 import {
   createHerdrCoreRpcClient,
   type HerdrCoreRpcClient,
@@ -15,39 +28,15 @@ import {
   type HerdrCoreRpcTransportFactory,
 } from './herdr-core-rpc.ts';
 
-const HERDR_APP = 'herdr-app';
 const POLL_MS = 200;
 const FALLBACK_POLL_MS = 250;
 const KILL_AFTER_MS = 5_000;
 const DEFAULT_RECOVERY_GRACE_MS = 30_000;
 const LOG_LINES = 500;
-const LOGS_TAB = 'logs';
-const RENAME_RETRY_DELAYS_MS = [100, 200, 400, 800] as const;
-const RENAME_RETRY_PATTERN = /no (?:space|tab)\b/i;
 const LOST_EXIT = -1;
 const DEFAULT_COLS = 200;
 const DEFAULT_ROWS = 120;
-const MAX_NAME_LEN = 32;
-const MAX_LABEL_LEN = 64;
-const MAX_FOREGROUND_LEN = 64;
-const EVENT_KINDS = new Set<string>([
-  'created',
-  'status',
-  'turn',
-  'foreground',
-  'finished',
-  'lost',
-  'restarted',
-  'removed',
-]);
 const TERMINAL_END_KINDS = new Set<string>(['finished', 'removed']);
-const AGENT_STATUSES = new Set<string>([
-  'working',
-  'idle',
-  'done',
-  'blocked',
-  'error',
-]);
 
 export type HerdrCoreFactKind =
   | 'created'
@@ -124,56 +113,6 @@ type CoreRun = {
 
 const defaultCreateId = (): string => crypto.randomUUID();
 const defaultNow = (): number => Date.now();
-
-const sleep = (ms: number, signal?: AbortSignal): Promise<void> => {
-  if (signal?.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-};
-
-const isAdoptionRace = (stdout: string, stderr: string): boolean =>
-  RENAME_RETRY_PATTERN.test(`${stdout}\n${stderr}`);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const numberOrNull = (value: unknown): number | null | undefined => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (value === null) return null;
-  return undefined;
-};
-
-const stringOrNull = (value: unknown): string | null | undefined => {
-  if (typeof value === 'string') return value;
-  if (value === null) return null;
-  return undefined;
-};
-
-const isFactKind = (value: unknown): value is HerdrCoreFactKind =>
-  typeof value === 'string' && EVENT_KINDS.has(value);
-
-const isAgentStatus = (value: unknown): value is AgentStatus =>
-  typeof value === 'string' && AGENT_STATUSES.has(value);
-
-const agentStatusOf = (
-  value: unknown,
-): { status: AgentStatus; msg?: string } | undefined => {
-  if (isAgentStatus(value)) return { status: value };
-  if (!isRecord(value)) return undefined;
-  const raw = value['state'] ?? value['status'];
-  if (!isAgentStatus(raw)) return undefined;
-  const msg = typeof value['msg'] === 'string' ? value['msg'] : undefined;
-  return msg !== undefined ? { status: raw, msg } : { status: raw };
-};
 
 const clearRecoveryTimer = (run: CoreRun): void => {
   if (run.recoveryTimer !== undefined) {
@@ -254,132 +193,6 @@ const applyTerminalSnapshot = (
   }
 };
 
-const statusOf = (value: unknown): HerdrCoreFactStatus | undefined => {
-  if (!isRecord(value) || typeof value['state'] !== 'string') return undefined;
-  const status: HerdrCoreFactStatus = { state: value['state'] };
-  const kind = stringOrNull(value['kind']);
-  if (kind !== undefined) status.kind = kind;
-  if (typeof value['msg'] === 'string') status.msg = value['msg'];
-  const progress = numberOrNull(value['progress']);
-  if (progress !== undefined) status.progress = progress;
-  return status;
-};
-
-const splitCommand = (command: string): string[] => {
-  const tokens: string[] = [];
-  let current = '';
-  let inToken = false;
-  let quote: "'" | '"' | undefined;
-
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i]!;
-    if (quote === "'") {
-      if (ch === "'") {
-        quote = undefined;
-      } else {
-        current += ch;
-      }
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === '"') {
-        quote = undefined;
-      } else if (ch === '\\' && i + 1 < command.length) {
-        const next = command[i + 1]!;
-        if (next === '"' || next === '\\') {
-          current += next;
-          i += 1;
-        } else {
-          current += ch;
-        }
-      } else {
-        current += ch;
-      }
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (inToken) {
-        tokens.push(current);
-        current = '';
-        inToken = false;
-      }
-      continue;
-    }
-    inToken = true;
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-    } else if (ch === '\\' && i + 1 < command.length) {
-      current += command[i + 1]!;
-      i += 1;
-    } else {
-      current += ch;
-    }
-  }
-  if (inToken) tokens.push(current);
-  return tokens;
-};
-
-const conciseForegroundOf = (
-  data: Record<string, unknown>,
-): string | undefined => {
-  const raw = data['foreground'] ?? data['command'] ?? data['name'];
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return undefined;
-  const first = splitCommand(trimmed)[0];
-  if (first === undefined || first.length === 0) return undefined;
-  const name = basename(first).trim().slice(0, MAX_FOREGROUND_LEN);
-  return name.length > 0 ? name : undefined;
-};
-
-const factPayloadOf = (
-  kind: HerdrCoreFactKind,
-  address: string,
-  data: Record<string, unknown> | undefined,
-  seq: number | undefined,
-): HerdrCoreFactPayload => {
-  const payload: HerdrCoreFactPayload = { kind, address };
-  if (seq !== undefined) payload.seq = seq;
-  if (data === undefined) return payload;
-  if (typeof data['state'] === 'string') payload.state = data['state'];
-  const exitCode = numberOrNull(data['exit_code']);
-  if (exitCode !== undefined) payload.exitCode = exitCode;
-  const signal = numberOrNull(data['signal']);
-  if (signal !== undefined) payload.signal = signal;
-  const reason = stringOrNull(data['reason']);
-  if (reason !== undefined) payload.reason = reason;
-  const status =
-    statusOf(data['status']) ??
-    (kind === 'status' ? statusOf(data) : undefined);
-  if (status !== undefined) payload.status = status;
-  if (typeof data['turn'] === 'number' && Number.isFinite(data['turn'])) {
-    payload.turn = data['turn'];
-  }
-  if (kind === 'foreground') {
-    const foreground = conciseForegroundOf(data);
-    if (foreground !== undefined) payload.foreground = foreground;
-  }
-  return payload;
-};
-
-const sanitizeName = (value: string, fallback: string): string => {
-  const cleaned = value
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^[-_]+|[-_]+$/g, '')
-    .slice(0, MAX_NAME_LEN)
-    .replace(/[-_]+$/g, '');
-  return cleaned.length > 0 ? cleaned : fallback;
-};
-
-const sanitizeLabel = (value: string): string =>
-  value
-    .replace(/[^A-Za-z0-9._:/-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, MAX_LABEL_LEN);
-
 const within = async <T>(
   read: () => T | undefined,
   limitMs: number,
@@ -389,43 +202,6 @@ const within = async <T>(
     if (value !== undefined || waited >= limitMs) return value;
     await sleep(POLL_MS);
   }
-};
-
-const isBlockedStatus = (value: unknown): boolean =>
-  value === 'blocked' || value === 'exited' || value === 'dead';
-
-const isSendAccepted = (result: unknown): boolean => {
-  if (!isRecord(result)) return true;
-  if (result['ok'] === false || result['sent'] === false) return false;
-  if (result['blocked'] === true || result['error']) return false;
-  return (
-    !isBlockedStatus(result['status']) && !isBlockedStatus(result['state'])
-  );
-};
-
-const isInterruptAccepted = (result: unknown): boolean => {
-  if (!isRecord(result)) return true;
-  if (result['ok'] === false || result['stopped'] === false) return false;
-  if (result['outcome'] === 'exited') return false;
-  if (result['error']) return false;
-  return (
-    !isBlockedStatus(result['status']) && !isBlockedStatus(result['state'])
-  );
-};
-
-const parseRunResult = (result: unknown): { address: string; pid?: number } => {
-  if (!isRecord(result)) {
-    throw new Error('hc terminal.run returned no address');
-  }
-  const address = result['address'];
-  if (typeof address !== 'string' || address.length === 0) {
-    throw new Error('hc terminal.run returned no address');
-  }
-  const pid =
-    typeof result['pid'] === 'number' && Number.isFinite(result['pid'])
-      ? result['pid']
-      : undefined;
-  return pid !== undefined ? { address, pid } : { address };
 };
 
 export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
@@ -441,8 +217,13 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
       requestTimeoutMs: deps.requestTimeoutMs,
       signal: deps.signal,
     });
+  const app = createHerdrAppHelper({
+    processes,
+    rpc,
+    repoRoot: deps.repoRoot,
+    signal: deps.signal,
+  });
   const runs = new Map<string, CoreRun>();
-  const renamedSpaces = new Set<string>();
   let started = 0;
   let finished: string | undefined;
   let subscribed = false;
@@ -680,103 +461,6 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
     }
   };
 
-  const hasLiveLogsTerminal = async (workspace: string): Promise<boolean> => {
-    try {
-      const result = await rpc.call<unknown>('terminal.list', {
-        labels: {
-          genba: 'true',
-          genba_workspace: workspace,
-          'herdr.tab': LOGS_TAB,
-        },
-      });
-      if (!isRecord(result) || !Array.isArray(result['terminals'])) {
-        return false;
-      }
-      return result['terminals'].some(
-        (item) =>
-          isRecord(item) &&
-          typeof item['address'] === 'string' &&
-          (item['state'] === undefined || item['state'] === 'live'),
-      );
-    } catch {
-      return false;
-    }
-  };
-
-  const renameEntity = async (args: string[]): Promise<boolean> => {
-    for (let attempt = 0; ; attempt += 1) {
-      if (deps.signal?.aborted) return false;
-      let result: { exitCode: number; stdout: string; stderr: string };
-      try {
-        result = await processes.run(HERDR_APP, args, deps.repoRoot);
-      } catch {
-        // Best-effort: herdr-app is optional and absent on headless hosts.
-        return false;
-      }
-      if (result.exitCode === 0) return true;
-      const delay = RENAME_RETRY_DELAYS_MS[attempt];
-      if (
-        delay === undefined ||
-        deps.signal?.aborted ||
-        !isAdoptionRace(result.stdout, result.stderr)
-      ) {
-        return false;
-      }
-      await sleep(delay, deps.signal);
-    }
-  };
-
-  const renameSpace = async (workspace: string): Promise<void> => {
-    if (renamedSpaces.has(workspace)) return;
-    if (
-      await renameEntity([
-        'do',
-        'space.rename',
-        '--id',
-        workspace,
-        '--name',
-        workspace,
-      ])
-    ) {
-      renamedSpaces.add(workspace);
-    }
-  };
-
-  const renameTab = async (tab: string): Promise<void> => {
-    await renameEntity(['do', 'tab.rename', '--id', tab, '--name', tab]);
-  };
-
-  const ensureLogsTerminal = async (
-    workspace: string,
-    logsCommand: string,
-  ): Promise<void> => {
-    const logsArgv = splitCommand(logsCommand);
-    if (logsArgv.length === 0) return;
-    try {
-      if (!(await hasLiveLogsTerminal(workspace))) {
-        await rpc.call('terminal.run', {
-          argv: logsArgv,
-          cwd: deps.repoRoot,
-          name: sanitizeName(`${workspace}-${LOGS_TAB}`, LOGS_TAB),
-          labels: {
-            genba: 'true',
-            genba_tab: LOGS_TAB,
-            genba_workspace: workspace,
-            'herdr.space': workspace,
-            'herdr.tab': LOGS_TAB,
-            where: `${workspace} / ${LOGS_TAB}`,
-          },
-          no_parent: true,
-          no_notify: true,
-        });
-      }
-      await renameSpace(workspace);
-      await renameTab(LOGS_TAB);
-    } catch {
-      // Best-effort: failing to spawn the logs tab must not block the station run.
-    }
-  };
-
   const disableKeep = async (address: string): Promise<void> => {
     try {
       await rpc.call('terminal.keep', { terminal: address, keep: false });
@@ -855,7 +539,7 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
       const name = sanitizeName(spec.pane.tab, id);
       const workspace = sanitizeLabel(spec.pane.workspace);
       const tab = sanitizeLabel(spec.pane.tab);
-      await ensureLogsTerminal(workspace, spec.pane.logsCommand);
+      await app.ensureLogsTerminal(workspace, spec.pane.logsCommand);
       const env = childEnvOf(
         spec.env,
         spec.inherit,
@@ -886,8 +570,8 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
         const parsed = parseRunResult(result);
         address = parsed.address;
         pid = parsed.pid;
-        await renameSpace(workspace);
-        await renameTab(tab);
+        await app.renameSpace(workspace);
+        await app.renameTab(tab);
       } catch (error) {
         if (address !== undefined) {
           await killTerminal(address);
