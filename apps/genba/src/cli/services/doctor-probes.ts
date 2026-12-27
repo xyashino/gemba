@@ -12,7 +12,7 @@ import type { RepoManifest } from '@repo/line/manifest';
 import { parseMemoryPage } from '@repo/line/memory';
 import { LINES_DIR, rolePathOf, toPosixPath } from '@repo/line/runtime-paths';
 import type { CliDeps } from '../context.ts';
-import { filesAt, listSorted } from '../fs.ts';
+import { filesAt, listLineNames } from '../fs.ts';
 import { mapLimit } from './concurrency.ts';
 
 const GIT_DIFF_CONCURRENCY = 4;
@@ -68,23 +68,22 @@ export const lineChecks = async (
     detail,
   });
   const read = (path: string): string => readFileSync(join(root, path), 'utf8');
-  const files = listSorted(join(root, LINES_DIR)).filter((file) =>
-    file.endsWith('.yml'),
-  );
-  if (files.length === 0) {
+  const lineNamesList = listLineNames(root);
+  if (lineNamesList.length === 0) {
     return [check('fail', `no line files in ${LINES_DIR}`)];
   }
   const problems: string[] = [];
   const guidance = new Map<string, GuidanceEntry>();
   const lines: LineDefinition[] = [];
-  for (const file of files) {
+  for (const name of lineNamesList) {
+    const file = `${name}.yml`;
     try {
       lines.push(parseLine(read(`${LINES_DIR}/${file}`), manifest.operators));
     } catch (error) {
       problems.push(`${file}: ${messageOf(error)}`);
     }
   }
-  const lineNames = new Set(files.map((file) => file.slice(0, -4)));
+  const lineNames = new Set(lineNamesList);
   if (!lineNames.has(manifest.defaults.line)) {
     problems.push(
       `default line "${manifest.defaults.line}" is missing (${LINES_DIR}/${manifest.defaults.line}.yml)`,
@@ -124,7 +123,7 @@ export const lineChecks = async (
     .map((line) => line.name);
   return [
     problems.length === 0
-      ? check('ok', `${files.length} lines, ${roles.length} roles`)
+      ? check('ok', `${lineNamesList.length} lines, ${roles.length} roles`)
       : check('fail', problems.join('; ')),
     {
       // A warning: `changeover.worktree` may generate them in each worktree.

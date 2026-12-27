@@ -10,7 +10,9 @@ import { runIncidentList, runIncidentResolve } from './commands/incidents.ts';
 import { runInit } from './commands/init.ts';
 import {
   runCancel,
+  runCreate,
   runImport,
+  runInbox,
   runOrder,
   runQueue,
   runRun,
@@ -37,6 +39,9 @@ export const USAGE = `usage: genba <command>
   start [cells]                start the daemon with N cells
   scale <cells>                change the number of cells
   stop                         stop cells and the daemon
+  orders inbox [--json]        list orders/*.md against daemon queue and lines
+  orders create --title <title> [--slug <slug>] [--line <line>] [--priority <p>] [--parent <slug>] [--type <t>] [--body <text> | --body-stdin] [--import] [--json]
+                               write orders/<slug>.md and optionally import it
   orders import [<path>...]    queue orders/*.md, or the given files and folders
   run <order.md>               queue one order and follow it to the end
   run <order.md> --once [--no-deliver] [--slug <name>] [--line <name>] [--base <ref>]
@@ -168,6 +173,44 @@ const commandsList = (): readonly CommandEntry[] => [
   }),
   defineCommand(['stop'], {}, (deps, { positionals }) =>
     positionals.length === 0 ? runStop(deps) : null,
+  ),
+  defineCommand(
+    ['orders', 'inbox'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runInbox(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['orders', 'create'],
+    {
+      title: { type: 'string' },
+      slug: { type: 'string' },
+      line: { type: 'string' },
+      priority: { type: 'string' },
+      parent: { type: 'string' },
+      type: { type: 'string' },
+      body: { type: 'string' },
+      'body-stdin': { type: 'boolean', default: false },
+      import: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runCreate(deps, {
+            title: stringOpt(values.title),
+            slug: stringOpt(values.slug),
+            line: stringOpt(values.line),
+            priority: stringOpt(values.priority),
+            parent: stringOpt(values.parent),
+            type: stringOpt(values.type),
+            body: stringOpt(values.body),
+            bodyStdin: Boolean(values['body-stdin']),
+            import: Boolean(values.import),
+            json: Boolean(values.json),
+          })
+        : null,
   ),
   defineCommand(['orders', 'import'], {}, (deps, { positionals }) =>
     runImport(deps, positionals),
