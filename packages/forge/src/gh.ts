@@ -1,21 +1,19 @@
 import { z } from 'zod';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
-import {
-  composeBody,
-  fitTitle,
-  recordedTitleOf,
-  resolveMarkers,
-  titleFor,
-} from './body.ts';
+import { composeBody, fitTitle, resolveMarkers } from './body.ts';
 import {
   ARG_BYTES_LIMIT,
   bodyArgs,
   createdRefOf,
-  issueUpdateWarnings,
   parseForgeJson,
   runForgeCli,
 } from './cli.ts';
 import type { AdapterOptions } from './cli.ts';
+import {
+  checkCliAuth,
+  preparePrUpdate,
+  upsertRemoteIssue,
+} from './remote-ops.ts';
 import type {
   CheckOutcome,
   IssueLabel,
@@ -25,7 +23,6 @@ import type {
   PrOutcome,
   PublishPrSpec,
   RemoteForgeClient,
-  UpsertIssueSpec,
 } from './types.ts';
 import { ForgeError } from './types.ts';
 
@@ -256,18 +253,12 @@ export const createGhClient = (
           warnings: [...composed.warnings, ...labelWarnings],
         };
       }
-      const next = preserveTitle
-        ? { title: open.title, record: recordedTitleOf(open.body, markers) }
-        : titleFor({
-            existing: open.title,
-            wanted: fitTitle(title),
-            recorded: recordedTitleOf(open.body, markers),
-            wipTitle,
-          });
-      const composed = composeBody({
-        existing: open.body ?? '',
+      const next = preparePrUpdate({
+        existing: open,
         body,
-        title: next.record,
+        title,
+        wipTitle,
+        preserveTitle,
         limit: BODY_LIMIT,
         markers,
       });
@@ -275,7 +266,7 @@ export const createGhClient = (
       await patch(cwd, `pulls/${id}`, {
         base: baseBranch,
         ...(preserveTitle ? {} : { title: next.title }),
-        ...bodyField(composed.body),
+        ...bodyField(next.body),
       });
       if (open.isDraft !== draft) {
         await gh(['pr', 'ready', id, ...(draft ? ['--undo'] : [])], cwd);
@@ -287,83 +278,48 @@ export const createGhClient = (
       return {
         url: open.url,
         number: open.number,
-        warnings: [...composed.warnings, ...labelWarnings],
+        warnings: [...next.warnings, ...labelWarnings],
       };
     },
-    upsertIssue: async ({
-      cwd,
-      key,
-      title,
-      body,
-      labels = [],
-    }: UpsertIssueSpec) => {
-      const stdout = await gh(
-        [
-          ...['issue', 'list', '--state', 'open'],
-          ...['--json', 'number,url,title,body', '--limit', ISSUE_SCAN_LIMIT],
-        ],
-        cwd,
-      );
-      const marker = markers.issueMarkerOf(key);
-      const existing = parseForgeJson(
-        issuesSchema,
-        stdout,
-        'gh issue list',
-      ).find((issue) => issue.body?.includes(marker));
-      const managed = `${body}\n\n${marker}`.trim();
-      if (existing !== undefined) {
-        const next = titleFor({
-          existing: existing.title,
-          wanted: fitTitle(title),
-          recorded: recordedTitleOf(existing.body, markers),
-        });
-        const composed = composeBody({
-          existing: existing.body ?? '',
-          body: managed,
-          title: next.record,
-          limit: BODY_LIMIT,
-          markers,
-        });
-        const warnings = await issueUpdateWarnings(composed.warnings, () =>
-          patch(cwd, `issues/${existing.number}`, {
-            title: next.title,
-            ...bodyField(composed.body),
-          }),
-        );
-        return { url: existing.url, number: existing.number, warnings };
-      }
-      for (const label of labels) {
-        // Fails when the label exists; any other cause resurfaces from `issue create`.
-        await process.run(
-          GH,
-          [
-            ...['label', 'create', label.name, '--color', label.color],
-            ...(label.description ? ['--description', label.description] : []),
-          ],
-          cwd,
-        );
-      }
-      const next = fitTitle(title);
-      const composed = composeBody({
-        existing: null,
-        body: managed,
-        title: next,
+    upsertIssue: (spec) =>
+      upsertRemoteIssue(spec, {
         limit: BODY_LIMIT,
         markers,
-      });
-      const created = await gh(
-        [
-          ...['issue', 'create'],
-          ...labels.flatMap((label) => ['--label', label.name]),
-          ...['--title', next, ...bodyArgs('--body', composed.body)],
-        ],
-        cwd,
-      );
-      return {
-        ...createdRefOf(created, ISSUE_URL, 'gh issue create'),
-        warnings: composed.warnings,
-      };
-    },
+        findIssue: async (cwd, marker) => {
+          const stdout = await gh(
+            [
+              ...['issue', 'list', '--state', 'open'],
+              ...[
+                '--json',
+                'number,url,title,body',
+                '--limit',
+                ISSUE_SCAN_LIMIT,
+              ],
+            ],
+            cwd,
+          );
+          return parseForgeJson(issuesSchema, stdout, 'gh issue list').find(
+            (issue) => issue.body?.includes(marker),
+          );
+        },
+        ensureLabel,
+        updateIssue: (cwd, issue, next) =>
+          patch(cwd, `issues/${issue.number}`, {
+            title: next.title,
+            ...bodyField(next.body),
+          }),
+        createIssue: async (cwd, next) => {
+          const created = await gh(
+            [
+              ...['issue', 'create'],
+              ...next.labels.flatMap((label) => ['--label', label.name]),
+              ...['--title', next.title, ...bodyArgs('--body', next.body)],
+            ],
+            cwd,
+          );
+          return createdRefOf(created, ISSUE_URL, 'gh issue create');
+        },
+      }),
     getPrStatus: async (cwd, prNumber): Promise<PrOutcome> => {
       const stdout = await gh(
         ['pr', 'view', String(prNumber), '--json', 'state'],
@@ -405,9 +361,6 @@ export const createGhClient = (
         'gh pr view',
       ).statusCheckRollup.map(checkOf);
     },
-    checkAuth: async (cwd) => {
-      const args = ['auth', 'status', ...(host ? ['--hostname', host] : [])];
-      return (await process.run(GH, args, cwd)).exitCode === 0;
-    },
+    checkAuth: (cwd) => checkCliAuth(process, GH, host, cwd),
   };
 };

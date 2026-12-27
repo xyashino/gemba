@@ -4,30 +4,32 @@ import type {
   OperatorRequest,
   OperatorSession,
 } from '@repo/contracts/operator.contract';
-import { checksOfLine, operatorOf } from '@repo/line/line';
+import { operatorOf } from '@repo/line/line';
 import type { AgentDefinition, OperatorStation } from '@repo/line/line';
-import {
-  resolveGuidance,
-  skillIndexOf,
-  knowledgeIndexOf,
-  notesIndexOf,
-} from '../domain/guidance.ts';
-import { guidanceOf, renderRole } from '../domain/role.ts';
 import { logsCommandOf, workspaceLabelOf } from '@repo/line/cells';
-import { decisionsDirOf, toPosixPath } from '@repo/line/runtime-paths';
-import { rankMemoryPages, relevantMemoryNotes } from '@repo/line/memory';
-import { redactSecrets } from '@repo/line/secrets';
+import { toPosixPath } from '@repo/line/runtime-paths';
 import type {
   OperatorHandler,
   OperatorResponse,
 } from '../ports/operator.port.ts';
 import type {
-  AgentStatus,
-  AgentStatusEvent,
   RunHandle,
   RunnerReport,
   RunSpec,
 } from '@repo/runners/runner.port';
+import {
+  buildAgentPrompt,
+  checkpoint,
+  existingPathsOf,
+  preflightAgent,
+  roleInputsOf,
+  stationInputsOf,
+} from './agent-prompt.ts';
+import {
+  createStatusObserver,
+  endDetailOf,
+  idleNudgeMessage,
+} from './agent-status.ts';
 import type {
   JobContext,
   ProcessEnd,
@@ -42,7 +44,6 @@ import {
   roleOf,
   runTracked,
   stationDirOf,
-  tailOf,
 } from './context.ts';
 import {
   guardCheckViolations,
@@ -51,16 +52,9 @@ import {
   restoreWorktree,
 } from './guard-validator.ts';
 import type { GuardTarget } from './guard-validator.ts';
-import { operatorCommandOf, orNone, promptFooter } from './prompt.ts';
+import { operatorCommandOf } from './prompt.ts';
 import type { StationInput } from './prompt.ts';
 
-const RULE_FILES: readonly string[] = [
-  'AGENTS.md',
-  'CLAUDE.md',
-  'CONTRIBUTING.md',
-  '.cursorrules',
-  '.github/copilot-instructions.md',
-];
 const PROMPT_FILE = 'prompt.md';
 const LOG_FILE = 'step.log';
 export const CHECKPOINT_FILE = 'checkpoint';
@@ -69,11 +63,6 @@ export const CHECKPOINT_FILE = 'checkpoint';
 const EXIT_GRACE_MS = 10_000;
 export const BLOCKED_DEBOUNCE_MS = 3_000;
 export const IDLE_NUDGE_SETTLE_MS = 5_000;
-const MAX_IDLE_NUDGES = 1;
-const SPAWN_FAILED_EXIT = 127;
-const GATE_OUTPUT = 'gate';
-const GATE_FILE = 'gate.log';
-const CHECKPOINT_PREFIX = 'chore(genba):';
 export const JUDGE_PROFILE = 'doctor';
 
 export type StationRun = {
@@ -103,10 +92,14 @@ export type AgentTask = {
   ) => JobOutcome | { refusal: string } | null;
 };
 
-const adrNoteOf = (job: JobContext, permission: 'read' | 'write'): string =>
-  job.line.deliver.requireAdr && permission === 'write'
-    ? `\n\n## Decision Record\n\nDelivery needs exactly one new file in \`${decisionsDirOf(job.manifest.memory.dir)}/\` for the whole order, with \`summary\` and \`why\` frontmatter. Add it, or update the one an earlier attempt added.`
-    : '';
+type ActiveWarm = {
+  handle: RunHandle;
+  command: string;
+  warmRetriesUsed: number;
+  setHandler: (next: OperatorHandler) => void;
+  setStatusHandler: (next: RunSpec['onStatus']) => void;
+  closeEndpoint: () => Promise<void>;
+};
 
 const refused = (message: string): OperatorResponse => ({
   code: 409,
@@ -120,229 +113,6 @@ const guardFailed = (violations: string[]): OperatorResponse => ({
   message: 'fix these and report again',
   violations,
 });
-
-const statusDetailOf = (event: AgentStatusEvent): string => {
-  const base = `${event.status} turn=${event.turn}`;
-  const raw = event.msg === undefined ? base : `${base} ${event.msg}`;
-  return redactSecrets(raw.replaceAll(/\s+/g, ' ').trim());
-};
-
-const idleNudgeMessage = (
-  operatorCommand: string,
-  verbs: readonly string[],
-): string => {
-  const options = verbs.map((verb) => `${operatorCommand} ${verb}`).join(' | ');
-  return `You finished your turn without reporting. Report your result now using one of: ${options}`;
-};
-
-const createStatusObserver = (
-  job: JobContext,
-  isAccepted: () => boolean,
-  sendNudge: (event: AgentStatusEvent) => Promise<boolean>,
-): {
-  onStatus: NonNullable<RunSpec['onStatus']>;
-  blocked: Promise<{ turn: number; msg?: string }>;
-  silentIdle: Promise<{ turn: number }>;
-  lastStatus: () => AgentStatus | undefined;
-  cancel: () => void;
-} => {
-  const blocked = Promise.withResolvers<{ turn: number; msg?: string }>();
-  const silentIdle = Promise.withResolvers<{ turn: number }>();
-  let blockedTimer: ReturnType<typeof setTimeout> | undefined;
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  let blockedResolved = false;
-  let idleFailed = false;
-  let nudgesSent = 0;
-  let latestStatus: AgentStatus | undefined;
-
-  const clearBlocked = (): void => {
-    if (blockedTimer !== undefined) {
-      clearTimeout(blockedTimer);
-      blockedTimer = undefined;
-    }
-  };
-
-  const clearIdle = (): void => {
-    if (idleTimer !== undefined) {
-      clearTimeout(idleTimer);
-      idleTimer = undefined;
-    }
-  };
-
-  const cancel = (): void => {
-    clearBlocked();
-    clearIdle();
-  };
-
-  const onStatus = (event: AgentStatusEvent): void => {
-    latestStatus = event.status;
-    void job.note('agent status', statusDetailOf(event));
-    if (event.status !== 'blocked') {
-      clearBlocked();
-    } else if (!blockedResolved && !isAccepted()) {
-      clearBlocked();
-      blockedTimer = setTimeout(() => {
-        blockedTimer = undefined;
-        if (blockedResolved || isAccepted()) return;
-        blockedResolved = true;
-        blocked.resolve({
-          turn: event.turn,
-          ...(event.msg !== undefined ? { msg: event.msg } : {}),
-        });
-      }, BLOCKED_DEBOUNCE_MS);
-    }
-
-    clearIdle();
-    if (
-      (event.status !== 'idle' && event.status !== 'done') ||
-      event.turn <= 0 ||
-      idleFailed ||
-      isAccepted()
-    ) {
-      return;
-    }
-    idleTimer = setTimeout(() => {
-      idleTimer = undefined;
-      if (idleFailed || isAccepted()) return;
-      if (nudgesSent < MAX_IDLE_NUDGES) {
-        nudgesSent += 1;
-        void sendNudge(event)
-          .then((sent) => {
-            if (sent) {
-              void job.note(
-                'agent idle nudge',
-                `${event.status} turn=${event.turn}`,
-              );
-            }
-          })
-          .catch(() => undefined);
-        return;
-      }
-      idleFailed = true;
-      silentIdle.resolve({ turn: event.turn });
-    }, IDLE_NUDGE_SETTLE_MS);
-  };
-
-  return {
-    onStatus,
-    blocked: blocked.promise,
-    silentIdle: silentIdle.promise,
-    lastStatus: () => latestStatus,
-    cancel,
-  };
-};
-
-const endDetailOf = (end: ProcessEnd, log: string): JobOutcome => {
-  if (end.kind === 'exited' && end.exitCode === SPAWN_FAILED_EXIT) {
-    return { kind: 'env_error', detail: `the runner did not start\n${log}` };
-  }
-  if (end.kind === 'blocked') {
-    const suffix = end.msg ? `: ${redactSecrets(end.msg)}` : '';
-    const tail = tailOf(log);
-    const body = tail.length > 0 ? `\n${tail}` : '';
-    if (end.turn === 0) {
-      return {
-        kind: 'env_error',
-        detail: `agent blocked at startup${suffix}${body}`,
-      };
-    }
-    return {
-      kind: 'blocked',
-      reason: `agent blocked on turn ${end.turn}${suffix}${body}`,
-    };
-  }
-  if (end.kind === 'silent_idle') {
-    const tail = tailOf(log);
-    const body = tail.length > 0 ? `\n${tail}` : '';
-    return {
-      kind: 'failed',
-      feedback: `the agent became idle on turn ${end.turn} again after a nudge without calling \`genba operator\`${body}`,
-    };
-  }
-  const cause =
-    end.kind === 'timeout'
-      ? 'the station timed out'
-      : `the runner exited with code ${end.kind === 'exited' ? end.exitCode : 0}`;
-  return {
-    kind: 'failed',
-    feedback: `${cause} before an accepted \`genba operator\` report\n${tailOf(log)}`,
-  };
-};
-
-const stationInputsOf = async (
-  job: JobContext,
-  workspace: Workspace,
-  station: OperatorStation,
-): Promise<StationInput[]> =>
-  Promise.all(
-    station.inputs.map(async (name) => {
-      const [stationId = '', output = ''] = name.split('.');
-      const source = job.line.stations.find((entry) => entry.id === stationId);
-      const file =
-        source?.kind === 'operator'
-          ? (await roleOf(job, operatorOf(job.line, source).profile)).config
-              .outputs[output]?.file
-          : output === GATE_OUTPUT
-            ? GATE_FILE
-            : undefined;
-      const content =
-        file === undefined
-          ? undefined
-          : await readIfPresent(
-              job.fs,
-              join(stationDirOf(workspace, stationId), file),
-            );
-      return { name, content: tailOf(content ?? '') };
-    }),
-  );
-
-const presentIn = async (
-  job: JobContext,
-  workspace: Workspace,
-  paths: readonly string[],
-): Promise<string[]> => {
-  const found = await Promise.all(
-    paths.map(async (path) =>
-      (await job.fs.exists(join(workspace.path, path))) ? path : null,
-    ),
-  );
-  return found.filter((path) => path !== null);
-};
-
-const roleInputsOf = async (
-  job: JobContext,
-  workspace: Workspace,
-  roleName: string,
-): Promise<Record<string, string>> => {
-  const { order, feedback } = job.assignment;
-  const role = await roleOf(job, roleName);
-  const gate = job.line.stations.find((entry) => entry.kind === 'inspection');
-  const values: Record<string, () => Promise<string>> = {
-    order: async () => `# ${order.title}\n\n${order.body}`,
-    checks: async () =>
-      checksOfLine(job.line)
-        .map((check) => `- \`${check}\``)
-        .join('\n'),
-    feedback: async () => feedback ?? '',
-    diff: () => job.git.diffSince(workspace.path, workspace.baseSha),
-    gateOutput: async () =>
-      gate === undefined
-        ? ''
-        : tailOf(
-            (await readIfPresent(
-              job.fs,
-              join(stationDirOf(workspace, gate.id), GATE_FILE),
-            )) ?? '',
-          ),
-  };
-  return Object.fromEntries(
-    await Promise.all(
-      Object.keys(role.prompt.input)
-        .filter((name) => name !== 'operatorCommand')
-        .map(async (name) => [name, orNone(await values[name]?.())]),
-    ),
-  );
-};
 
 const warmFeedbackMessage = (
   feedback: string,
@@ -388,46 +158,15 @@ const buildAccept =
       : { refusal: 'write the audit output or pass --feedback' };
   };
 
-// The Line's checkpoint: each passed write station owns one commit. A retry amends
-// it, so a rejected message or file can be fixed without the agent rewriting history.
-const checkpoint = async (
+const disposeWarm = async (
   job: JobContext,
-  workspace: Workspace,
-  roleName: string,
-  stationDir: string,
+  handle: RunHandle,
+  closeEndpoint: () => Promise<void>,
 ): Promise<void> => {
-  const marker = join(stationDir, CHECKPOINT_FILE);
-  // Only the commit genba made last is amended: anyone else's commit stays as it is.
-  const amend =
-    (await readIfPresent(job.fs, marker))?.trim() ===
-    (await job.git.headSha(workspace.path));
-  if (!amend && (await job.git.isClean(workspace.path))) return;
-  const commit = (await roleOf(job, roleName)).config.outputs['commit'];
-  const message =
-    commit === undefined
-      ? undefined
-      : await readIfPresent(job.fs, join(stationDir, commit.file));
-  await job.git.commitAll(
-    workspace.path,
-    message?.trim() || `${CHECKPOINT_PREFIX} ${job.assignment.order.slug}`,
-    { amend },
-  );
-  await job.fs.writeText(marker, `${await job.git.headSha(workspace.path)}\n`);
-};
-
-const existingPathsOf = async (
-  job: JobContext,
-  workspace: Workspace,
-  stationId: string,
-): Promise<ReadonlySet<string>> => {
-  const base =
-    stationId === 'memory'
-      ? join(workspace.path, job.manifest.memory.dir)
-      : workspace.path;
-  const files = await job.fs.filesAt(base);
-  return new Set(
-    files.map((file) => toPosixPath(relative(workspace.path, file))),
-  );
+  job.warmSession?.set(undefined);
+  await job.runner.abort(handle).catch(() => false);
+  await closeEndpoint().catch(() => undefined);
+  await job.trackRunner(null).catch(() => undefined);
 };
 
 export const runAgent = async (
@@ -437,92 +176,29 @@ export const runAgent = async (
   const { workspace, stationId, agent } = task;
   const { profile, permission } = agent;
   const role = await roleOf(job, profile);
-  if (!(await job.catalog.isInstalled(agent.runner))) {
-    return {
-      outcome: {
-        kind: 'env_error',
-        detail: `runner "${agent.runner}" is not installed`,
-      },
-    };
-  }
-  if (permission === 'read' && !job.catalog.restrictsReadMode(agent.runner)) {
-    return {
-      outcome: {
-        kind: 'env_error',
-        detail: `runner "${agent.runner}" cannot be restricted to read mode, so it cannot run role "${profile}"`,
-      },
-    };
-  }
-  if (
-    permission === 'write' &&
-    !(await job.git.hasAuthorIdentity(workspace.path))
-  ) {
-    return {
-      outcome: {
-        kind: 'env_error',
-        detail:
-          'git author identity is not configured (run git config --global user.name and user.email)',
-      },
-    };
-  }
-  // Checked in the worktree, after `changeover.worktree` had its chance to generate them.
-  const listed = guidanceOf(role, job.manifest);
-  const rules = await resolveGuidance(job.fs, workspace.path, listed.rules);
-  const skills = await resolveGuidance(job.fs, workspace.path, listed.skills);
-  const missing = [...rules.missing, ...skills.missing];
-  if (missing.length > 0) {
-    return {
-      outcome: {
-        kind: 'env_error',
-        detail: `role "${profile}" requires missing files: ${missing.join(', ')}`,
-      },
-    };
-  }
+  const preflight = await preflightAgent(job, workspace, agent, role);
+  if (!preflight.ok) return { outcome: preflight.outcome };
+
   const { order } = job.assignment;
-  const orderText = `${order.title}\n${order.body}`;
-  const memory = job.manifest.memory.enabled
-    ? {
-        dir: job.manifest.memory.dir,
-        pages: rankMemoryPages(
-          await knowledgeIndexOf(
-            job.fs,
-            workspace.path,
-            job.manifest.memory.dir,
-          ),
-          orderText,
-        ),
-        notes: relevantMemoryNotes(
-          await notesIndexOf(job.fs, workspace.path, job.manifest.memory.dir),
-          orderText,
-        ),
-      }
-    : undefined;
-  const guidance = {
-    rules: rules.files,
-    skills: await skillIndexOf(job.fs, workspace.path, skills.files),
-    ...(memory !== undefined ? { memory } : {}),
-    fallback: await presentIn(job, workspace, RULE_FILES),
-  };
   const stationDir = stationDirOf(workspace, stationId);
   // An output left by an earlier attempt must not satisfy this one.
   for (const { file } of Object.values(role.config.outputs)) {
     await job.fs.remove(join(stationDir, file));
   }
   const operatorCommand = operatorCommandOf(job.selfCommand);
-  const prompt = `${renderRole(role, {
-    ...task.inputs,
+  const prompt = await buildAgentPrompt({
+    job,
+    workspace,
+    role,
+    permission,
+    inputs: task.inputs,
+    stationInputs: task.stationInputs,
+    verbs: task.verbs,
+    ruleFiles: preflight.ruleFiles,
+    skillFiles: preflight.skillFiles,
+    stationDir,
     operatorCommand,
-  })}\n\n${promptFooter(
-    {
-      guidance,
-      role,
-      workspace,
-      stationDir,
-      operatorCommand,
-      inputs: task.stationInputs,
-    },
-    task.verbs,
-  )}${adrNoteOf(job, permission)}\n`;
+  });
   const promptPath = join(stationDir, PROMPT_FILE);
   await job.fs.writeText(promptPath, prompt);
   const target: GuardTarget = {
@@ -587,17 +263,12 @@ export const runAgent = async (
         event.status === 'idle' ? { ifStatus: 'idle' as const } : undefined;
       return job.runner.send(activeHandle, nudgeText, options);
     },
+    {
+      blockedDebounceMs: BLOCKED_DEBOUNCE_MS,
+      idleNudgeSettleMs: IDLE_NUDGE_SETTLE_MS,
+    },
   );
-  let activeWarm:
-    | {
-        handle: RunHandle;
-        command: string;
-        warmRetriesUsed: number;
-        setHandler: (next: OperatorHandler) => void;
-        setStatusHandler: (next: RunSpec['onStatus']) => void;
-        closeEndpoint: () => Promise<void>;
-      }
-    | undefined;
+  let activeWarm: ActiveWarm | undefined;
 
   if (canWarm) {
     const existing = job.warmSession!.get();
@@ -659,10 +330,7 @@ export const runAgent = async (
           );
         } catch (error) {
           statusObserver.cancel();
-          job.warmSession!.set(undefined);
-          await job.runner.abort(existing.handle).catch(() => false);
-          await existing.closeEndpoint().catch(() => undefined);
-          await job.trackRunner(null).catch(() => undefined);
+          await disposeWarm(job, existing.handle, existing.closeEndpoint);
           throw error;
         }
       } else {
@@ -688,6 +356,24 @@ export const runAgent = async (
         `Runner "${agent.runner}" does not support interactive mode`,
       );
     }
+    const baseSpec = {
+      ...line,
+      cwd: workspace.path,
+      inherit: [
+        ...job.catalog.authEnv(agent.runner),
+        ...job.manifest.envAllowlist,
+      ],
+      logPath,
+      pane: {
+        workspace: workspaceLabelOf(
+          job.manifest.project,
+          job.repoRoot,
+          job.cellId,
+        ),
+        tab: `${stationId}:${job.assignment.order.slug}`,
+        logsCommand: logsCommandOf(job.selfCommand, job.cellId),
+      },
+    };
     if (canWarm) {
       let currentHandler: OperatorHandler = handle;
       let currentStatusHandler: RunSpec['onStatus'] = statusObserver.onStatus;
@@ -706,24 +392,9 @@ export const runAgent = async (
         if (job.signal.aborted) throw new CellStopped();
         sinceIso = new Date().toISOString();
         startedHandle = await job.runner.start({
-          ...line,
-          cwd: workspace.path,
+          ...baseSpec,
           env: session.env,
-          inherit: [
-            ...job.catalog.authEnv(agent.runner),
-            ...job.manifest.envAllowlist,
-          ],
-          logPath,
           onStatus: (event) => currentStatusHandler?.(event),
-          pane: {
-            workspace: workspaceLabelOf(
-              job.manifest.project,
-              job.repoRoot,
-              job.cellId,
-            ),
-            tab: `${stationId}:${job.assignment.order.slug}`,
-            logsCommand: logsCommandOf(job.selfCommand, job.cellId),
-          },
         });
       } catch (error) {
         await closeEndpoint().catch(() => undefined);
@@ -750,9 +421,7 @@ export const runAgent = async (
         );
       } catch (error) {
         statusObserver.cancel();
-        await job.runner.abort(startedHandle).catch(() => false);
-        await closeEndpoint().catch(() => undefined);
-        await job.trackRunner(null).catch(() => undefined);
+        await disposeWarm(job, startedHandle, closeEndpoint);
         throw error;
       }
     } else {
@@ -762,24 +431,9 @@ export const runAgent = async (
         end = await runTracked(
           job,
           {
-            ...line,
-            cwd: workspace.path,
+            ...baseSpec,
             env: session.env,
-            inherit: [
-              ...job.catalog.authEnv(agent.runner),
-              ...job.manifest.envAllowlist,
-            ],
-            logPath,
             onStatus: statusObserver.onStatus,
-            pane: {
-              workspace: workspaceLabelOf(
-                job.manifest.project,
-                job.repoRoot,
-                job.cellId,
-              ),
-              tab: `${stationId}:${job.assignment.order.slug}`,
-              logsCommand: logsCommandOf(job.selfCommand, job.cellId),
-            },
           },
           agent.timeoutMs,
           reported.promise,
@@ -803,10 +457,7 @@ export const runAgent = async (
     (end.kind === 'blocked' || end.kind === 'silent_idle')
   ) {
     // Abort before reading step.log so herdr-core captures the screen tail first.
-    job.warmSession.set(undefined);
-    await job.runner.abort(activeWarm.handle).catch(() => false);
-    await activeWarm.closeEndpoint().catch(() => undefined);
-    await job.trackRunner(null).catch(() => undefined);
+    await disposeWarm(job, activeWarm.handle, activeWarm.closeEndpoint);
     activeWarm = undefined;
   }
   const log = (await readIfPresent(job.fs, logPath)) ?? '';
@@ -843,10 +494,7 @@ export const runAgent = async (
         closeEndpoint: activeWarm.closeEndpoint,
       });
     } else {
-      job.warmSession.set(undefined);
-      await job.runner.abort(activeWarm.handle).catch(() => false);
-      await activeWarm.closeEndpoint().catch(() => undefined);
-      await job.trackRunner(null).catch(() => undefined);
+      await disposeWarm(job, activeWarm.handle, activeWarm.closeEndpoint);
     }
   }
   if (permission === 'read') await restoreWorktree(job, target);
@@ -913,6 +561,7 @@ export const runOperatorStation = async (
       workspace,
       agent.profile,
       stationDirOf(workspace, station.id),
+      CHECKPOINT_FILE,
     );
   }
   return { outcome, agent, report };

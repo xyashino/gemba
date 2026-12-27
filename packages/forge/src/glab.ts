@@ -1,22 +1,19 @@
 import { z } from 'zod';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
-import {
-  TITLE_LIMIT,
-  composeBody,
-  fitTitle,
-  recordedTitleOf,
-  resolveMarkers,
-  titleFor,
-} from './body.ts';
+import { TITLE_LIMIT, composeBody, fitTitle, resolveMarkers } from './body.ts';
 import {
   ARG_BYTES_LIMIT,
   bodyArgs,
   createdRefOf,
-  issueUpdateWarnings,
   parseForgeJson,
   runForgeCli,
 } from './cli.ts';
 import type { AdapterOptions } from './cli.ts';
+import {
+  checkCliAuth,
+  preparePrUpdate,
+  upsertRemoteIssue,
+} from './remote-ops.ts';
 import type {
   CheckOutcome,
   IssueLabel,
@@ -26,7 +23,6 @@ import type {
   PrOutcome,
   PublishPrSpec,
   RemoteForgeClient,
-  UpsertIssueSpec,
 } from './types.ts';
 import { ForgeError } from './types.ts';
 
@@ -250,22 +246,14 @@ export const createGlabClient = (
           warnings: [...composed.warnings, ...labelWarnings],
         };
       }
-      const next = preserveTitle
-        ? {
-            title: bareTitle(open.title),
-            record: recordedTitleOf(open.description, markers),
-          }
-        : titleFor({
-            existing: open.title,
-            wanted,
-            recorded: recordedTitleOf(open.description, markers),
-            wipTitle,
-            bare: bareTitle,
-          });
-      const composed = composeBody({
-        existing: open.description ?? '',
+      const next = preparePrUpdate({
+        existing: { title: open.title, body: open.description },
         body,
-        title: next.record,
+        title,
+        titleLimit: draft ? DRAFT_LIMIT : TITLE_LIMIT,
+        wipTitle,
+        preserveTitle,
+        bare: bareTitle,
         limit: BODY_LIMIT,
         markers,
       });
@@ -281,7 +269,7 @@ export const createGlabClient = (
         [
           ...['mr', 'update', String(open.iid), '--target-branch', baseBranch],
           ...titleArgs,
-          ...bodyArgs('--description', composed.body),
+          ...bodyArgs('--description', next.body),
           ...['--yes'],
           ...draftArgs,
         ],
@@ -296,78 +284,51 @@ export const createGlabClient = (
       return {
         url: open.web_url,
         number: open.iid,
-        warnings: [...composed.warnings, ...labelWarnings],
+        warnings: [...next.warnings, ...labelWarnings],
       };
     },
-    upsertIssue: async ({
-      cwd,
-      key,
-      title,
-      body,
-      labels = [],
-    }: UpsertIssueSpec) => {
-      const marker = markers.issueMarkerOf(key);
-      const existing = await issueOf(cwd, marker);
-      const managed = `${body}\n\n${marker}`.trim();
-      if (existing !== undefined) {
-        const next = titleFor({
-          existing: existing.title,
-          wanted: fitTitle(title),
-          recorded: recordedTitleOf(existing.description, markers),
-        });
-        const composed = composeBody({
-          existing: existing.description ?? '',
-          body: managed,
-          title: next.record,
-          limit: BODY_LIMIT,
-          markers,
-        });
-        const warnings = await issueUpdateWarnings(composed.warnings, () =>
+    upsertIssue: (spec) =>
+      upsertRemoteIssue(spec, {
+        limit: BODY_LIMIT,
+        markers,
+        findIssue: async (cwd, marker) => {
+          const found = await issueOf(cwd, marker);
+          return found === undefined
+            ? undefined
+            : {
+                number: found.iid,
+                url: found.web_url,
+                title: found.title,
+                body: found.description,
+              };
+        },
+        ensureLabel,
+        updateIssue: (cwd, issue, next) =>
           glab(
             [
-              ...['issue', 'update', String(existing.iid)],
+              ...['issue', 'update', String(issue.number)],
               ...['--title', next.title],
-              ...bodyArgs('--description', composed.body),
+              ...bodyArgs('--description', next.body),
             ],
             cwd,
           ),
-        );
-        return { url: existing.web_url, number: existing.iid, warnings };
-      }
-      for (const label of labels) {
-        // Fails when the label exists; any other cause resurfaces from `issue create`.
-        await process.run(
-          GLAB,
-          [
-            ...['label', 'create', '--name', label.name],
-            ...['--color', `#${label.color}`],
-            ...(label.description ? ['--description', label.description] : []),
-          ],
-          cwd,
-        );
-      }
-      const next = fitTitle(title);
-      const composed = composeBody({
-        existing: null,
-        body: managed,
-        title: next,
-        limit: BODY_LIMIT,
-        markers,
-      });
-      const created = await glab(
-        [
-          ...['issue', 'create'],
-          ...labels.flatMap((label) => ['--label', label.name]),
-          ...['--title', next, ...bodyArgs('--description', composed.body)],
-          ...['--yes'],
-        ],
-        cwd,
-      );
-      return {
-        ...createdRefOf(created, ISSUE_URL, 'glab issue create'),
-        warnings: composed.warnings,
-      };
-    },
+        createIssue: async (cwd, next) => {
+          const created = await glab(
+            [
+              ...['issue', 'create'],
+              ...next.labels.flatMap((label) => ['--label', label.name]),
+              ...[
+                '--title',
+                next.title,
+                ...bodyArgs('--description', next.body),
+              ],
+              ...['--yes'],
+            ],
+            cwd,
+          );
+          return createdRefOf(created, ISSUE_URL, 'glab issue create');
+        },
+      }),
     getPrStatus: async (cwd, prNumber) => {
       const stdout = await glab(
         ['mr', 'view', String(prNumber), '--output', 'json'],
@@ -415,9 +376,6 @@ export const createGlabClient = (
           return check === null ? [] : [check];
         });
     },
-    checkAuth: async (cwd) => {
-      const args = ['auth', 'status', ...(host ? ['--hostname', host] : [])];
-      return (await process.run(GLAB, args, cwd)).exitCode === 0;
-    },
+    checkAuth: (cwd) => checkCliAuth(process, GLAB, host, cwd),
   };
 };
