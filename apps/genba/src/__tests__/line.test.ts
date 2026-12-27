@@ -47,6 +47,7 @@ describe('Line files', () => {
     expect(lines.map((line) => line.name).sort()).toEqual([
       'fast',
       'feature',
+      'memory-consolidate',
       'rebase',
       'standard',
     ]);
@@ -56,11 +57,24 @@ describe('Line files', () => {
       to: 'branch',
       requireAdr: false,
     });
+    const consolidate = lines.find(
+      (line) => line.name === 'memory-consolidate',
+    );
+    expect(consolidate?.deliver).toEqual({
+      commit: 'consolidate.commit',
+      report: 'consolidate.report',
+      to: 'new-pr',
+      requireAdr: false,
+    });
     for (const line of lines) {
       expect(line.changeover.root?.exec).toEqual(['git fetch origin']);
       expect(line.mechanic).toBeUndefined();
       expect(line.changeover.worktree?.exec).toEqual(['npm ci']);
-      expect(checksOfLine(line)).toEqual(['npm test']);
+      if (line.name === 'memory-consolidate') {
+        expect(checksOfLine(line)).toEqual([]);
+      } else {
+        expect(checksOfLine(line)).toEqual(['npm test']);
+      }
     }
   });
 

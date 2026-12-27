@@ -114,6 +114,7 @@ describe('init mechanic and operators', () => {
     });
     expect(Object.keys(operators).sort()).toEqual([
       'builder',
+      'consolidator',
       'doctor',
       'kaizen',
       'planner',

@@ -239,6 +239,9 @@ describe('doctor memory checks', () => {
       level: 'warn',
       detail: expect.stringContaining('.genba/memory/knowledge/feature.md'),
     });
+    expect(checkOf(checks, 'memory')?.detail).toContain(
+      'run `genba memory consolidate`',
+    );
   });
 
   it('warns when paths changed since an all-digit short verifiedAt', async () => {
@@ -259,6 +262,9 @@ describe('doctor memory checks', () => {
       level: 'warn',
       detail: expect.stringContaining('.genba/memory/knowledge/feature.md'),
     });
+    expect(checkOf(checks, 'memory')?.detail).toContain(
+      'run `genba memory consolidate`',
+    );
   });
 
   it('does not flag a page whose verifiedAt is not a commit in this repo', async () => {

@@ -308,7 +308,8 @@ export const runDeliverStation = async (
   let memoryWarning: string | undefined;
   let published: ForgeResult | undefined;
   if (deliversOf(job)) {
-    const updatesMemory = job.line.deliver.to === 'new-pr';
+    const opensPr = job.line.deliver.to === 'new-pr';
+    const updatesMemory = opensPr && !job.skipMemoryAutoUpdate;
     const beforeMemorySha = updatesMemory
       ? await job.git.headSha(workspace.path)
       : undefined;
@@ -341,7 +342,7 @@ export const runDeliverStation = async (
     try {
       await job.note('push', workspace.branch);
       await pushBranch(job, workspace);
-      if (updatesMemory) {
+      if (opensPr) {
         published = await job.forgeOf(job.manifest).publishPr({
           cwd: workspace.path,
           branch: workspace.branch,
