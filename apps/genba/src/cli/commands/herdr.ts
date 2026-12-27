@@ -18,7 +18,8 @@ import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
 
-const DEFAULT_LAYOUT = 'main';
+const DEFAULT_LAYOUT = 'genba';
+const BASE_LAYOUT = 'main';
 const HERDR_APP_BIN = 'herdr-app';
 const HERDR_APP_HOME_ENV = 'HERDR_APP_HOME';
 
@@ -242,6 +243,31 @@ const formatResult = (result: HerdrInstallModResult): string => {
   return lines.join('\n');
 };
 
+const syncSharedLayout = async (
+  appHome: string,
+  layoutName: string,
+  dryRun: boolean,
+): Promise<void> => {
+  const sharedPath = join(appHome, 'shared.json');
+  const raw = readTextIfExists(sharedPath);
+  let data: Record<string, unknown> = {};
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (isRecord(parsed)) data = parsed;
+    } catch {
+      return;
+    }
+  }
+  if (data.layout === layoutName) return;
+  if (!dryRun) {
+    await writeTextFile(
+      sharedPath,
+      `${JSON.stringify({ ...data, layout: layoutName })}\n`,
+    );
+  }
+};
+
 export const runHerdrInstallMod = async (
   deps: CliDeps,
   options: HerdrInstallModOptions,
@@ -255,21 +281,28 @@ export const runHerdrInstallMod = async (
 
   const layoutName = layoutNameOf(options.layout);
   const layoutPath = join(appHome, 'layouts', `${layoutName}.json`);
-  if (!existsSync(layoutPath)) {
+  const seedFromBase =
+    !existsSync(layoutPath) &&
+    layoutName === DEFAULT_LAYOUT &&
+    existsSync(join(appHome, 'layouts', `${BASE_LAYOUT}.json`));
+  const sourceLayoutPath = seedFromBase
+    ? join(appHome, 'layouts', `${BASE_LAYOUT}.json`)
+    : layoutPath;
+  if (!existsSync(sourceLayoutPath)) {
     throw new CliError(`herdr-app layout file not found: ${layoutPath}`);
   }
 
   let layout: unknown;
   try {
-    layout = JSON.parse(readFileSync(layoutPath, 'utf8'));
+    layout = JSON.parse(readFileSync(sourceLayoutPath, 'utf8'));
   } catch (error) {
     throw new CliError(
-      `herdr-app layout file is invalid JSON (${layoutPath}): ${error instanceof Error ? error.message : String(error)}`,
+      `herdr-app layout file is invalid JSON (${sourceLayoutPath}): ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   if (!isRecord(layout) || !Array.isArray(layout.children)) {
     throw new CliError(
-      `herdr-app layout file has no root children array: ${layoutPath}`,
+      `herdr-app layout file has no root children array: ${sourceLayoutPath}`,
     );
   }
 
@@ -305,8 +338,10 @@ export const runHerdrInstallMod = async (
       ? await syncModFiles(dashboardDir, DASHBOARD_MOD_FILES, options.dryRun)
       : undefined;
 
-  let nextLayout: Record<string, unknown> = layout;
-  let layoutChanged = false;
+  let nextLayout: Record<string, unknown> = seedFromBase
+    ? { title: 'Genba', ...layout }
+    : layout;
+  let layoutChanged = seedFromBase;
   if (!hasModBlock(nextLayout)) {
     nextLayout = {
       ...nextLayout,
@@ -323,6 +358,9 @@ export const runHerdrInstallMod = async (
   }
   if (layoutChanged && !options.dryRun) {
     await writeTextFile(layoutPath, `${JSON.stringify(nextLayout, null, 2)}\n`);
+  }
+  if (layoutName === DEFAULT_LAYOUT) {
+    await syncSharedLayout(appHome, layoutName, options.dryRun);
   }
 
   const check: HerdrModCheckResult = options.dryRun
