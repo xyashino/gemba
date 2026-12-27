@@ -25,7 +25,6 @@ export type CliDeps = {
   installBinary?: (builtPath: string, targetPath: string) => Promise<void>;
 };
 
-/** A problem the user can fix: printed without a stack trace. */
 export class CliError extends Error {}
 
 export const isTtyOf = (deps: CliDeps): boolean =>
@@ -41,7 +40,6 @@ export const onSignalOf = (
   return () => process.off(signal, handler);
 };
 
-/** The main checkout, even when the command runs inside a linked worktree. */
 export const repoRootOf = async (deps: CliDeps): Promise<string> => {
   const result = await deps.process.run(
     'git',
