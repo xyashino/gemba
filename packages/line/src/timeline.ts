@@ -17,7 +17,7 @@ const STYLE = {
   blue: '\u001b[34m',
   cyan: '\u001b[36m',
 } as const;
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 // Details quote command and agent output, which must not drive the terminal.
 const CONTROL = /\p{Cc}+/gu;

@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 const textAssetPlugin = {
   name: 'genba-text-assets',
   load(id: string) {
-    if (!/\.md$/.test(id)) return null;
+    if (!id.endsWith('.md')) return null;
     return `export default ${JSON.stringify(readFileSync(id, 'utf8'))};`;
   },
 };

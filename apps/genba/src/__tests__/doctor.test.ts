@@ -122,9 +122,13 @@ describe('doctor in the genba repo', () => {
     git('config', 'user.email', 'genba-test@example.invalid');
     commit('apps/genba/src/bin.ts');
     execFileSync(process.execPath, [
-      ...['build', '--compile', '--define'],
+      'build',
+      '--compile',
+      '--define',
       `GENBA_BUILD_COMMIT="${git('rev-parse', 'HEAD')}"`,
-      ...[ENTRY, '--outfile', binary],
+      ENTRY,
+      '--outfile',
+      binary,
     ]);
   }, BUILD_MS);
 

@@ -5,7 +5,7 @@ This repo is a bun + turbo monorepo. Apps live in `apps/`, shared packages in `p
 ## Shared standards
 
 - This file, the rules, skills and references listed below are the standards every role and interactive session follows.
-- Architecture and runtime import boundaries live in `.genba/memory/knowledge/architecture.md` and `.genba/memory/knowledge/boundaries.md` (enforced by ESLint in `apps/genba/eslint.config.mjs` and `packages/factory/eslint.config.mjs`).
+- Architecture and runtime import boundaries live in `.genba/memory/knowledge/architecture.md` and `.genba/memory/knowledge/boundaries.md` (enforced by Oxlint in `apps/genba/oxlint.config.ts` and `packages/factory/oxlint.config.ts`).
 - Proof of work follows {{ref:evidence}}.
 - Every completed change adds exactly one ADR entry in `.genba/memory/decisions/` ({{ref:decision-log}}).
 

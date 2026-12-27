@@ -122,7 +122,10 @@ export const createGhClient = (
   ): Promise<string> =>
     gh(
       [
-        ...['api', `repos/{owner}/{repo}/${resource}`, '--method', 'PATCH'],
+        'api',
+        `repos/{owner}/{repo}/${resource}`,
+        '--method',
+        'PATCH',
         ...(host ? ['--hostname', host] : []),
         ...Object.entries(fields).flatMap(([key, value]) => [
           '--raw-field',
@@ -135,8 +138,16 @@ export const createGhClient = (
   const openPrOf = async ({ cwd, branch }: PublishPrSpec) => {
     const stdout = await gh(
       [
-        ...['pr', 'list', '--head', branch, '--state', 'open'],
-        ...['--json', 'number,url,isDraft,title,body', '--limit', '1'],
+        'pr',
+        'list',
+        '--head',
+        branch,
+        '--state',
+        'open',
+        '--json',
+        'number,url,isDraft,title,body',
+        '--limit',
+        '1',
       ],
       cwd,
     );
@@ -146,7 +157,11 @@ export const createGhClient = (
     await process.run(
       GH,
       [
-        ...['label', 'create', label.name, '--color', label.color],
+        'label',
+        'create',
+        label.name,
+        '--color',
+        label.color,
         ...(label.description ? ['--description', label.description] : []),
       ],
       cwd,
@@ -164,12 +179,10 @@ export const createGhClient = (
     try {
       await gh(
         [
-          ...[
-            'api',
-            `repos/{owner}/{repo}/issues/${id}/labels`,
-            '--method',
-            'POST',
-          ],
+          'api',
+          `repos/{owner}/{repo}/issues/${id}/labels`,
+          '--method',
+          'POST',
           ...(host ? ['--hostname', host] : []),
           ...labels.flatMap((label) => ['-f', `labels[]=${label.name}`]),
         ],
@@ -191,12 +204,10 @@ export const createGhClient = (
       try {
         await gh(
           [
-            ...[
-              'api',
-              `repos/{owner}/{repo}/issues/${id}/labels/${encodeURIComponent(name)}`,
-              '--method',
-              'DELETE',
-            ],
+            'api',
+            `repos/{owner}/{repo}/issues/${id}/labels/${encodeURIComponent(name)}`,
+            '--method',
+            'DELETE',
             ...(host ? ['--hostname', host] : []),
           ],
           cwd,
@@ -236,8 +247,15 @@ export const createGhClient = (
         });
         const stdout = await gh(
           [
-            ...['pr', 'create', '--base', baseBranch, '--head', branch],
-            ...['--title', next, ...bodyArgs('--body', composed.body)],
+            'pr',
+            'create',
+            '--base',
+            baseBranch,
+            '--head',
+            branch,
+            '--title',
+            next,
+            ...bodyArgs('--body', composed.body),
             ...(draft ? ['--draft'] : []),
           ],
           cwd,
@@ -288,13 +306,14 @@ export const createGhClient = (
         findIssue: async (cwd, marker) => {
           const stdout = await gh(
             [
-              ...['issue', 'list', '--state', 'open'],
-              ...[
-                '--json',
-                'number,url,title,body',
-                '--limit',
-                ISSUE_SCAN_LIMIT,
-              ],
+              'issue',
+              'list',
+              '--state',
+              'open',
+              '--json',
+              'number,url,title,body',
+              '--limit',
+              ISSUE_SCAN_LIMIT,
             ],
             cwd,
           );
@@ -311,9 +330,12 @@ export const createGhClient = (
         createIssue: async (cwd, next) => {
           const created = await gh(
             [
-              ...['issue', 'create'],
+              'issue',
+              'create',
               ...next.labels.flatMap((label) => ['--label', label.name]),
-              ...['--title', next.title, ...bodyArgs('--body', next.body)],
+              '--title',
+              next.title,
+              ...bodyArgs('--body', next.body),
             ],
             cwd,
           );

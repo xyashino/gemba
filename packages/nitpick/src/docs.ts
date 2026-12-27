@@ -554,7 +554,7 @@ export const buildDocs = (
 
   const primaryDir = join(projectRoot, primary.path);
   for (const { path } of mirrors) {
-    for (const [file, content] of [...files]) {
+    for (const [file, content] of Array.from(files)) {
       const inside = relative(primaryDir, file);
       if (!inside.startsWith('..')) {
         files.set(join(projectRoot, path, inside), content);

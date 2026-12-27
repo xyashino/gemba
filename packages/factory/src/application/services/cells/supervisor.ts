@@ -243,7 +243,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
   };
 
   const bury = async (): Promise<void> => {
-    for (const entry of [...cells.values()]) {
+    for (const entry of Array.from(cells.values())) {
       if (processes.isAlive(entry.pid)) continue;
       await killRunner(entry.runner);
       await homes.note(
@@ -269,7 +269,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
 
   // The highest names go first, so what remains is always cell-1 to cell-N.
   const trim = async (): Promise<void> => {
-    for (const entry of [...cells.values()]) {
+    for (const entry of Array.from(cells.values())) {
       if (slotOf(entry.cellId)! > desired) await stopCell(entry);
     }
   };
