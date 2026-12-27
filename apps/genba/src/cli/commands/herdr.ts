@@ -7,8 +7,11 @@ import {
   DASHBOARD_MOD_FILES,
   DASHBOARD_MOD_NAME,
   SHIPPED_SIDEBAR_MOD_NAME,
+  SHIPPED_TABS_MOD_NAME,
   SIDEBAR_MOD_FILES,
   SIDEBAR_MOD_NAME,
+  TABS_MOD_FILES,
+  TABS_MOD_NAME,
 } from '@repo/herdr-genba-mod/mods';
 import { writeTextFile } from '@repo/os-kit/fs/write-text';
 import { EXIT } from '#domain/exit-codes.ts';
@@ -50,11 +53,14 @@ export type HerdrInstallModResult = {
   layoutChanged: boolean;
   sidebarDir?: string;
   sidebarChanged?: boolean;
+  tabsDir?: string;
+  tabsChanged?: boolean;
   dashboardDir?: string;
   dashboardChanged?: boolean;
   dryRun: boolean;
   check: HerdrModCheckResult;
   sidebarCheck?: HerdrModCheckResult;
+  tabsCheck?: HerdrModCheckResult;
   dashboardCheck?: HerdrModCheckResult;
 };
 
@@ -117,6 +123,9 @@ const replaceSidebarMod = (
   for (const [key, entry] of Object.entries(node)) {
     if (key === 'mod' && entry === SHIPPED_SIDEBAR_MOD_NAME) {
       next[key] = SIDEBAR_MOD_NAME;
+      changed = true;
+    } else if (key === 'mod' && entry === SHIPPED_TABS_MOD_NAME) {
+      next[key] = TABS_MOD_NAME;
       changed = true;
     } else {
       const updated = replaceSidebarMod(entry);
@@ -203,6 +212,14 @@ const formatResult = (result: HerdrInstallModResult): string => {
       : 'unchanged';
     lines.push(`sidebar ${sidebarVerb}: ${result.sidebarDir}`);
   }
+  if (result.tabsDir !== undefined) {
+    const tabsVerb = result.tabsChanged
+      ? result.dryRun
+        ? 'would write'
+        : 'wrote'
+      : 'unchanged';
+    lines.push(`tabs ${tabsVerb}: ${result.tabsDir}`);
+  }
   if (result.dashboardDir !== undefined) {
     const dashboardVerb = result.dashboardChanged
       ? result.dryRun
@@ -215,6 +232,9 @@ const formatResult = (result: HerdrInstallModResult): string => {
   lines.push(formatCheckLine('check', result.check));
   if (result.sidebarCheck !== undefined) {
     lines.push(formatCheckLine('sidebar check', result.sidebarCheck));
+  }
+  if (result.tabsCheck !== undefined) {
+    lines.push(formatCheckLine('tabs check', result.tabsCheck));
   }
   if (result.dashboardCheck !== undefined) {
     lines.push(formatCheckLine('dashboard check', result.dashboardCheck));
@@ -270,6 +290,13 @@ export const runHerdrInstallMod = async (
     sidebarDir !== undefined
       ? await syncModFiles(sidebarDir, SIDEBAR_MOD_FILES, options.dryRun)
       : undefined;
+  const tabsDir = installSidebar
+    ? join(appHome, 'mods', TABS_MOD_NAME)
+    : undefined;
+  const tabsChanged =
+    tabsDir !== undefined
+      ? await syncModFiles(tabsDir, TABS_MOD_FILES, options.dryRun)
+      : undefined;
   const dashboardDir = installSidebar
     ? join(appHome, 'mods', DASHBOARD_MOD_NAME)
     : undefined;
@@ -307,6 +334,12 @@ export const runHerdrInstallMod = async (
         ? { status: 'skipped', reason: 'dry-run' }
         : await runHerdrCheck(deps, sidebarDir)
       : undefined;
+  const tabsCheck: HerdrModCheckResult | undefined =
+    tabsDir !== undefined
+      ? options.dryRun
+        ? { status: 'skipped', reason: 'dry-run' }
+        : await runHerdrCheck(deps, tabsDir)
+      : undefined;
   const dashboardCheck: HerdrModCheckResult | undefined =
     dashboardDir !== undefined
       ? options.dryRun
@@ -323,10 +356,12 @@ export const runHerdrInstallMod = async (
     modChanged,
     layoutChanged,
     ...(sidebarDir !== undefined ? { sidebarDir, sidebarChanged } : {}),
+    ...(tabsDir !== undefined ? { tabsDir, tabsChanged } : {}),
     ...(dashboardDir !== undefined ? { dashboardDir, dashboardChanged } : {}),
     dryRun: options.dryRun,
     check,
     ...(sidebarCheck !== undefined ? { sidebarCheck } : {}),
+    ...(tabsCheck !== undefined ? { tabsCheck } : {}),
     ...(dashboardCheck !== undefined ? { dashboardCheck } : {}),
   };
 

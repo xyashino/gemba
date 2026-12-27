@@ -18,8 +18,10 @@ import {
   watchFolder,
   window,
   checking,
+  layout,
   layoutOptions,
 } from 'herdr';
+import { findNode } from './sidebar.js';
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -142,6 +144,10 @@ function parseGenbaSpace(name) {
   if (!match) return null;
   const repo = match[1].replace(/-[0-9a-f]{6}$/i, '');
   return { repo, cell: match[2], raw: name };
+}
+
+function isDashboardSpace(name) {
+  return parseGenbaSpace(name)?.cell === 'dashboard';
 }
 
 function urgentStatus(rows) {
@@ -322,6 +328,65 @@ export class SpaceList {
       key,
       ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : []),
     ];
+  }
+
+  openGenbaDashboard(m, mine, cx) {
+    const genbaSpace = mine.find((r) => Boolean(parseGenbaSpace(r.w.name)));
+    const target = genbaSpace?.w ?? mine[0]?.w;
+    const folder = target?.folder ?? null;
+    const attachTab = (space) => {
+      const initialTabId = space.tabs?.[0]?.id;
+      run('tab.new', {
+        name: 'dashboard',
+        space: space.id,
+        mod: 'genba-dashboard',
+        props: {
+          machine: m ?? null,
+          cwd: folder ?? space.folder ?? null,
+        },
+      });
+      if (initialTabId) {
+        run('tab.close', { id: initialTabId });
+      }
+    };
+    const existing = mine.find(
+      (r) => parseGenbaSpace(r.w.name)?.cell === 'dashboard',
+    );
+    if (existing) {
+      run('space.select', { id: existing.w.id });
+      const hasDashboardTab = (existing.w.tabs ?? []).some(
+        (tab) => tab.name === 'dashboard',
+      );
+      if (!hasDashboardTab) {
+        attachTab(existing.w);
+      }
+      return;
+    }
+    const prefix = genbaSpace
+      ? genbaSpace.w.name.slice(0, genbaSpace.w.name.lastIndexOf(':'))
+      : `genba:${m ?? 'local'}`;
+    const dashboardName = `${prefix}:dashboard`;
+    const beforeIds = new Set(spaces().map((s) => s.id));
+    run('space.new', {
+      name: dashboardName,
+      ...(folder ? { folder } : {}),
+      ...(m ? { machine: m } : {}),
+    });
+    const waitForSpace = (attempt, timerCx) => {
+      const created = spaces().find(
+        (s) =>
+          (s.machine ?? null) === (m ?? null) &&
+          (s.name === dashboardName || !beforeIds.has(s.id)),
+      );
+      if (created) {
+        attachTab(created);
+        return;
+      }
+      if (attempt < 30) {
+        timerCx.timer.after(80, (nextCx) => waitForSpace(attempt + 1, nextCx));
+      }
+    };
+    cx.timer.after(80, (timerCx) => waitForSpace(1, timerCx));
   }
 
   hasGenba(machine, mine) {
@@ -663,7 +728,10 @@ export class SpaceList {
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
       const soloRows = rows.filter((r) => !parseGenbaSpace(r.w.name));
-      const genbaRows = rows.filter((r) => Boolean(parseGenbaSpace(r.w.name)));
+      const genbaRows = rows.filter(
+        (r) =>
+          Boolean(parseGenbaSpace(r.w.name)) && !isDashboardSpace(r.w.name),
+      );
       const out = [
         ...soloRows.map(draw),
         ...(genbaRows.length
@@ -802,40 +870,35 @@ export class SpaceList {
                   ),
               ),
             )
-            .when(connected && this.hasGenba(m, mine), (el) =>
-              el.child(
+            .when(connected && this.hasGenba(m, mine), (el) => {
+              const dashboardActive = mine.some(
+                (r) => r.w.active && isDashboardSpace(r.w.name),
+              );
+              return el.child(
                 div()
                   .id(`machine-genba-${m ?? 'local'}`)
                   .flex_none()
                   .px(4)
                   .rounded(2)
                   .border_1()
-                  .border_color('#D1483699')
-                  .bg('#D1483622')
+                  .border_color(dashboardActive ? '#D14836' : '#D1483699')
+                  .bg(dashboardActive ? '#D14836' : '#D1483622')
                   .text_size(9.5)
                   .font_semibold()
-                  .text_color('#D14836')
+                  .text_color(dashboardActive ? '#FAF3E6' : '#D14836')
                   .tooltip(`Open genba dashboard on ${m ?? 'this computer'}`)
-                  .hover((s) => s.border_color('#D14836').bg('#D1483638'))
+                  .hover((s) =>
+                    s
+                      .border_color('#D14836')
+                      .bg(dashboardActive ? '#D14836' : '#D1483638'),
+                  )
                   .on_click((_e, cx) => {
                     cx.stop_propagation();
-                    const genbaSpace = mine.find((r) =>
-                      Boolean(parseGenbaSpace(r.w.name)),
-                    );
-                    const target = genbaSpace?.w ?? mine[0]?.w;
-                    run('tab.new', {
-                      name: '現場 genba',
-                      ...(target ? { space: target.id } : {}),
-                      mod: 'genba-dashboard',
-                      props: {
-                        machine: m ?? null,
-                        cwd: target?.folder ?? null,
-                      },
-                    });
+                    this.openGenbaDashboard(m, mine, cx);
                   })
                   .child('現場'),
-              ),
-            )
+              );
+            })
             .when(connected, (el) =>
               el.child(
                 div()
@@ -957,7 +1020,10 @@ export class SpaceList {
             ]
           : [];
       const soloRows = mine.filter((r) => !parseGenbaSpace(r.w.name));
-      const genbaRows = mine.filter((r) => Boolean(parseGenbaSpace(r.w.name)));
+      const genbaRows = mine.filter(
+        (r) =>
+          Boolean(parseGenbaSpace(r.w.name)) && !isDashboardSpace(r.w.name),
+      );
       const genbaItems =
         !folded && genbaRows.length
           ? this.genbaSection(genbaRows, m, t, collapsed, draw)
@@ -1278,7 +1344,21 @@ export class SpaceList {
     );
   }
 
+  syncTabsBar(sp) {
+    if (checking()) return;
+    const active = sp.find((s) => s.active);
+    const isDashboard = parseGenbaSpace(active?.name)?.cell === 'dashboard';
+    const tabsNode = findNode(layout(), 'tabs');
+    if (!tabsNode) return;
+    if (isDashboard && !tabsNode.hidden) {
+      run('layout.hide', { id: 'tabs' });
+    } else if (!isDashboard && tabsNode.hidden) {
+      run('layout.show', { id: 'tabs' });
+    }
+  }
+
   rows(t, collapsed, sp) {
+    this.syncTabsBar(sp);
     const ms = machines();
     const colors = { ...shared('space.colors') };
     let changed = false;
