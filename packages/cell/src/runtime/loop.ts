@@ -18,7 +18,7 @@ import { timelineLineOf } from '@repo/line/timeline';
 import { redactSecrets, redactStrings } from '@repo/line/secrets';
 import { formatRunSummary } from '@repo/line/memory';
 import type { RunSummary } from '@repo/line/memory';
-import type { ClockPort } from '@repo/host/ports/clock.port';
+import type { ClockPort } from '@repo/os-kit/ports/clock.port';
 import { ApiError, ApiUnreachableError } from '../ports/loopback-api.port.ts';
 import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
 import type {

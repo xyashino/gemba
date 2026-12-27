@@ -13,8 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitAdapter } from '@repo/cell/probes';
 import { startFactory } from '@repo/factory/start';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import {
   ADDR_FILE,
   CLI_TOKEN_FILE,
@@ -53,8 +52,6 @@ const makeDeps = (cwd: string, overrides: Partial<CliDeps> = {}): CliDeps => {
     buildCommit: null,
     sourceDir: null,
     binaryPath: 'genba',
-    fs: createNodeFs(),
-    readTextIfPresent: () => undefined,
     git: createGitAdapter(processes),
     process: processes,
     catalog: {} as CliDeps['catalog'],
@@ -63,7 +60,6 @@ const makeDeps = (cwd: string, overrides: Partial<CliDeps> = {}): CliDeps => {
     },
     out: () => undefined,
     err: () => undefined,
-    realpath: realpathSync,
     ...overrides,
   };
 };

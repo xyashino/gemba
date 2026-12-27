@@ -1,8 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { crashPathOf, timelinePathOf } from '@repo/line/cells';
 import { renderEntry, timelineLineOf } from '@repo/line/timeline';
 import type { CliDeps } from '../cli/context.ts';
@@ -24,8 +23,6 @@ const makeWatchDeps = (
   buildCommit: null,
   sourceDir: null,
   binaryPath: 'genba',
-  fs: createNodeFs(),
-  readTextIfPresent: () => undefined,
   git: {} as CliDeps['git'],
   process: {
     ...createProcessAdapter(),
@@ -73,7 +70,7 @@ describe('full watch', () => {
       timelinePathOf('cell-1'),
       timelineLineOf(entry(3, 'cell-1', 'b')),
     );
-    const read = timelineReader(createNodeFs(), root, {});
+    const read = timelineReader(root, {});
 
     expect(await actions(read)).toEqual(['step-1', 'step-2', 'step-3']);
     expect(await actions(read)).toEqual([]);
@@ -97,12 +94,11 @@ describe('full watch', () => {
       timelinePathOf('cell-2'),
       timelineLineOf(entry(2, 'cell-2', 'b')),
     );
-    const fs = createNodeFs();
 
-    expect(await actions(timelineReader(fs, root, { cell: 'cell-2' }))).toEqual(
-      ['step-2'],
-    );
-    expect(await actions(timelineReader(fs, root, { order: 'a' }))).toEqual([
+    expect(await actions(timelineReader(root, { cell: 'cell-2' }))).toEqual([
+      'step-2',
+    ]);
+    expect(await actions(timelineReader(root, { order: 'a' }))).toEqual([
       'step-1',
     ]);
   });
@@ -124,7 +120,7 @@ describe('full watch', () => {
     const root = tempDir('timeline-empty');
     writeFileSync(join(root, 'unrelated'), '');
 
-    expect(await actions(timelineReader(createNodeFs(), root, {}))).toEqual([]);
+    expect(await actions(timelineReader(root, {}))).toEqual([]);
   });
 
   it('clears screen before header only when --clear and TTY are both true', async () => {

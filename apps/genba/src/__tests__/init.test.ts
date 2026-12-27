@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGitAdapter, createRunnerCatalog } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { runInit } from '../cli/commands/init.ts';
 import type { CliDeps } from '../cli/context.ts';
 
@@ -48,8 +47,6 @@ const depsOf = (repo: string, installed: string[], hasHc = false): CliDeps => {
     buildCommit: null,
     sourceDir: null,
     binaryPath: process.execPath,
-    fs: createNodeFs(),
-    readTextIfPresent: () => undefined,
     git: createGitAdapter(processPort),
     process: processPort,
     catalog: createRunnerCatalog(async (binary) => installed.includes(binary)),

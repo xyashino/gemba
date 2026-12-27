@@ -17,7 +17,7 @@
     "@repo/cell": "workspace:*",
     "@repo/contracts": "workspace:*",
     "@repo/factory": "workspace:*",
-    "@repo/host": "workspace:*",
+    "@repo/os-kit": "workspace:*",
     "@repo/line": "workspace:*",
     "@repo/runners": "workspace:*",
     "yaml": "catalog:",

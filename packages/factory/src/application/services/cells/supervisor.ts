@@ -7,8 +7,8 @@ import {
   DAEMON_URL_ENV,
   REPO_ROOT_ENV,
 } from '@repo/line/runtime-paths';
-import type { FsPort } from '@repo/host/ports/fs.port';
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import type { FsPort } from '@repo/os-kit/ports/fs.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import type { CellHomes } from './cell-homes.ts';
 import type { FactoryContext } from '#application/core/context.ts';
 import { InvalidState } from '#application/core/error-handling.ts';

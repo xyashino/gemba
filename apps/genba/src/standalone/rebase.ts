@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { outgoingFindings } from '@repo/cell/domain/outgoing';
@@ -14,14 +15,10 @@ import {
 } from '@repo/line/runtime-paths';
 import { describeFindings } from '@repo/line/secrets';
 import { BUILTIN_LINES } from '../builtin/registry.ts';
-import {
-  CliError,
-  manifestOf,
-  realpathOf,
-  repoRootOf,
-} from '../cli/context.ts';
+import { CliError, manifestOf, repoRootOf } from '../cli/context.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { requireDaemon } from '../cli/daemon-link.ts';
+import { readTextIfPresent } from '../cli/fs.ts';
 import { mapLimit } from '../cli/services/concurrency.ts';
 import { herdrCheck } from '../cli/services/doctor-probes.ts';
 import { allOrders } from '../cli/services/factory-queries.ts';
@@ -79,39 +76,33 @@ type LineTemplate = {
   deliver: unknown;
 };
 
-const detectVerify = async (
-  deps: CliDeps,
-  root: string,
-): Promise<readonly string[]> => {
-  const entries = await Promise.all(
-    DETECTION_FILES.map(async (name) => [
-      name,
-      deps.readTextIfPresent(join(root, name)),
-    ]),
-  );
+const detectVerify = (root: string): readonly string[] => {
+  const entries = DETECTION_FILES.map((name) => [
+    name,
+    readTextIfPresent(join(root, name)),
+  ]);
   return detectProject(
     Object.fromEntries(entries) as Record<string, string | undefined>,
   ).verify;
 };
 
-const resolveRebaseLine = async (
-  deps: CliDeps,
+const resolveRebaseLine = (
   root: string,
   manifest: RepoManifest,
   requestedName?: string,
-): Promise<ResolvedLine> => {
+): ResolvedLine => {
   const name = requestedName ?? DEFAULT_LINE;
   if (!isAssetName(name)) {
     throw new CliError(`--line "${name}": invalid line name`);
   }
-  const existing = deps.readTextIfPresent(join(root, linePathOf(name)));
+  const existing = readTextIfPresent(join(root, linePathOf(name)));
   if (existing !== undefined) {
     return { name, line: parseLine(existing, manifest.operators) };
   }
   if (name !== DEFAULT_LINE) {
     throw new CliError(`--line "${name}": ${linePathOf(name)} does not exist`);
   }
-  const defaultText = deps.readTextIfPresent(
+  const defaultText = readTextIfPresent(
     join(root, linePathOf(manifest.defaults.line)),
   );
   const defaultLine =
@@ -120,8 +111,7 @@ const resolveRebaseLine = async (
       : parseLine(defaultText, manifest.operators);
   const defaultChecks =
     defaultLine === undefined ? [] : checksOfLine(defaultLine);
-  const verify =
-    defaultChecks.length > 0 ? defaultChecks : await detectVerify(deps, root);
+  const verify = defaultChecks.length > 0 ? defaultChecks : detectVerify(root);
 
   const doc = parseDocument(BUILTIN_LINES.rebase).toJS() as LineTemplate;
   for (const station of doc.stations) {
@@ -328,7 +318,7 @@ const rebaseTarget = async (
 
   const rebaseSlug = `rebase-pr-${info.number}`;
   const worktree = join(root, WORKTREES_DIR, rebaseSlug);
-  if (await deps.fs.exists(worktree)) {
+  if (existsSync(worktree)) {
     await deps.git.worktreeRemove(root, worktree);
   }
   await deps.process.run('git', ['worktree', 'prune'], root);
@@ -470,9 +460,9 @@ export const runRebase = async (
   target: string | undefined,
   options: RebaseOptions,
 ): Promise<number> => {
-  const root = realpathOf(deps, await repoRootOf(deps));
+  const root = realpathSync(await repoRootOf(deps));
   const manifest = await manifestOf(deps, root);
-  const resolved = await resolveRebaseLine(deps, root, manifest, options.line);
+  const resolved = resolveRebaseLine(root, manifest, options.line);
   const { explicit, targets } = await resolveTargets(
     deps,
     root,

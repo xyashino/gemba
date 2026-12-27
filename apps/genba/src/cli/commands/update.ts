@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chmod, copyFile, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { EXIT } from '#domain/exit-codes.ts';
@@ -38,17 +39,14 @@ const runChecked = async (
   return result.stdout.trim();
 };
 
-const sourceOf = async (
-  deps: CliDeps,
-  repo: string | undefined,
-): Promise<string> => {
+const sourceOf = (deps: CliDeps, repo: string | undefined): string => {
   const source = repo === undefined ? deps.sourceDir : resolve(deps.cwd, repo);
   if (source === null) {
     throw new CliError(
       'cannot find the Genba checkout: pass --repo <path> or set GENBA_REPO',
     );
   }
-  if (!(await deps.fs.exists(join(source, ENTRY)))) {
+  if (!existsSync(join(source, ENTRY))) {
     throw new CliError(
       `${source} is not a Genba checkout (${ENTRY} is missing): pass --repo <path> to the Genba checkout`,
     );
@@ -170,7 +168,7 @@ export const runUpdate = async (
       'genba update only replaces compiled binaries: run `bun run build && node scripts/install.mjs` in the Genba checkout',
     );
   }
-  const source = await sourceOf(deps, repo);
+  const source = sourceOf(deps, repo);
   await assertReadyToUpdate(deps, source, force);
   await runChecked(
     deps,
@@ -205,7 +203,7 @@ export const runUpdate = async (
     'bun run build failed',
   );
   const built = join(source, BUILT_DIR, BUILT_NAME);
-  if (!(await deps.fs.exists(built))) {
+  if (!existsSync(built)) {
     throw new CliError(`the build did not produce ${built}`);
   }
   await replaceBinary(deps, built, deps.binaryPath);

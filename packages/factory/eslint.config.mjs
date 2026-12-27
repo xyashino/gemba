@@ -43,7 +43,7 @@ export default [
           'drizzle-orm/*',
           'bun:sqlite',
           'node:*',
-          '@repo/host/**',
+          '@repo/os-kit/**',
           '**/db/**',
           '\\#db/**',
           '**/application/**',

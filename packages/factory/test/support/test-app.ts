@@ -1,4 +1,4 @@
-import { createSystemClock } from '@repo/host/process/system-clock';
+import { createSystemClock } from '@repo/os-kit/process/system-clock';
 import { createEdaEventBus } from '#adapters/eda/event-bus.adapter.ts';
 import { createTokenAuth } from '#adapters/auth/token-auth.adapter.ts';
 import { createSqliteStore } from '#adapters/sqlite/store.ts';

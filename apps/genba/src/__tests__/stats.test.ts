@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiUnreachableError } from '@repo/cell/ports/loopback-api.port';
 import type { StatsBody } from '@repo/contracts/factory.contract';
-import { createNodeFs } from '@repo/host/fs/node-fs';
 import { runStats } from '../cli/commands/stats.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
@@ -176,8 +175,6 @@ const depsOf = (outputs: string[]): CliDeps => ({
   buildCommit: null,
   sourceDir: null,
   binaryPath: 'genba',
-  fs: createNodeFs(),
-  readTextIfPresent: () => undefined,
   git: {} as CliDeps['git'],
   process: {} as CliDeps['process'],
   catalog: {} as CliDeps['catalog'],

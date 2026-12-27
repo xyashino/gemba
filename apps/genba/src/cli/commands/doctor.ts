@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_VERSION } from '@repo/line/manifest';
 import type { RepoManifest } from '@repo/line/manifest';
@@ -27,14 +28,11 @@ const versionCheck = (deps: CliDeps): DoctorCheck => {
   };
 };
 
-const rawConfigVersionOf = async (
-  deps: CliDeps,
-  root: string,
-): Promise<number | null> => {
+const rawConfigVersionOf = (root: string): number | null => {
   const path = join(root, MANIFEST_PATH);
-  if (!(await deps.fs.exists(path))) return null;
+  if (!existsSync(path)) return null;
   try {
-    const parsed: unknown = JSON.parse(await deps.fs.readText(path));
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
     if (
       typeof parsed !== 'object' ||
       parsed === null ||
@@ -55,7 +53,7 @@ const checksOf = async (
   deps: CliDeps,
   root: string,
 ): Promise<DoctorCheck[]> => {
-  const rawVersion = await rawConfigVersionOf(deps, root);
+  const rawVersion = rawConfigVersionOf(root);
   let manifest: RepoManifest;
   try {
     manifest = await manifestOf(deps, root);

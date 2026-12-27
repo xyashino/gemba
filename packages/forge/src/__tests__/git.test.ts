@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { createGitClient } from '../git.ts';
 import { removeTempDirs, tempDir } from './support/fakes.ts';
 

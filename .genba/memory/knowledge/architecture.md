@@ -75,9 +75,9 @@ Only `apps/genba` exists; `apps/hub` and `apps/web` are planned ([Migration Plan
 | **0: Kits & OS**     | `packages/sqlite-kit`                                                      | `bun:sqlite` + Drizzle client and embedded migrations                                                                                                                                                                                                                                  |
 | **0: Kits & OS**     | `packages/eda`                                                             | RxJS event-driven bus (`createEda`) with per-subscriber error isolation; depends only on `rxjs`                                                                                                                                                                                        |
 | **0: Kits & OS**     | `packages/prompt`                                                          | Typed frontmatter + Handlebars renderer (`stage: sync`, `stage: runtime`)                                                                                                                                                                                                              |
-| **0: Kits & OS**     | `packages/host`                                                            | OS primitives & ports: `fs`, `lock`, `pid-file`, `process/spawn`, `process/self`, `clock`, `herdr-workspaces`                                                                                                                                                                          |
-| **0: Kits & OS**     | `packages/forge`                                                           | Unified git + gh/glab client (`createForge` with `markers: { prefix, issueLabel }`; subpaths `client`, `body`, `cli`, `git`, `gh`, `glab`, `detect`, `types`); needs only `@repo/host`                                                                                                 |
-| **0: Kits & OS**     | `packages/runners`                                                         | Headless and interactive runner adapters, `RunnerCatalogPort` (`runtimes`, `models`), `RunnerPort`, `exec`, `pane-exec` (`runPaneSpec`), and `childEnvOf`; needs only `@repo/host` and `zod`                                                                                              |
+| **0: Kits & OS**     | `packages/os-kit`                                                            | OS primitives & ports: `fs`, `lock`, `pid-file`, `process/spawn`, `process/self`, `clock`, `herdr-workspaces`                                                                                                                                                                          |
+| **0: Kits & OS**     | `packages/forge`                                                           | Unified git + gh/glab client (`createForge` with `markers: { prefix, issueLabel }`; subpaths `client`, `body`, `cli`, `git`, `gh`, `glab`, `detect`, `types`); needs only `@repo/os-kit`                                                                                                 |
+| **0: Kits & OS**     | `packages/runners`                                                         | Headless and interactive runner adapters, `RunnerCatalogPort` (`runtimes`, `models`), `RunnerPort`, `exec`, `pane-exec` (`runPaneSpec`), and `childEnvOf`; needs only `@repo/os-kit` and `zod`                                                                                              |
 | **1: Shared Domain** | `packages/contracts`                                                       | Unified wire schemas (`orders`, `jobs`, `incidents`, `operator`, `factory`, `hub`, `enums`)                                                                                                                                                                                            |
 | **1: Shared Domain** | `packages/line`                                                            | Pure blueprint & shared conventions: `line`, `stations`, `order`, `manifest`, `branch`, `cells`, `runtime-paths`, `timeline`, `memory`, `secrets` (zero IO)                                                                                                                            |
 | **2: Runtimes**      | `packages/factory`                                                         | Local control plane: Hono server (`app.ts`, `start.ts`), `embedded.ts`, Drizzle SQLite store, pure scheduler (`domain/schedule.ts`), procedures, Cell supervisor & cell homes                                                                                                          |
@@ -96,7 +96,7 @@ flowchart LR
   GENBA["apps/genba\n(thin CLI + bin.ts)"] --> FAC["packages/factory"]
   GENBA --> CEL["packages/cell"]
   GENBA --> LIN["packages/line"]
-  GENBA --> HST["packages/host"]
+  GENBA --> HST["packages/os-kit"]
   GENBA --> CTR
   GENBA --> RUN["packages/runners"]
 
@@ -125,13 +125,13 @@ Hard walls (ESLint + `package.json`):
 
 - `packages/factory` never imports `packages/cell`, `packages/prompt`, `git`, `forge`, or AI runners (`packages/factory/eslint.config.mjs`); `domain/` stays pure; `application/` and `db/` never import Hono, adapters, `rxjs`, or `@repo/eda`.
 - `packages/cell` never imports `packages/factory`, `packages/sqlite-kit`, or `apps/genba` (`packages/cell/eslint.config.mjs`); `domain/` stays pure with zero node/bun IO.
-- `packages/line` never imports `packages/host`, `packages/sqlite-kit`, `packages/factory`, or `packages/cell` (pure domain, zero IO).
+- `packages/line` never imports `packages/os-kit`, `packages/sqlite-kit`, `packages/factory`, or `packages/cell` (pure domain, zero IO).
 - `apps/genba/src/cli/` never imports `@repo/factory/**`; `apps/genba/src/operator/` never imports `@repo/cell/**` or `@repo/factory/**` (`apps/genba/eslint.config.mjs`).
 - `apps/hub` never imports `packages/factory`, `packages/cell`, or `packages/line`.
 - `apps/web` never imports runtime packages (only `packages/contracts`).
 - `apps/genba`, `packages/factory`, and `packages/cell` never depend on `packages/nitpick`.
 - `packages/factory`, `packages/line`, `apps/hub`, and `apps/web` must not depend on `@repo/forge`. `packages/cell` uses `@repo/forge` for git and gh/glab PR/andon wiring with `markers: { prefix: 'genba', issueLabel: 'andon' }` ([boundaries](./boundaries.md#git--forge-ownership)).
-- `packages/runners` depends only on `@repo/host` and `zod` — never on `@repo/forge`, `@repo/line`, `@repo/prompt`, `@repo/factory`, or `@repo/sqlite-kit`. `packages/factory` and `packages/line` stay free of `@repo/runners` and `@repo/cell`.
+- `packages/runners` depends only on `@repo/os-kit` and `zod` — never on `@repo/forge`, `@repo/line`, `@repo/prompt`, `@repo/factory`, or `@repo/sqlite-kit`. `packages/factory` and `packages/line` stay free of `@repo/runners` and `@repo/cell`.
 
 ## Inside Each Module
 
@@ -212,7 +212,7 @@ apps/genba/src/
 ## Lint, Test & Nitpick Gotchas
 
 - ESLint flags `as unknown as` (`no-restricted-syntax`) with `--max-warnings 0`; build real or partial adapters in tests.
-- Deep internal imports (`../../` or deeper) use `package.json` subpath imports (`"#*": "./src/*"`) in `apps/genba`, `packages/factory`, `packages/cell`, `packages/forge`, and `packages/host`; keep sibling `./` and cross-package `@repo/*` as-is. Do not add `@/*` `tsconfig.json` `paths` (breaks consumer `tsc --noEmit` on exported TS sources).
+- Deep internal imports (`../../` or deeper) use `package.json` subpath imports (`"#*": "./src/*"`) in `apps/genba`, `packages/factory`, `packages/cell`, `packages/forge`, and `packages/os-kit`; keep sibling `./` and cross-package `@repo/*` as-is. Do not add `@/*` `tsconfig.json` `paths` (breaks consumer `tsc --noEmit` on exported TS sources).
 - `tsconfig.json` in `apps/genba`, `packages/cell`, and `packages/factory` sets `allowImportingTsExtensions: true` and `rewriteRelativeImportExtensions: false` (all `noEmit: true`) to avoid `TS2877` on `#.../*.ts` imports.
 - ESLint `no-restricted-imports` gitignore-style `group` patterns treat leading `#` as a comment; escape as `\\#` (e.g., `'\\#adapters/**'`) when mirroring relative walls.
 - `packages/cell` and `apps/genba` Vitest both transform `.md` text imports (`packages/cell/vitest.config.ts`).
@@ -221,12 +221,12 @@ apps/genba/src/
 - Commit-msg hook runs `bun run nitpick:check` (sync state, strict `rich-commit`, 1 new `.genba/memory/decisions/` ADR per non-decisions commit). Genba commits [skip hooks](../notes/git/genba-commits-skip-hooks.md); PR CI enforces <=1 new ADR per commit.
 - Prose rules live in `.nitpick/rules/<group>.md` (`1. (A|O|D|I) text`), mapped by `.nitpick/config.ts`. `.genba/roles/builder.md` and `doctor.md` use `rules: ['*']`.
 - `bun run ci:verify` runs Prettier, ESLint, TypeScript, Vitest, and single-binary build.
-- Vitest uses one temp root per run (`packages/host/src/__tests__/support/temp-root.ts`); `turbo.json` passes `TMPDIR`. Signal handlers SIGKILL descendants and clean temp root on SIGINT/SIGTERM.
+- Vitest uses one temp root per run (`packages/os-kit/src/__tests__/support/temp-root.ts`); `turbo.json` passes `TMPDIR`. Signal handlers SIGKILL descendants and clean temp root on SIGINT/SIGTERM.
 
 ## Windows Paths and Quoting
 
 - Use `toPosixPath` and `isEscapingPath` from `@repo/line/runtime-paths` for prompt paths and path guards.
-- Detect compiled binary with `isCompiledEntry` (`packages/host/src/process/self.ts`): virtual root `/$bunfs/` on POSIX, `B:/~BUN/` on Windows.
+- Detect compiled binary with `isCompiledEntry` (`packages/os-kit/src/process/self.ts`): virtual root `/$bunfs/` on POSIX, `B:/~BUN/` on Windows.
 - `operatorCommandOf` quotes per platform (`packages/cell/src/runtime/prompt.ts`): double quotes on Windows, single elsewhere.
 
 ## Build Stamp & `genba update`

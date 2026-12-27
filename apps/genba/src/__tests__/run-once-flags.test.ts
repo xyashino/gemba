@@ -1,7 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createNodeFs } from '@repo/host/fs/node-fs';
 import { runCli } from '../cli/main.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
@@ -25,8 +24,6 @@ const depsWith = (
   buildCommit: null,
   sourceDir: null,
   binaryPath: 'genba',
-  fs: createNodeFs(),
-  readTextIfPresent: () => undefined,
   git: gitWith({ hasCommit: async () => true }),
   process: repoProcess as CliDeps['process'],
   catalog: {} as CliDeps['catalog'],
@@ -89,7 +86,7 @@ describe('genba run local flags', () => {
   it('refuses a line with no line file in the repo', async () => {
     const code = await runCli(
       ['run', 'order.md', '--once', '--line', 'fast'],
-      depsWith({ readTextIfPresent: () => undefined }, errors),
+      depsWith({}, errors),
     );
 
     expect(code).toBe(EXIT.refused);

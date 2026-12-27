@@ -13,8 +13,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OrderStatus, PrOutcome } from '@repo/contracts/enums';
 import type { WorkOrder } from '@repo/contracts/orders.contract';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
 import { stateDirOf } from '@repo/line/state-dir';
 import { runSync } from '../cli/commands/sync.ts';
@@ -166,8 +165,6 @@ const depsOf = (
   buildCommit: null,
   sourceDir: null,
   binaryPath: process.execPath,
-  fs: createNodeFs(),
-  readTextIfPresent: () => undefined,
   git: {} as CliDeps['git'],
   process: {
     ...createProcessAdapter(),

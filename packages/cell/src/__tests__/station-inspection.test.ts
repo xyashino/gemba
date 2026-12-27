@@ -1,6 +1,6 @@
 import type { InspectionStation } from '@repo/line/line';
 import { parseRepoManifest } from '@repo/line/manifest';
-import type { FsPort } from '@repo/host/ports/fs.port';
+import type { FsPort } from '@repo/os-kit/ports/fs.port';
 import type { RunHandle, RunnerPort, RunSpec } from '@repo/runners/runner.port';
 import { describe, expect, it, vi } from 'vitest';
 import type { GitPort } from '../ports/git.port.ts';

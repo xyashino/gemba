@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import type {
   AgentStatus,
   RunHandle,

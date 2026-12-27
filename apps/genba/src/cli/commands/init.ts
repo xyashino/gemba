@@ -1,4 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { writeTextFile } from '@repo/os-kit/fs/write-text';
 import { templateAssets } from '#builtin/assets.ts';
 import { detectForgeRemote } from '@repo/cell/probes';
 import { DEFAULT_PR_TEMPLATE } from '@repo/cell/domain/pr-template';
@@ -80,21 +82,14 @@ export const runInit = async (
 ): Promise<number> => {
   const root = await repoRootOf(deps);
   const configPath = join(root, MANIFEST_PATH);
-  if (!force && (await deps.fs.exists(configPath))) {
+  if (!force && existsSync(configPath)) {
     throw new CliError(`${MANIFEST_PATH} exists: pass --force to replace it`);
   }
   const files = Object.fromEntries(
-    await Promise.all(
-      DETECTION_FILES.map(async (name) => {
-        const path = join(root, name);
-        return [
-          name,
-          (await deps.fs.exists(path))
-            ? await deps.fs.readText(path)
-            : undefined,
-        ];
-      }),
-    ),
+    DETECTION_FILES.map((name) => {
+      const path = join(root, name);
+      return [name, existsSync(path) ? readFileSync(path, 'utf8') : undefined];
+    }),
   ) as Record<string, string | undefined>;
   const project = detectProject(files);
   const url = await deps.git.remoteUrl(root);
@@ -120,9 +115,9 @@ export const runInit = async (
     operators: operatorsFor(runner ?? 'claude'),
   };
   parseRepoManifest(manifest);
-  await deps.fs.writeText(configPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  await writeTextFile(configPath, `${JSON.stringify(manifest, null, 2)}\n`);
   const templatePath = join(root, PR_TEMPLATE_PATH);
-  const templateKept = !force && (await deps.fs.exists(templatePath));
+  const templateKept = !force && existsSync(templatePath);
   for (const asset of [
     ...templateAssets({
       project,
@@ -132,8 +127,8 @@ export const runInit = async (
     { path: PR_TEMPLATE_PATH, text: DEFAULT_PR_TEMPLATE },
   ]) {
     const path = join(root, asset.path);
-    if (force || !(await deps.fs.exists(path))) {
-      await deps.fs.writeText(path, asset.text);
+    if (force || !existsSync(path)) {
+      await writeTextFile(path, asset.text);
     }
   }
   await deps.git.excludeLocally(root, `${DATA_DIR}/`);

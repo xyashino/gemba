@@ -1,7 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProcessPort, ProcessResult } from '@repo/host/ports/process.port';
+import type {
+  ProcessPort,
+  ProcessResult,
+} from '@repo/os-kit/ports/process.port';
 
 export type Call = { command: string; args: string[]; cwd: string };
 

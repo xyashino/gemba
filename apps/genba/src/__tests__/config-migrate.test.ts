@@ -10,8 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGitAdapter } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { runConfigMigrate } from '../cli/commands/config.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
@@ -44,8 +43,6 @@ const depsOf = (
     buildCommit: null,
     sourceDir: null,
     binaryPath: process.execPath,
-    fs: createNodeFs(),
-    readTextIfPresent: () => undefined,
     git: createGitAdapter(processes),
     process: processes,
     catalog: {} as CliDeps['catalog'],

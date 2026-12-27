@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createProcessAdapter } from '@repo/host/process/spawn';
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { createHerdrCoreRunner } from '../herdr-core.ts';
 import type { HerdrCoreFactEvent } from '../herdr-core.ts';
 import type {

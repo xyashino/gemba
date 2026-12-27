@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -16,11 +17,9 @@ import type { OrderStatus } from '@repo/contracts/enums';
 import type { WorkOrder } from '@repo/contracts/orders.contract';
 import type { ForgePort, PrInfo } from '@repo/cell/ports/forge.port';
 import { createGitAdapter, createRunnerCatalog } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
 import { stateDirOf } from '@repo/line/state-dir';
-import { readFileSync, existsSync } from 'node:fs';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
 import * as standaloneMain from '../standalone/main.ts';
@@ -224,7 +223,6 @@ const makeDeps = (
   },
 ): CliDeps => {
   const baseProcess = createProcessAdapter();
-  const fs = createNodeFs();
   const git = createGitAdapter(baseProcess);
   const out = options?.out ?? [];
   const err = options?.err ?? [];
@@ -235,9 +233,6 @@ const makeDeps = (
     buildCommit: null,
     sourceDir: null,
     binaryPath: 'genba',
-    fs,
-    readTextIfPresent: (path) =>
-      existsSync(path) ? readFileSync(path, 'utf8') : undefined,
     git,
     process: {
       ...baseProcess,
