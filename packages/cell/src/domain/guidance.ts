@@ -2,7 +2,7 @@ import { join, relative } from 'node:path';
 import type { FsPort } from '@repo/host/ports/fs.port';
 import { parseMemoryPage } from '@repo/line/memory';
 import type { MemoryPage } from '@repo/line/memory';
-import { KNOWLEDGE_DIR } from '@repo/line/runtime-paths';
+import { KNOWLEDGE_DIR, NOTES_DIR } from '@repo/line/runtime-paths';
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 const NAME_FIELD = /^name:\s*(.+)$/m;
@@ -47,6 +47,24 @@ const parseSkillSummary = (path: string, markdown: string): SkillSummary => {
     ...(name ? { name: unquote(name) } : {}),
     ...(description ? { description: unquote(description) } : {}),
   };
+};
+
+const memoryIndexOf = async (
+  fs: Pick<FsPort, 'filesAt' | 'readText'>,
+  root: string,
+  memoryDir: string,
+  subDir: string,
+): Promise<MemoryPage[]> => {
+  const files = (await fs.filesAt(join(root, memoryDir, subDir))).filter(
+    (file) => file.endsWith('.md'),
+  );
+  const pages = await Promise.all(
+    files.map(async (file): Promise<MemoryPage> => {
+      const rel = relative(root, file).replaceAll('\\', '/');
+      return parseMemoryPage(rel, await fs.readText(file));
+    }),
+  );
+  return pages.sort((a, b) => a.path.localeCompare(b.path));
 };
 
 export const guidanceKeyOf = (entry: GuidanceEntry): string =>
@@ -100,19 +118,14 @@ export const skillIndexOf = async (
     }),
   );
 
-export const knowledgeIndexOf = async (
+export const knowledgeIndexOf = (
   fs: Pick<FsPort, 'filesAt' | 'readText'>,
   root: string,
   memoryDir: string,
-): Promise<MemoryPage[]> => {
-  const files = (await fs.filesAt(join(root, memoryDir, KNOWLEDGE_DIR))).filter(
-    (file) => file.endsWith('.md'),
-  );
-  const pages = await Promise.all(
-    files.map(async (file): Promise<MemoryPage> => {
-      const rel = relative(root, file).replaceAll('\\', '/');
-      return parseMemoryPage(rel, await fs.readText(file));
-    }),
-  );
-  return pages.sort((a, b) => a.path.localeCompare(b.path));
-};
+): Promise<MemoryPage[]> => memoryIndexOf(fs, root, memoryDir, KNOWLEDGE_DIR);
+
+export const notesIndexOf = (
+  fs: Pick<FsPort, 'filesAt' | 'readText'>,
+  root: string,
+  memoryDir: string,
+): Promise<MemoryPage[]> => memoryIndexOf(fs, root, memoryDir, NOTES_DIR);

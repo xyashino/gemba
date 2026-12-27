@@ -75,6 +75,7 @@ const guardCheckSchema = z
 const guardsSchema = z.object({
   requireDiff: z.boolean().default(false),
   preserveCommits: z.boolean().default(false),
+  appendOnly: z.boolean().default(false),
   forbidPaths: z.array(z.string().min(1)).default([]),
   allowPaths: z.array(z.string().min(1)).default([]),
   checks: z.array(guardCheckSchema).default([]),
@@ -91,6 +92,7 @@ const roleConfigSchema = z.object({
   guards: guardsSchema.default({
     requireDiff: false,
     preserveCommits: false,
+    appendOnly: false,
     forbidPaths: [],
     allowPaths: [],
     checks: [],
@@ -111,6 +113,8 @@ export type RoleGuardSnapshot = {
   changedPaths: readonly string[];
   /** changed since the order's base, by any attempt */
   orderPaths: readonly string[];
+  /** repo-relative paths that existed before the station started */
+  existingPaths?: ReadonlySet<string>;
   outputs: Readonly<Record<string, string | undefined>>;
   rebaseInProgress?: boolean;
   isClean?: boolean;
@@ -166,6 +170,10 @@ const mergeExtendedRole = (
           'preserveCommits' in rawGuards
             ? childConfig.guards.preserveCommits
             : base.config.guards.preserveCommits,
+        appendOnly:
+          'appendOnly' in rawGuards
+            ? childConfig.guards.appendOnly
+            : base.config.guards.appendOnly,
         forbidPaths:
           'forbidPaths' in rawGuards
             ? childConfig.guards.forbidPaths
@@ -259,6 +267,12 @@ export const validateRoleGuards = (
   }
 
   for (const path of snapshot.changedPaths) {
+    const normalized = path.replaceAll('\\', '/');
+    if (guards.appendOnly && snapshot.existingPaths?.has(normalized)) {
+      violations.push(
+        `path "${path}" cannot be modified or deleted (append-only role "${role.prompt.id}")`,
+      );
+    }
     if (
       guards.allowPaths.length > 0 &&
       !guards.allowPaths.some((pattern) => matchesForbidPattern(path, pattern))

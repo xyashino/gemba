@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  DEFAULT_RELEVANT_NOTES_LIMIT,
   brokenMemoryLinks,
   formatRunSummary,
   matchingMemoryPages,
   parseRunSummary,
   parseMemoryPage,
   rankMemoryPages,
+  relevantMemoryNotes,
 } from '../memory.ts';
+import type { MemoryPage } from '../memory.ts';
 
 describe('wiki page parsing and ranking', () => {
   it('parses frontmatter fields from a wiki page', () => {
@@ -145,6 +148,66 @@ describe('wiki page parsing and ranking', () => {
       '.genba/memory/knowledge/cell.md',
       '.genba/memory/notes/git.md',
     ]);
+  });
+
+  it('selects matching notes newest-first by timestamp prefix and respects limit', () => {
+    const notes = [
+      parseMemoryPage(
+        '.genba/memory/notes/cell/legacy-b.md',
+        '---\npaths: [packages/cell/**]\n---',
+      ),
+      parseMemoryPage(
+        '.genba/memory/notes/cell/20261201-090000-old.md',
+        '---\npaths: [packages/cell/**]\n---',
+      ),
+      parseMemoryPage(
+        '.genba/memory/notes/cell/20261220-120000-new.md',
+        '---\npaths: [packages/cell/**]\n---',
+      ),
+      parseMemoryPage(
+        '.genba/memory/notes/cell/legacy-a.md',
+        '---\npaths: [packages/cell/**]\n---',
+      ),
+      parseMemoryPage(
+        '.genba/memory/notes/factory/20261225-000000-unrelated.md',
+        '---\npaths: [packages/factory/**]\n---',
+      ),
+    ];
+
+    const matched = relevantMemoryNotes(
+      notes,
+      'Update packages/cell/src/runtime/prompt.ts',
+    );
+    expectTypeOf(relevantMemoryNotes).returns.toEqualTypeOf<MemoryPage[]>();
+    expect(matched.map((note) => note.path)).toEqual([
+      '.genba/memory/notes/cell/20261220-120000-new.md',
+      '.genba/memory/notes/cell/20261201-090000-old.md',
+      '.genba/memory/notes/cell/legacy-a.md',
+      '.genba/memory/notes/cell/legacy-b.md',
+    ]);
+
+    expect(
+      relevantMemoryNotes(
+        notes,
+        'Update packages/cell/src/runtime/prompt.ts',
+        2,
+      ).map((note) => note.path),
+    ).toEqual([
+      '.genba/memory/notes/cell/20261220-120000-new.md',
+      '.genba/memory/notes/cell/20261201-090000-old.md',
+    ]);
+
+    const many = Array.from(
+      { length: DEFAULT_RELEVANT_NOTES_LIMIT + 3 },
+      (_, i) =>
+        parseMemoryPage(
+          `.genba/memory/notes/cell/202612${String(i + 10).padStart(2, '0')}-000000-n${i}.md`,
+          '---\npaths: [packages/cell/**]\n---',
+        ),
+    );
+    expect(
+      relevantMemoryNotes(many, 'Touch packages/cell/src/index.ts'),
+    ).toHaveLength(DEFAULT_RELEVANT_NOTES_LIMIT);
   });
 });
 

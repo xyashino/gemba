@@ -7,6 +7,8 @@ const INLINE_CODE = /`[^`\n]+`/g;
 const MD_LINK = /(?<!!)\[[^\]]*\]\(([^)\s]+)\)/g;
 const EXTERNAL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const SUMMARY_OUTCOMES = new Set<RunSummaryOutcome>(['delivered', 'escalated']);
+const NOTE_TIMESTAMP_PREFIX = /^(\d{8}-\d{6})-/;
+export const DEFAULT_RELEVANT_NOTES_LIMIT = 10;
 
 export type MemoryPage = {
   path: string;
@@ -97,6 +99,21 @@ const matchesChangedPath = (pattern: string, changedPath: string): boolean => {
   return candidate === prefix || candidate.startsWith(`${prefix}/`);
 };
 
+const noteTimestampOf = (path: string): string | undefined =>
+  NOTE_TIMESTAMP_PREFIX.exec(posix.basename(normalizePath(path)))?.[1];
+
+const compareNotesNewestFirst = (a: MemoryPage, b: MemoryPage): number => {
+  const tsA = noteTimestampOf(a.path);
+  const tsB = noteTimestampOf(b.path);
+  if (tsA !== undefined && tsB !== undefined) {
+    if (tsA !== tsB) return tsB.localeCompare(tsA);
+    return a.path.localeCompare(b.path);
+  }
+  if (tsA !== undefined) return -1;
+  if (tsB !== undefined) return 1;
+  return a.path.localeCompare(b.path);
+};
+
 export const parseMemoryPage = (path: string, markdown: string): MemoryPage => {
   const normalized = normalizePath(path);
   // Failsafe keeps every scalar as text: core YAML reads an all-digit short SHA as a number and drops leading zeros.
@@ -138,6 +155,18 @@ export const rankMemoryPages = (
   const byPath = (a: MemoryPage, b: MemoryPage): number =>
     a.path.localeCompare(b.path);
   return [...relevant.sort(byPath), ...rest.sort(byPath)];
+};
+
+export const relevantMemoryNotes = (
+  notes: readonly MemoryPage[],
+  orderText: string,
+  limit: number = DEFAULT_RELEVANT_NOTES_LIMIT,
+): MemoryPage[] => {
+  const normalizedOrder = orderText.toLowerCase();
+  return notes
+    .filter((note) => matchesOrderText(note, normalizedOrder))
+    .sort(compareNotesNewestFirst)
+    .slice(0, Math.max(0, limit));
 };
 
 export const matchingMemoryPages = (
