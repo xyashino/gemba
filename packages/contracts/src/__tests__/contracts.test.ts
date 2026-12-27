@@ -15,7 +15,11 @@ import {
   operatorDoneContract,
   operatorRequestSchema,
 } from '../operator.contract.ts';
-import { importOrdersContract, workOrderSchema } from '../orders.contract.ts';
+import {
+  importOrdersContract,
+  listOrdersContract,
+  workOrderSchema,
+} from '../orders.contract.ts';
 import type { WorkOrder } from '../orders.contract.ts';
 
 const SAMPLE_ORDER = {
@@ -206,6 +210,29 @@ describe('operator request', () => {
         operatorRequestSchema.safeParse({ verb: 'done', session }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe('listOrdersContract', () => {
+  it('accepts optional since and until query filters and rejects empty strings', () => {
+    expect(listOrdersContract.in.query.parse({})).toMatchObject({
+      limit: 20,
+    });
+    expect(
+      listOrdersContract.in.query.parse({
+        since: '7d',
+        until: '2026-12-27T00:00:00Z',
+      }),
+    ).toMatchObject({
+      since: '7d',
+      until: '2026-12-27T00:00:00Z',
+    });
+    expect(listOrdersContract.in.query.safeParse({ since: '' }).success).toBe(
+      false,
+    );
+    expect(listOrdersContract.in.query.safeParse({ until: '' }).success).toBe(
+      false,
+    );
   });
 });
 

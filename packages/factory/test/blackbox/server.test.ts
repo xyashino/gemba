@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CELL_TOKEN, createTestApp } from '../support/test-app.ts';
 
 const ORDER = {
@@ -973,6 +973,77 @@ describe('factory server', () => {
     const reply = await replyOf(call('GET', '/stats?since=not-a-date'));
 
     expect(reply.status).toBe(400);
+  });
+
+  it('filters GET /orders by createdAt with since and until and validates bounds', async () => {
+    const { call } = createTestApp();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-01T10:00:00.000Z'));
+      await call('POST', '/orders/import', {
+        body: { orders: [{ ...ORDER, slug: 'old-order' }] },
+      });
+      vi.setSystemTime(new Date('2026-12-15T10:00:00.000Z'));
+      await call('POST', '/orders/import', {
+        body: { orders: [{ ...ORDER, slug: 'mid-order' }] },
+      });
+      vi.setSystemTime(new Date('2026-12-25T10:00:00.000Z'));
+      await call('POST', '/orders/import', {
+        body: { orders: [{ ...ORDER, slug: 'new-order' }] },
+      });
+
+      const all = await replyOf(call('GET', '/orders'));
+      expect(
+        (all.body as { items: { slug: string }[] }).items.map((o) => o.slug),
+      ).toEqual(['old-order', 'mid-order', 'new-order']);
+
+      const sinceOnly = await replyOf(call('GET', '/orders?since=14d'));
+      expect(
+        (sinceOnly.body as { items: { slug: string }[] }).items.map(
+          (o) => o.slug,
+        ),
+      ).toEqual(['mid-order', 'new-order']);
+
+      const untilOnly = await replyOf(
+        call('GET', '/orders?until=2026-12-10T00:00:00.000Z'),
+      );
+      expect(
+        (untilOnly.body as { items: { slug: string }[] }).items.map(
+          (o) => o.slug,
+        ),
+      ).toEqual(['old-order']);
+
+      const bounded = await replyOf(
+        call(
+          'GET',
+          '/orders?since=2026-12-10T00:00:00.000Z&until=2026-12-20T00:00:00.000Z',
+        ),
+      );
+      expect(
+        (bounded.body as { items: { slug: string }[] }).items.map(
+          (o) => o.slug,
+        ),
+      ).toEqual(['mid-order']);
+
+      expect((await replyOf(call('GET', '/orders?since=nope'))).status).toBe(
+        400,
+      );
+      expect((await replyOf(call('GET', '/orders?until=nope'))).status).toBe(
+        400,
+      );
+      expect(
+        (
+          await replyOf(
+            call(
+              'GET',
+              '/orders?since=2026-12-20T00:00:00.000Z&until=2026-12-10T00:00:00.000Z',
+            ),
+          )
+        ).status,
+      ).toBe(400);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects unauthenticated (401) and CLI-authenticated (403) POST /cells/events', async () => {

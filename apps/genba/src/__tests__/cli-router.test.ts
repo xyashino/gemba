@@ -49,6 +49,7 @@ describe('cli router', () => {
     expect(code).toBe(EXIT.ok);
     expect(out.join('\n')).toContain('usage: genba <command>');
     expect(out.join('\n')).toContain('rebase [slug|pr]');
+    expect(out.join('\n')).toContain('queue [--since <iso|duration>]');
     expect(out.join('\n')).toContain('stats [--json]');
     expect(err).toEqual([]);
   });

@@ -7,11 +7,59 @@ import { CliError, onSignalOf } from '../context.ts';
 import { ensureDaemon, requireDaemon } from '../daemon-link.ts';
 import { table } from '../output.ts';
 import { allOrders, orderDetailOf } from '../services/factory-queries.ts';
+import type { OrderSummary } from '../services/factory-queries.ts';
 import { ordersFolderOf, readOrders } from '../services/orders-reader.ts';
 
 const POLL_MS = 500;
 const INTERRUPTED_EXIT = 130;
 const SETTLED = ['delivered', 'merged', 'blocked', 'closed', 'cancelled'];
+const DEFAULT_QUEUE_SINCE = '7d';
+const DEFAULT_QUEUE_LIMIT = 5;
+const POSITIVE_INT_RE = /^\d+$/;
+
+export type QueueOptions = {
+  json: boolean;
+  since?: string;
+  until?: string;
+  limit?: string;
+  all?: boolean;
+};
+
+const parseLimit = (value: string): number => {
+  const parsed = Number(value);
+  if (
+    !POSITIVE_INT_RE.test(value) ||
+    !Number.isSafeInteger(parsed) ||
+    parsed < 1
+  ) {
+    throw new CliError(
+      `invalid --limit value "${value}": expected a positive integer`,
+    );
+  }
+  return parsed;
+};
+
+const selectQueueOrders = (
+  orders: readonly OrderSummary[],
+  limit: number | null,
+): OrderSummary[] => {
+  const sorted = orders
+    .map((order, index) => ({
+      order,
+      index,
+      createdMs: Date.parse(order.createdAt),
+    }))
+    .sort((a, b) => {
+      if (!Number.isNaN(a.createdMs) && !Number.isNaN(b.createdMs)) {
+        if (b.createdMs !== a.createdMs) return b.createdMs - a.createdMs;
+      } else if (a.order.createdAt !== b.order.createdAt) {
+        return a.order.createdAt < b.order.createdAt ? 1 : -1;
+      }
+      return b.index - a.index;
+    })
+    .map(({ order }) => order);
+  return limit === null ? sorted : sorted.slice(0, limit);
+};
 
 const waitTextOf = ({ slug, status }: { slug: string; status: string }) =>
   `waiting on ${slug} (${status})`;
@@ -42,11 +90,27 @@ export const runImport = async (
 
 export const runQueue = async (
   deps: CliDeps,
-  { json }: { json: boolean },
+  options: QueueOptions,
 ): Promise<number> => {
+  const all = options.all ?? false;
+  if (all && options.limit !== undefined) {
+    throw new CliError('--all cannot be combined with --limit');
+  }
+  const limit = all
+    ? null
+    : options.limit === undefined
+      ? DEFAULT_QUEUE_LIMIT
+      : parseLimit(options.limit);
+  const since =
+    options.since ??
+    (all || options.until !== undefined ? undefined : DEFAULT_QUEUE_SINCE);
+  const filters =
+    since === undefined && options.until === undefined
+      ? undefined
+      : { since, until: options.until };
   const { api, health } = await requireDaemon(deps);
-  const orders = await allOrders(api);
-  if (json) {
+  const orders = selectQueueOrders(await allOrders(api, filters), limit);
+  if (options.json) {
     deps.out(JSON.stringify({ cells: health.cells, orders }, null, 2));
     return EXIT.ok;
   }

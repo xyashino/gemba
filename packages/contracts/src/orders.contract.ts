@@ -67,6 +67,8 @@ export const listOrdersContract = {
     query: paginationIn.extend({
       status: orderStatusSchema.optional(),
       planId: z.string().min(1).optional(),
+      since: z.string().min(1).optional(),
+      until: z.string().min(1).optional(),
     }),
   },
   out: {

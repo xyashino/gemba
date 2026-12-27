@@ -38,7 +38,8 @@ export const USAGE = `usage: genba <command>
   run <order.md>               queue one order and follow it to the end
   run <order.md> --once [--no-deliver] [--slug <name>] [--line <name>] [--base <ref>]
                                run it here: no daemon, no queue; --no-deliver keeps it local
-  queue [--json]               list orders
+  queue [--since <iso|duration>] [--until <iso|duration>] [--limit <n>] [--all] [--json]
+                               list recent orders (default: last 7d, limit 5)
   sync [--json]                record merged or closed PRs of delivered orders
   rebase [slug|pr] [--line <name>] [--dry-run] [--json]
                                rebase conflicting or behind delivered PRs
@@ -183,10 +184,22 @@ const commandsList = (): readonly CommandEntry[] => [
   ),
   defineCommand(
     ['queue'],
-    { json: { type: 'boolean', default: false } },
+    {
+      json: { type: 'boolean', default: false },
+      since: { type: 'string' },
+      until: { type: 'string' },
+      limit: { type: 'string' },
+      all: { type: 'boolean', default: false },
+    },
     (deps, { values, positionals }) =>
       positionals.length === 0
-        ? runQueue(deps, { json: Boolean(values.json) })
+        ? runQueue(deps, {
+            json: Boolean(values.json),
+            since: stringOpt(values.since),
+            until: stringOpt(values.until),
+            limit: stringOpt(values.limit),
+            all: Boolean(values.all),
+          })
         : null,
   ),
   defineCommand(
