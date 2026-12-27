@@ -1,15 +1,19 @@
 ---
-title: herdr-core event stream recovery and backoff
-summary: Pitfalls for hc events spawn errors, reconnect backoff reset, missed snapshots, and safe fact payloads
+title: herdr-core JSON-RPC event stream recovery and backoff
+summary: Pitfalls for hc connect dual connections, spawn errors, reconnect backoff reset, missed snapshots, and safe fact payloads
 paths:
+  - packages/runners/src/herdr-core-rpc.ts
   - packages/runners/src/herdr-core.ts
+  - packages/runners/src/__tests__/herdr-core-rpc.test.ts
   - packages/runners/src/__tests__/herdr-core-runner.test.ts
   - packages/cell/src/runtime/deps.ts
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/__tests__/cell-events-bridge.test.ts
 sources:
+  - packages/runners/src/herdr-core-rpc.ts
   - packages/runners/src/herdr-core.ts
   - packages/runners/src/runner.port.ts
+  - packages/runners/src/__tests__/herdr-core-rpc.test.ts
   - packages/runners/src/__tests__/herdr-core-runner.test.ts
   - packages/cell/src/runtime/deps.ts
   - packages/cell/src/runtime/loop.ts
@@ -17,18 +21,20 @@ sources:
   - .genba/memory/decisions/20261221-170547-runners-add-herdr-core-event-bridge.md
   - .genba/memory/decisions/20261221-213702-runners-add-blocked-agent-detection.md
   - .genba/memory/decisions/20261221-215008-genba-add-herdr-events-bridge.md
-verifiedAt: e47a65b
+  - .genba/memory/decisions/20261227-160300-runners-use-herdr-core-rpc.md
+verifiedAt: 8aeb434
 ---
 
-# herdr-core event stream recovery and backoff
+# herdr-core JSON-RPC event stream recovery and backoff
 
-In `createHerdrCoreRunner` (`packages/runners/src/herdr-core.ts`):
+In `createHerdrCoreRpcClient` (`packages/runners/src/herdr-core-rpc.ts`) and `createHerdrCoreRunner` (`packages/runners/src/herdr-core.ts`):
 
-- Attach `child.once('error', notifyClose)` in `defaultEventStream()`. Without it, async `spawn()` errors (`ENOENT`, `EACCES`) emit unhandled `'error'` and crash the Cell instead of triggering fallback + reconnect.
-- Reset `reconnectAttempts = 0` only in `handleEventLine()` after parsing a valid non-array JSON object line. Resetting right after `openEventStream()` causes immediate async disconnects to loop at `RECONNECT_BASE_MS` (`100ms`) forever instead of backing off to `RECONNECT_MAX_MS` (`2_000ms`).
-- Snapshot lines (`{ seq, terminals }`) overwrite `lastSeq = msg.seq` (not `Math.max`) so a restarted `hc` server emitting lower sequence numbers does not drop new events.
-- `missed` without inline `terminals` runs `hc ls --all --json --label genba=true` and marks omitted active runs as `lost` so `wait()` never hangs.
+- Plain `hc connect` switches a subscribed connection to notifications-only, so the RPC client keeps separate connections for `call()` requests and `events.subscribe`.
+- Attach `child.once('error', notifyClose)` and `child.stdin?.on('error', notifyClose)` in `defaultHcTransport()` (and swap to no-op `'error'` handlers before `stdin.end()`/`kill()` on `close()`). Without it, async `spawn()` or pipe errors (`ENOENT`, `EACCES`, `EPIPE`) crash the Cell instead of triggering fallback + reconnect.
+- Reset `reconnectAttempts = 0` only after parsing a valid JSON-RPC snapshot (`id: 1` result or inline `{ seq, terminals }`) or notification (string `method`). Resetting on open or arbitrary JSON causes immediate disconnects to loop at `RECONNECT_BASE_MS` (`100ms`) instead of backing off to `RECONNECT_MAX_MS` (`2_000ms`).
+- Snapshot lines (`{ seq, terminals }`) overwrite `lastSeq = seq` (not `Math.max`) so a restarted `hc` server emitting lower sequence numbers does not drop new events.
+- `missed` without inline `terminals` calls `terminal.list` (`{ all: true, labels: { genba: 'true' } }`) and marks omitted active runs as `lost` so `wait()` never hangs.
 - `factPayloadOf()` whitelists `kind`, `address`, `seq`, `state`, `exitCode`, `signal`, `reason`, `status`, `turn`, and `foreground` (`conciseForegroundOf()` strips arguments and keeps basename truncated to `64` chars); never forward `argv`, env vars, secrets, or prompts.
-- Per-run `turn` (default `0`) and deduplicated `(status, turn, msg)` updates from `hc events` (`status`/`turn`), snapshot reconciliation, and `hc get --json` fallback feed `RunSpec.onStatus` (passed through by `routing.ts`, ignored by headless runs). `agentStatusOf()` accepts both object (`{ state | status, msg? }`) and flat-string `AgentStatus` (`working`, `idle`, `done`, `blocked`, `error`) payloads, ignoring unknown statuses and events after `aborted` or `ended`.
+- Per-run `turn` (default `0`) and deduplicated `(status, turn, msg)` updates from `events.subscribe` (`status`/`turn`), snapshot reconciliation, and `terminal.get` fallback feed `RunSpec.onStatus` (passed through by `routing.ts`, ignored by headless runs). `agentStatusOf()` accepts both object (`{ state | status, msg? }`) and flat-string `AgentStatus` (`working`, `idle`, `done`, `blocked`, `error`) payloads, ignoring unknown statuses and events after `aborted` or `ended`.
 - `cellDepsOf()` (`packages/cell/src/runtime/deps.ts`) wires `onEvent` via `createCellEventForwarder` to `POST /cells/events` ([Order Lifecycle and Factory](../../knowledge/order-lifecycle.md)): ignores non-contract kinds (`created`, `removed`), redacts secrets with `redactSecrets`, deduplicates consecutive `(kind, state, turn, detail)` per terminal address (clearing on `finished`/`lost`), attaches active `{ orderId, stationId }` tracked in `loop.ts`, and swallows sync/async transport errors so telemetry never fails a station.
-- Tests inject fake `eventStream` controllers so no real `hc` process spawns in CI ([CI has no runner CLIs](../testing/no-runner-clis-in-ci.md)).
+- Tests inject fake `rpc` or `transport` factories so no real `hc` process spawns in CI ([CI has no runner CLIs](../testing/no-runner-clis-in-ci.md)); `packages/cell/src/__tests__/support/fake-hc.ts` implements `hc connect` for end-to-end tests.

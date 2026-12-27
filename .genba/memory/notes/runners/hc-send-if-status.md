@@ -13,14 +13,15 @@ sources:
   - packages/runners/src/__tests__/herdr-core-runner.test.ts
   - packages/cell/src/runtime/station-operator.ts
   - .genba/memory/decisions/20261221-214205-runners-add-idle-nudge-and-warm-send.md
-verifiedAt: 0e00c27
+  - .genba/memory/decisions/20261227-160300-runners-use-herdr-core-rpc.md
+verifiedAt: 8aeb434
 ---
 
 # herdr-core conditional send (`--if`) status matching
 
-`RunnerPort.send(handle, text, options?: SendOptions)` accepts optional `{ ifStatus?: 'idle' | 'working' }`. `createHerdrCoreRunner` forwards `--if <status>` to `hc send --json`; `createRoutingRunner` forwards `options` to the owning runner.
+`RunnerPort.send(handle, text, options?: SendOptions)` accepts optional `{ ifStatus?: 'idle' | 'working' }`. `createHerdrCoreRunner` calls `terminal.send` over `hc connect` JSON-RPC with `{ terminal, text, if: options.ifStatus }` (no `force`); `createRoutingRunner` forwards `options` to the owning runner.
 
-- `hc send --json --if idle` returns exit `0` when terminal status is `idle`.
-- It returns exit `10` with JSON error `kind: 'status_mismatch'` (nothing typed) when terminal status is `working`, `done`, or unreported. `herdr-core.ts` returns `false` on any non-zero exit code.
+- `terminal.send` with `if: 'idle'` (CLI `hc send --json --if idle`) succeeds when terminal status is `idle`.
+- It rejects with `status_mismatch` (CLI exit `10`, nothing typed) when terminal status is `working`, `done`, or unreported. `herdr-core.ts` returns `false` on any error or rejected status payload (`isSendAccepted`).
 - Do **not** pass `{ ifStatus: 'idle' }` when nudging a terminal whose status is `done`; use plain `send` so the nudge is actually delivered.
 - For warm retries, prefer `{ ifStatus: 'idle' }` when `WarmSession.lastStatus === 'idle'` to skip `interrupt`; if rejected (`false`) or status is not `idle`, fall back to `interrupt` + plain `send`.
