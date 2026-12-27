@@ -28,6 +28,7 @@ import type {
   RunSpec,
 } from '@repo/runners/runner.port';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
+import type { OperatorSession } from '@repo/contracts/operator.contract';
 import { redactSecrets } from '@repo/line/secrets';
 
 const TAIL_CHARS = 4_000;
@@ -44,6 +45,7 @@ export type WarmSession = {
   command: string;
   warmRetriesUsed: number;
   lastStatus?: AgentStatus;
+  session?: OperatorSession;
   setHandler: (handler: OperatorHandler) => void;
   setStatusHandler: (handler: RunSpec['onStatus']) => void;
   closeEndpoint: () => Promise<void>;

@@ -152,10 +152,10 @@ export const createRunnerCatalog = (
       const [command = '', ...args] = argv;
       return { command, args };
     },
-    parseOutput: (name, log) => {
+    parseOutput: (name, log, context) => {
       const adapter = byName.get(name);
       if (adapter === undefined) return undefined;
-      return adapter.parseOutput?.(log) ?? {};
+      return adapter.parseOutput?.(log, context) ?? {};
     },
   };
 };

@@ -797,4 +797,200 @@ describe('warm retry', () => {
     expect((await retry).outcome.kind).toBe('passed');
     expect(calls).toEqual(['send:hc-1:idle', 'interrupt', 'send:hc-1:plain']);
   });
+
+  it('passes captured session and sinceIso to parseOutput on warm park and warm retry', async () => {
+    vi.useFakeTimers();
+    const parseCalls: Array<{
+      sessionId?: string;
+      appDataDir?: string;
+      sinceIso?: string;
+    }> = [];
+    const sends: string[] = [];
+    const handlers: { current?: OperatorHandler } = {};
+    const closes: string[] = [];
+    const runner: RunnerPort = {
+      start: async () => ({ id: 'hc-1', pid: 100 }),
+      abort: async () => true,
+      wait: () => new Promise(() => undefined),
+      send: async (_handle, text) => {
+        sends.push(text);
+        return true;
+      },
+      interrupt: async () => true,
+    };
+    const holder = makeHolder(runner);
+    const catalog = {
+      ...makeCatalog(),
+      parseOutput: (
+        _name: string,
+        _log: string,
+        context?: {
+          sessionId?: string;
+          appDataDir?: string;
+          sinceIso?: string;
+        },
+      ) => {
+        parseCalls.push(context ?? {});
+        return {
+          session: context?.sessionId
+            ? {
+                id: context.sessionId,
+                command: `agy --conversation=${context.sessionId}`,
+              }
+            : undefined,
+        };
+      },
+    };
+    const task = {
+      workspace,
+      stationId: 'build',
+      agent: {
+        runner: 'claude',
+        model: 'sonnet',
+        profile: 'builder',
+        permission: 'write' as const,
+        timeoutMs: 60_000,
+      },
+      inputs: { order: 'build login', feedback: '' },
+      stationInputs: [],
+      verbs: ['done'],
+      accept: () => ({ kind: 'passed' as const, summary: 'ok' }),
+    };
+
+    vi.setSystemTime(new Date('2026-12-27T10:00:00.000Z'));
+    const first = runAgent(
+      makeAgentContext({
+        runner,
+        catalog,
+        operator: makeOperator(handlers, closes),
+        warmSession: holder,
+        assignment: assignmentOf('build', null, 'order-1', 1),
+      }),
+      task,
+    );
+    await vi.waitFor(() => expect(handlers.current).toBeDefined());
+    await handlers.current?.({
+      verb: 'context',
+      session: { id: 'conv-42', appDataDir: '/tmp/agy-home' },
+    });
+    await handlers.current?.({ verb: 'done', summary: 'first' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await first;
+
+    vi.setSystemTime(new Date('2026-12-27T10:05:00.000Z'));
+    const second = runAgent(
+      makeAgentContext({
+        runner,
+        catalog,
+        operator: makeOperator(handlers, closes),
+        warmSession: holder,
+        assignment: assignmentOf('build', 'fix lint', 'order-1', 2),
+      }),
+      task,
+    );
+    await vi.waitFor(() => expect(sends).toHaveLength(1));
+    await handlers.current?.({ verb: 'done', summary: 'second' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await second;
+
+    expect(parseCalls).toHaveLength(2);
+    expect(parseCalls[0]).toMatchObject({
+      sessionId: 'conv-42',
+      appDataDir: '/tmp/agy-home',
+    });
+    expect(parseCalls[1]).toMatchObject({
+      sessionId: 'conv-42',
+      appDataDir: '/tmp/agy-home',
+    });
+    expect(Date.parse(parseCalls[0]!.sinceIso!)).toBeGreaterThanOrEqual(
+      Date.parse('2026-12-27T10:00:00.000Z'),
+    );
+    expect(Date.parse(parseCalls[1]!.sinceIso!)).toBeGreaterThanOrEqual(
+      Date.parse('2026-12-27T10:05:00.000Z'),
+    );
+    expect(Date.parse(parseCalls[1]!.sinceIso!)).toBeGreaterThan(
+      Date.parse(parseCalls[0]!.sinceIso!),
+    );
+    expect(holder.get()?.session).toEqual({
+      id: 'conv-42',
+      appDataDir: '/tmp/agy-home',
+    });
+  });
+
+  it('passes captured session and sinceIso to parseOutput when a job blocks', async () => {
+    vi.useFakeTimers();
+    const parseCalls: Array<{
+      sessionId?: string;
+      appDataDir?: string;
+      sinceIso?: string;
+    }> = [];
+    const handlers: { current?: OperatorHandler } = {};
+    const closes: string[] = [];
+    const runner: RunnerPort = {
+      start: async () => ({ id: 'hc-1', pid: 100 }),
+      abort: async () => true,
+      wait: () => new Promise(() => undefined),
+      send: async () => true,
+    };
+    const holder = makeHolder(runner);
+    const catalog = {
+      ...makeCatalog(),
+      parseOutput: (
+        _name: string,
+        _log: string,
+        context?: {
+          sessionId?: string;
+          appDataDir?: string;
+          sinceIso?: string;
+        },
+      ) => {
+        parseCalls.push(context ?? {});
+        return {};
+      },
+    };
+
+    vi.setSystemTime(new Date('2026-12-27T11:00:00.000Z'));
+    const blocked = runAgent(
+      makeAgentContext({
+        runner,
+        catalog,
+        operator: makeOperator(handlers, closes),
+        warmSession: holder,
+        assignment: assignmentOf('build', null, 'order-2', 1),
+      }),
+      {
+        workspace,
+        stationId: 'build',
+        agent: {
+          runner: 'claude',
+          model: 'sonnet',
+          profile: 'builder',
+          permission: 'write',
+          timeoutMs: 60_000,
+        },
+        inputs: { order: 'build login', feedback: '' },
+        stationInputs: [],
+        verbs: ['done', 'block'],
+        accept: (request) =>
+          request.verb === 'block'
+            ? { kind: 'blocked', reason: request.reason }
+            : null,
+      },
+    );
+    await vi.waitFor(() => expect(handlers.current).toBeDefined());
+    await handlers.current?.({
+      verb: 'block',
+      reason: 'needs decision',
+      session: { id: 'conv-blocked' },
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await blocked;
+
+    expect(result.outcome.kind).toBe('blocked');
+    expect(parseCalls).toHaveLength(1);
+    expect(parseCalls[0]).toMatchObject({ sessionId: 'conv-blocked' });
+    expect(Date.parse(parseCalls[0]!.sinceIso!)).toBeGreaterThanOrEqual(
+      Date.parse('2026-12-27T11:00:00.000Z'),
+    );
+  });
 });
