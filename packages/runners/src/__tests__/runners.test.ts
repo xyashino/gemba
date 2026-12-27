@@ -637,6 +637,92 @@ describe('antigravity transcript usage', () => {
       },
     );
   });
+
+  it('estimates costUsd from transcript model and falls back to context model and pricing', () => {
+    const appDataDir = makeTranscript('conv-cost', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        model: 'gemini-4-neon-high',
+        input_tokens: 1_000_000,
+        output_tokens: 100_000,
+        cache_read_tokens: 200_000,
+      }),
+    ]);
+
+    const fromTranscript = catalog.parseOutput('antigravity', '', {
+      sessionId: 'conv-cost',
+      appDataDir,
+      model: 'gemini-helium-medium',
+    });
+    expect(fromTranscript?.costUsd).toBeCloseTo(3.0 + 1.5 + 0.03, 12);
+
+    const noModelDir = makeTranscript('conv-nomodel', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        input_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+      }),
+    ]);
+    const fromContext = catalog.parseOutput('antigravity', '', {
+      sessionId: 'conv-nomodel',
+      appDataDir: noModelDir,
+      model: 'custom-agy',
+      pricing: { 'custom-agy': { inputPer1M: 2, outputPer1M: 8 } },
+    });
+    expect(fromContext?.costUsd).toBe(10);
+  });
+
+  it('leaves costUsd undefined when transcript reports an unknown model even if context model is priced', () => {
+    const appDataDir = makeTranscript('conv-unknown-model', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        model: 'unknown-model-v9',
+        input_tokens: 1_000_000,
+        output_tokens: 100_000,
+      }),
+    ]);
+
+    const report = catalog.parseOutput('antigravity', '', {
+      sessionId: 'conv-unknown-model',
+      appDataDir,
+      model: 'gemini-helium-medium',
+    });
+
+    expect(report?.usage).toEqual({
+      inputTokens: 1_000_000,
+      outputTokens: 100_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+    expect(report?.costUsd).toBeUndefined();
+  });
+
+  it('never overwrites explicit runner costUsd and estimates fallback cost in catalog', () => {
+    const explicitAgy = JSON.stringify({
+      conversation_id: 'conv-explicit',
+      total_cost_usd: 0.42,
+      usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 },
+    });
+    expect(
+      catalog.parseOutput('antigravity', explicitAgy, {
+        model: 'gemini-4-carbon-high',
+      })?.costUsd,
+    ).toBe(0.42);
+
+    const codexLog = JSON.stringify({
+      type: 'turn.completed',
+      usage: { input_tokens: 1_000_000, output_tokens: 500_000 },
+    });
+    expect(
+      catalog.parseOutput('codex', codexLog, {
+        model: 'codex-mini',
+        pricing: { 'codex-mini': { inputPer1M: 1, outputPer1M: 4 } },
+      })?.costUsd,
+    ).toBe(3);
+  });
 });
 
 describe('runner runtimes and models', () => {

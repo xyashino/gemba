@@ -366,4 +366,50 @@ describe('Repo manifest parser', () => {
       parseRepoManifest({ project: 'demo', herdr: 'invalid' }),
     ).toThrow();
   });
+
+  it('parses optional pricing overrides and rejects malformed entries', () => {
+    const omitted = parseRepoManifest({ project: 'demo' });
+    const custom = parseRepoManifest({
+      project: 'demo',
+      pricing: {
+        'gemini-4-neon': {
+          inputPer1M: 3.5,
+          outputPer1M: 14,
+          cacheReadPer1M: 0.2,
+          cacheWritePer1M: 4,
+        },
+        'custom-model': {
+          inputPer1M: 1,
+          outputPer1M: 2,
+        },
+      },
+    });
+
+    expect(omitted.pricing).toBeUndefined();
+    expect(custom.pricing).toEqual({
+      'gemini-4-neon': {
+        inputPer1M: 3.5,
+        outputPer1M: 14,
+        cacheReadPer1M: 0.2,
+        cacheWritePer1M: 4,
+      },
+      'custom-model': {
+        inputPer1M: 1,
+        outputPer1M: 2,
+      },
+    });
+
+    for (const pricing of [
+      { '': { inputPer1M: 1, outputPer1M: 2 } },
+      { '   ': { inputPer1M: 1, outputPer1M: 2 } },
+      { 'bad-neg': { inputPer1M: -1, outputPer1M: 2 } },
+      { 'bad-out': { inputPer1M: 1, outputPer1M: -0.1 } },
+      { 'bad-nan': { inputPer1M: Number.NaN, outputPer1M: 2 } },
+      { 'bad-inf': { inputPer1M: 1, outputPer1M: Number.POSITIVE_INFINITY } },
+      { 'bad-extra': { inputPer1M: 1, outputPer1M: 2, extra: 3 } },
+      { 'bad-missing': { inputPer1M: 1 } },
+    ]) {
+      expect(() => parseRepoManifest({ project: 'demo', pricing })).toThrow();
+    }
+  });
 });

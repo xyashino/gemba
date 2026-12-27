@@ -31,6 +31,8 @@ export type RunnerAdapter = {
   buildInteractiveCommand?(spec: CommandSpec): string[];
   buildModelsCommand?(): string[];
   parseModels?(stdout: string): readonly ModelInfo[];
+  /** true when parseOutput estimates costUsd itself from output model */
+  estimatesCost?: boolean;
   parseOutput?(log: string, context?: ParseOutputContext): RunnerReport;
 };
 

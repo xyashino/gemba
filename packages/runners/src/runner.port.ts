@@ -1,3 +1,5 @@
+import type { PricingTable } from './pricing.ts';
+
 export type AgentStatus = 'working' | 'idle' | 'done' | 'blocked' | 'error';
 
 export type AgentStatusEvent = {
@@ -82,6 +84,8 @@ export type ParseOutputContext = {
   sessionId?: string;
   appDataDir?: string;
   sinceIso?: string;
+  model?: string;
+  pricing?: PricingTable;
 };
 
 export type RunnerReport = {

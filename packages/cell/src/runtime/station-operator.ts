@@ -835,6 +835,10 @@ export const runAgent = async (
         }
       : {}),
     ...(sinceIso !== undefined ? { sinceIso } : {}),
+    ...(agent.model !== undefined ? { model: agent.model } : {}),
+    ...(job.manifest.pricing !== undefined
+      ? { pricing: job.manifest.pricing }
+      : {}),
   };
   return {
     outcome,
