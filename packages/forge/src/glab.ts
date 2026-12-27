@@ -7,6 +7,7 @@ import {
   createdRefOf,
   parseForgeJson,
   runForgeCli,
+  truncateDiff,
 } from './cli.ts';
 import type { AdapterOptions } from './cli.ts';
 import {
@@ -18,6 +19,8 @@ import type {
   CheckOutcome,
   IssueLabel,
   PrCheck,
+  PrDetails,
+  PrFileStat,
   PrInfo,
   PrMergeable,
   PrOutcome,
@@ -66,6 +69,18 @@ const mrInfoSchema = z.object({
   has_conflicts: z.boolean(),
   detailed_merge_status: z.string().nullish(),
 });
+const mrDetailsSchema = z.object({
+  iid: z.number().int().positive(),
+  web_url: z.url(),
+  title: z.string(),
+  description: z.string().nullable(),
+  state: z.enum(['opened', 'locked', 'merged', 'closed']),
+  draft: z.boolean(),
+  source_branch: z.string(),
+  target_branch: z.string(),
+  has_conflicts: z.boolean(),
+  detailed_merge_status: z.string().nullish(),
+});
 const mrPipelineSchema = z.object({
   head_pipeline: z.object({ id: z.number().int().positive() }).nullish(),
 });
@@ -103,6 +118,50 @@ const mrMergeableOf = (
 };
 
 const bareTitle = (title: string): string => title.replace(DRAFT_PREFIX, '');
+
+const parseUnifiedDiffStats = (
+  diff: string,
+): { files: PrFileStat[]; additions: number; deletions: number } => {
+  const files: PrFileStat[] = [];
+  let current: PrFileStat | null = null;
+  let oldPath: string | null = null;
+  let inHunk = false;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith('diff --git ')) {
+      current = null;
+      oldPath = null;
+      inHunk = false;
+      continue;
+    }
+    if (!inHunk && line.startsWith('--- ')) {
+      const path = line.slice(4);
+      oldPath = path === '/dev/null' ? null : path.replace(/^a\//, '');
+      continue;
+    }
+    if (!inHunk && line.startsWith('+++ ')) {
+      const raw = line.slice(4);
+      const path = raw === '/dev/null' ? oldPath : raw.replace(/^b\//, '');
+      if (path !== null) {
+        current = { path, additions: 0, deletions: 0 };
+        files.push(current);
+      }
+      continue;
+    }
+    if (line.startsWith('@@ ')) {
+      inHunk = true;
+      continue;
+    }
+    if (inHunk && current !== null) {
+      if (line.startsWith('+')) current.additions += 1;
+      else if (line.startsWith('-')) current.deletions += 1;
+    }
+  }
+  return {
+    files,
+    additions: files.reduce((sum, file) => sum + file.additions, 0),
+    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+  };
+};
 
 // A skipped job never ran, so it is not a check.
 const checkOf = ({
@@ -378,6 +437,49 @@ export const createGlabClient = (
           data.detailed_merge_status,
         ),
       };
+    },
+    getPrDetails: async (cwd, prNumber): Promise<PrDetails> => {
+      const id = String(prNumber);
+      const stdout = await glab(['mr', 'view', id, '--output', 'json'], cwd);
+      const data = parseForgeJson(mrDetailsSchema, stdout, 'glab mr view');
+      const rawDiff = await glab(['mr', 'diff', id, '--color', 'never'], cwd);
+      const stats = parseUnifiedDiffStats(rawDiff);
+      const { diff, diffTruncated } = truncateDiff(rawDiff);
+      return {
+        number: data.iid,
+        url: data.web_url,
+        title: data.title,
+        body: data.description ?? '',
+        state: MR_STATUS[data.state],
+        isDraft: data.draft,
+        mergeable: mrMergeableOf(
+          data.has_conflicts,
+          data.detailed_merge_status,
+        ),
+        headBranch: data.source_branch,
+        baseBranch: data.target_branch,
+        additions: stats.additions,
+        deletions: stats.deletions,
+        files: stats.files,
+        diff,
+        diffTruncated,
+      };
+    },
+    mergePr: async (cwd, prNumber, options): Promise<void> => {
+      const method = options?.method ?? 'squash';
+      const deleteBranch = options?.deleteBranch ?? true;
+      await glab(
+        [
+          'mr',
+          'merge',
+          String(prNumber),
+          ...(method === 'squash' ? ['--squash'] : []),
+          ...(method === 'rebase' ? ['--rebase'] : []),
+          ...(deleteBranch ? ['--remove-source-branch'] : []),
+          '--yes',
+        ],
+        cwd,
+      );
     },
     getPrChecks: async (cwd, prNumber) => {
       const stdout = await glab(

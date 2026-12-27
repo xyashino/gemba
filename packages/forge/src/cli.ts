@@ -5,6 +5,7 @@ import type { ForgeRef, MarkerConfig } from './types.ts';
 
 // One process argument may not exceed 128 KiB on Linux; a longer body never reaches the CLI.
 export const ARG_BYTES_LIMIT = 131_000;
+export const DIFF_BYTES_LIMIT = 200 * 1024;
 
 export type AdapterOptions = {
   host?: string;
@@ -71,4 +72,23 @@ export const issueUpdateWarnings = async (
     if (!(error instanceof ForgeError)) throw error;
     return [...warnings, `issue not updated: ${error.message}`];
   }
+};
+
+export const truncateDiff = (
+  diff: string,
+  limit: number = DIFF_BYTES_LIMIT,
+): { diff: string; diffTruncated: boolean } => {
+  const buf = Buffer.from(diff, 'utf8');
+  if (buf.byteLength <= limit) {
+    return { diff, diffTruncated: false };
+  }
+  let end = limit;
+  // Skip UTF-8 continuation bytes so slicing stays on a code point boundary.
+  while (end > 0 && (buf[end]! & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return {
+    diff: buf.subarray(0, end).toString('utf8'),
+    diffTruncated: true,
+  };
 };
