@@ -482,6 +482,7 @@ describe('herdr install-mod', () => {
     );
 
     const sidebarDir = join(appHome, 'mods', 'sheet-side-genba');
+    const dashboardDir = join(appHome, 'mods', 'genba-dashboard');
     const layout = JSON.parse(
       readFileSync(join(appHome, 'layouts', 'main.json'), 'utf8'),
     ) as { children: Array<Record<string, unknown>> };
@@ -490,6 +491,12 @@ describe('herdr install-mod', () => {
     expect(existsSync(join(sidebarDir, 'mod.json'))).toBe(true);
     expect(existsSync(join(sidebarDir, 'spaces.js'))).toBe(true);
     expect(existsSync(join(sidebarDir, 'agents.js'))).toBe(true);
+    expect(existsSync(join(dashboardDir, 'mod.json'))).toBe(true);
+    expect(existsSync(join(dashboardDir, 'main.js'))).toBe(true);
+    expect(existsSync(join(dashboardDir, 'art', 'backdrop-dark.svg'))).toBe(
+      true,
+    );
+    expect(existsSync(join(dashboardDir, 'art', 'torii-mon.svg'))).toBe(true);
     expect(readFileSync(join(sidebarDir, 'spaces.js'), 'utf8')).toContain(
       '現場',
     );
@@ -510,6 +517,9 @@ describe('herdr install-mod', () => {
       sidebarDir,
       sidebarChanged: true,
       sidebarCheck: { status: 'passed', output: 'check passed' },
+      dashboardDir,
+      dashboardChanged: true,
+      dashboardCheck: { status: 'passed', output: 'check passed' },
     });
   });
 });

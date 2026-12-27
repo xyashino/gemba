@@ -225,8 +225,11 @@ export class SpaceList {
     } catch {
       this.genbaFolded = new Set();
     }
+    this.genbaAvailable = new Map();
+    this.genbaProbing = new Set();
     if (checking()) return;
     this.refreshMachines(cx);
+    this.probeGenba(null, cx);
     cx.timer.every(15000, (cx) => {
       if (window()?.visible) this.refreshMachines(cx);
     });
@@ -321,6 +324,31 @@ export class SpaceList {
     ];
   }
 
+  hasGenba(machine, mine) {
+    if (mine.some((r) => Boolean(parseGenbaSpace(r.w.name)))) return true;
+    return this.genbaAvailable.get(machine ?? 'local') === true;
+  }
+
+  probeGenba(machine, cx) {
+    const key = machine ?? 'local';
+    if (this.genbaAvailable.has(key) || this.genbaProbing.has(key)) return;
+    this.genbaProbing.add(key);
+    cx.spawn(async (taskCx) => {
+      try {
+        const opts = machine
+          ? { on: machine, timeout: 5000 }
+          : { timeout: 5000 };
+        const res = await exec('genba', ['--version'], opts);
+        this.genbaAvailable.set(key, res.code === 0);
+      } catch {
+        this.genbaAvailable.set(key, false);
+      } finally {
+        this.genbaProbing.delete(key);
+        taskCx.notify();
+      }
+    });
+  }
+
   refreshMachines(cx) {
     cx.spawn(async (cx) => {
       try {
@@ -331,6 +359,9 @@ export class SpaceList {
           // Another version may have re-paired the machine while this store was inactive.
           let repaired = false;
           for (const machine of known) {
+            if (machine.state === 'connected') {
+              this.probeGenba(machine.name, cx);
+            }
             if (
               machine.state !== 'connected' ||
               !Object.hasOwn(this.reconnecting, machine.name)
@@ -397,6 +428,7 @@ export class SpaceList {
       }
       this.save('machines.reconnecting', this.reconnecting);
       this.refreshMachines(cx);
+      this.probeGenba(null, cx);
       cx.notify();
     });
   }
@@ -768,6 +800,40 @@ export class SpaceList {
                       })
                       .child(repair?.busy ? 'Connecting…' : 'Connect'),
                   ),
+              ),
+            )
+            .when(connected && this.hasGenba(m, mine), (el) =>
+              el.child(
+                div()
+                  .id(`machine-genba-${m ?? 'local'}`)
+                  .flex_none()
+                  .px(4)
+                  .rounded(2)
+                  .border_1()
+                  .border_color('#D1483699')
+                  .bg('#D1483622')
+                  .text_size(9.5)
+                  .font_semibold()
+                  .text_color('#D14836')
+                  .tooltip(`Open genba dashboard on ${m ?? 'this computer'}`)
+                  .hover((s) => s.border_color('#D14836').bg('#D1483638'))
+                  .on_click((_e, cx) => {
+                    cx.stop_propagation();
+                    const genbaSpace = mine.find((r) =>
+                      Boolean(parseGenbaSpace(r.w.name)),
+                    );
+                    const target = genbaSpace?.w ?? mine[0]?.w;
+                    run('tab.new', {
+                      name: '現場 genba',
+                      ...(target ? { space: target.id } : {}),
+                      mod: 'genba-dashboard',
+                      props: {
+                        machine: m ?? null,
+                        cwd: target?.folder ?? null,
+                      },
+                    });
+                  })
+                  .child('現場'),
               ),
             )
             .when(connected, (el) =>

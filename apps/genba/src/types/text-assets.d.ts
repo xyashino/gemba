@@ -13,6 +13,11 @@ declare module '*.sql' {
   export default content;
 }
 
+declare module '*.svg' {
+  const content: string;
+  export default content;
+}
+
 /** Set by `--define` in the build script; absent when run from source. */
 declare const GENBA_VERSION: string | undefined;
 

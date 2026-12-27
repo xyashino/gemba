@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import {
   AUTO_RENAME_MOD_FILES,
   AUTO_RENAME_MOD_NAME,
+  DASHBOARD_MOD_FILES,
+  DASHBOARD_MOD_NAME,
   SHIPPED_SIDEBAR_MOD_NAME,
   SIDEBAR_MOD_FILES,
   SIDEBAR_MOD_NAME,
@@ -48,9 +50,12 @@ export type HerdrInstallModResult = {
   layoutChanged: boolean;
   sidebarDir?: string;
   sidebarChanged?: boolean;
+  dashboardDir?: string;
+  dashboardChanged?: boolean;
   dryRun: boolean;
   check: HerdrModCheckResult;
   sidebarCheck?: HerdrModCheckResult;
+  dashboardCheck?: HerdrModCheckResult;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -198,10 +203,21 @@ const formatResult = (result: HerdrInstallModResult): string => {
       : 'unchanged';
     lines.push(`sidebar ${sidebarVerb}: ${result.sidebarDir}`);
   }
+  if (result.dashboardDir !== undefined) {
+    const dashboardVerb = result.dashboardChanged
+      ? result.dryRun
+        ? 'would write'
+        : 'wrote'
+      : 'unchanged';
+    lines.push(`dashboard ${dashboardVerb}: ${result.dashboardDir}`);
+  }
   lines.push(`layout ${layoutVerb}: ${result.layoutPath}`);
   lines.push(formatCheckLine('check', result.check));
   if (result.sidebarCheck !== undefined) {
     lines.push(formatCheckLine('sidebar check', result.sidebarCheck));
+  }
+  if (result.dashboardCheck !== undefined) {
+    lines.push(formatCheckLine('dashboard check', result.dashboardCheck));
   }
   return lines.join('\n');
 };
@@ -254,6 +270,13 @@ export const runHerdrInstallMod = async (
     sidebarDir !== undefined
       ? await syncModFiles(sidebarDir, SIDEBAR_MOD_FILES, options.dryRun)
       : undefined;
+  const dashboardDir = installSidebar
+    ? join(appHome, 'mods', DASHBOARD_MOD_NAME)
+    : undefined;
+  const dashboardChanged =
+    dashboardDir !== undefined
+      ? await syncModFiles(dashboardDir, DASHBOARD_MOD_FILES, options.dryRun)
+      : undefined;
 
   let nextLayout: Record<string, unknown> = layout;
   let layoutChanged = false;
@@ -284,6 +307,12 @@ export const runHerdrInstallMod = async (
         ? { status: 'skipped', reason: 'dry-run' }
         : await runHerdrCheck(deps, sidebarDir)
       : undefined;
+  const dashboardCheck: HerdrModCheckResult | undefined =
+    dashboardDir !== undefined
+      ? options.dryRun
+        ? { status: 'skipped', reason: 'dry-run' }
+        : await runHerdrCheck(deps, dashboardDir)
+      : undefined;
 
   const result: HerdrInstallModResult = {
     appHome,
@@ -294,9 +323,11 @@ export const runHerdrInstallMod = async (
     modChanged,
     layoutChanged,
     ...(sidebarDir !== undefined ? { sidebarDir, sidebarChanged } : {}),
+    ...(dashboardDir !== undefined ? { dashboardDir, dashboardChanged } : {}),
     dryRun: options.dryRun,
     check,
     ...(sidebarCheck !== undefined ? { sidebarCheck } : {}),
+    ...(dashboardCheck !== undefined ? { dashboardCheck } : {}),
   };
 
   deps.out(
