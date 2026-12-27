@@ -456,4 +456,60 @@ describe('herdr install-mod', () => {
     mod.sync();
     expect(calls).toHaveLength(3);
   });
+
+  it('installs sheet-side-genba and switches sheet-side layout slots when --sidebar is set', async () => {
+    const appHome = createAppHome({
+      id: 'root',
+      type: 'row',
+      children: [
+        {
+          id: 'sidebar',
+          type: 'block',
+          content: { mod: 'sheet-side', props: { part: 'spaces' } },
+        },
+      ],
+    });
+    const out: string[] = [];
+    const runMock = vi.fn<ProcessPort['run']>(async () => ({
+      exitCode: 0,
+      stdout: 'check passed\n',
+      stderr: '',
+    }));
+
+    const code = await runCli(
+      ['herdr', 'install-mod', '--home', appHome, '--sidebar', '--json'],
+      depsOf(out, [], runMock),
+    );
+
+    const sidebarDir = join(appHome, 'mods', 'sheet-side-genba');
+    const layout = JSON.parse(
+      readFileSync(join(appHome, 'layouts', 'main.json'), 'utf8'),
+    ) as { children: Array<Record<string, unknown>> };
+
+    expect(code).toBe(EXIT.ok);
+    expect(existsSync(join(sidebarDir, 'mod.json'))).toBe(true);
+    expect(existsSync(join(sidebarDir, 'spaces.js'))).toBe(true);
+    expect(existsSync(join(sidebarDir, 'agents.js'))).toBe(true);
+    expect(readFileSync(join(sidebarDir, 'spaces.js'), 'utf8')).toContain(
+      '現場',
+    );
+    expect(layout.children[0]).toEqual({
+      id: 'sidebar',
+      type: 'block',
+      content: { mod: 'sheet-side-genba', props: { part: 'spaces' } },
+    });
+    expect(layout.children[1]).toEqual({
+      id: 'genba-auto-rename',
+      type: 'block',
+      size: { px: 0 },
+      content: { mod: 'genba-auto-rename' },
+    });
+    expect(JSON.parse(out[0] ?? '{}')).toMatchObject({
+      modChanged: true,
+      layoutChanged: true,
+      sidebarDir,
+      sidebarChanged: true,
+      sidebarCheck: { status: 'passed', output: 'check passed' },
+    });
+  });
 });
