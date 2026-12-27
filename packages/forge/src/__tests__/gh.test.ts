@@ -536,6 +536,143 @@ describe('gh client', () => {
     });
   });
 
+  describe('getPrDetails and mergePr', () => {
+    it('returns pr metadata, changed files, and diff', async () => {
+      const diff = 'diff --git a/src/a.ts b/src/a.ts\n+const a = 1;\n';
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'pr view': json({
+            number: 7,
+            url: PR_URL,
+            title: 'feat(a): add a',
+            body: null,
+            state: 'OPEN',
+            isDraft: true,
+            mergeable: 'MERGEABLE',
+            headRefName: 'feat/a',
+            baseRefName: 'main',
+            additions: 1,
+            deletions: 0,
+            files: [{ path: 'src/a.ts', additions: 1, deletions: 0 }],
+          }),
+          'pr diff': ok(diff),
+        }),
+      );
+
+      const details = await createGhClient(port).getPrDetails('/work/a', 7);
+
+      expect(details).toEqual({
+        number: 7,
+        url: PR_URL,
+        title: 'feat(a): add a',
+        body: '',
+        state: 'open',
+        isDraft: true,
+        mergeable: 'mergeable',
+        headBranch: 'feat/a',
+        baseBranch: 'main',
+        additions: 1,
+        deletions: 0,
+        files: [{ path: 'src/a.ts', additions: 1, deletions: 0 }],
+        diff,
+        diffTruncated: false,
+      });
+      expect(calls[0]!.args).toEqual([
+        'pr',
+        'view',
+        '7',
+        '--json',
+        'title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,files,url,number',
+      ]);
+      expect(calls[1]!.args).toEqual(['pr', 'diff', '7', '--color', 'never']);
+    });
+
+    it('truncates diffs larger than 200 KB', async () => {
+      const largeDiff = 'a'.repeat(200 * 1024 + 50);
+      const { port } = scriptedProcess(
+        repliesFor({
+          'pr view': json({
+            number: 7,
+            url: PR_URL,
+            title: 'feat(a): big diff',
+            body: 'desc',
+            state: 'OPEN',
+            isDraft: false,
+            mergeable: 'MERGEABLE',
+            headRefName: 'feat/a',
+            baseRefName: 'main',
+            additions: 100,
+            deletions: 0,
+            files: [],
+          }),
+          'pr diff': ok(largeDiff),
+        }),
+      );
+
+      const details = await createGhClient(port).getPrDetails('/work/a', 7);
+
+      expect(details.diffTruncated).toBe(true);
+      expect(Buffer.byteLength(details.diff, 'utf8')).toBe(200 * 1024);
+    });
+
+    it('rejects invalid JSON from gh pr view as ForgeError', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({ 'pr view': ok('not-json') }),
+      );
+
+      await expect(
+        createGhClient(port).getPrDetails('/work/a', 7),
+      ).rejects.toBeInstanceOf(ForgeError);
+    });
+
+    it('merges with squash and delete-branch by default', async () => {
+      const { port, calls } = scriptedProcess(repliesFor({ 'pr merge': ok() }));
+
+      await createGhClient(port).mergePr('/work/a', 7);
+
+      expect(calls[0]!.args).toEqual([
+        'pr',
+        'merge',
+        '7',
+        '--squash',
+        '--delete-branch',
+      ]);
+    });
+
+    it.each([
+      ['merge', false, ['pr', 'merge', '7', '--merge']],
+      ['rebase', false, ['pr', 'merge', '7', '--rebase']],
+      ['squash', true, ['pr', 'merge', '7', '--squash', '--delete-branch']],
+    ] as const)(
+      'passes %s method and deleteBranch=%s to gh pr merge',
+      async (method, deleteBranch, expectedArgs) => {
+        const { port, calls } = scriptedProcess(
+          repliesFor({ 'pr merge': ok() }),
+        );
+
+        await createGhClient(port).mergePr('/work/a', 7, {
+          method,
+          deleteBranch,
+        });
+
+        expect(calls[0]!.args).toEqual(expectedArgs);
+      },
+    );
+
+    it('throws ForgeError when gh pr merge fails', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({ 'pr merge': failed('merge conflict') }),
+      );
+
+      await expect(
+        createGhClient(port).mergePr('/work/a', 7),
+      ).rejects.toBeInstanceOf(ForgeError);
+      await expect(createGhClient(port).mergePr('/work/a', 7)).rejects.toThrow(
+        'gh pr merge failed: merge conflict',
+      );
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when gh accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

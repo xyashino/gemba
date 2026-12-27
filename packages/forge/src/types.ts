@@ -4,6 +4,36 @@ export type PrOutcome = 'open' | 'merged' | 'closed';
 
 export type PrMergeable = 'mergeable' | 'conflicting' | 'unknown';
 
+export type PrMergeMethod = 'merge' | 'squash' | 'rebase';
+
+export type PrMergeOptions = {
+  method?: PrMergeMethod;
+  deleteBranch?: boolean;
+};
+
+export type PrFileStat = {
+  path: string;
+  additions: number;
+  deletions: number;
+};
+
+export type PrDetails = {
+  number: number;
+  url: string;
+  title: string;
+  body: string;
+  state: PrOutcome;
+  isDraft: boolean;
+  mergeable: PrMergeable;
+  headBranch: string;
+  baseBranch: string;
+  additions: number;
+  deletions: number;
+  files: PrFileStat[];
+  diff: string;
+  diffTruncated: boolean;
+};
+
 export type PrInfo = {
   number: number;
   url: string;
@@ -154,6 +184,12 @@ export type RemoteForgeClient = {
   upsertIssue(spec: UpsertIssueSpec): Promise<ForgeResult>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
+  getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;
+  mergePr(
+    cwd: string,
+    prNumber: number,
+    options?: PrMergeOptions,
+  ): Promise<void>;
   getPrChecks(cwd: string, prNumber: number): Promise<PrCheck[]>;
   checkAuth(cwd: string): Promise<boolean>;
 };

@@ -7,6 +7,7 @@ import {
   createdRefOf,
   parseForgeJson,
   runForgeCli,
+  truncateDiff,
 } from './cli.ts';
 import type { AdapterOptions } from './cli.ts';
 import {
@@ -18,7 +19,9 @@ import type {
   CheckOutcome,
   IssueLabel,
   PrCheck,
+  PrDetails,
   PrInfo,
+  PrMergeMethod,
   PrMergeable,
   PrOutcome,
   PublishPrSpec,
@@ -39,6 +42,11 @@ const PR_MERGEABLE = {
   CONFLICTING: 'conflicting',
   UNKNOWN: 'unknown',
 } as const satisfies Record<string, PrMergeable>;
+const MERGE_FLAG = {
+  merge: '--merge',
+  squash: '--squash',
+  rebase: '--rebase',
+} as const satisfies Record<PrMergeMethod, string>;
 
 const refShape = { number: z.number().int().positive(), url: z.url() };
 const openPrsSchema = z.array(
@@ -66,6 +74,26 @@ const prInfoSchema = z.object({
   headRefOid: z.string(),
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
   url: z.url(),
+});
+const prDetailsSchema = z.object({
+  number: z.number().int().positive(),
+  url: z.url(),
+  title: z.string(),
+  body: z.string().nullable(),
+  state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
+  isDraft: z.boolean(),
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
+  headRefName: z.string(),
+  baseRefName: z.string(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+  files: z.array(
+    z.object({
+      path: z.string(),
+      additions: z.number().int().nonnegative(),
+      deletions: z.number().int().nonnegative(),
+    }),
+  ),
 });
 const rollupSchema = z.object({
   statusCheckRollup: z.array(
@@ -371,6 +399,52 @@ export const createGhClient = (
         headSha: data.headRefOid,
         mergeable: PR_MERGEABLE[data.mergeable],
       };
+    },
+    getPrDetails: async (cwd, prNumber): Promise<PrDetails> => {
+      const id = String(prNumber);
+      const stdout = await gh(
+        [
+          'pr',
+          'view',
+          id,
+          '--json',
+          'title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,files,url,number',
+        ],
+        cwd,
+      );
+      const data = parseForgeJson(prDetailsSchema, stdout, 'gh pr view');
+      const rawDiff = await gh(['pr', 'diff', id, '--color', 'never'], cwd);
+      const { diff, diffTruncated } = truncateDiff(rawDiff);
+      return {
+        number: data.number,
+        url: data.url,
+        title: data.title,
+        body: data.body ?? '',
+        state: PR_STATUS[data.state],
+        isDraft: data.isDraft,
+        mergeable: PR_MERGEABLE[data.mergeable],
+        headBranch: data.headRefName,
+        baseBranch: data.baseRefName,
+        additions: data.additions,
+        deletions: data.deletions,
+        files: data.files,
+        diff,
+        diffTruncated,
+      };
+    },
+    mergePr: async (cwd, prNumber, options): Promise<void> => {
+      const method = options?.method ?? 'squash';
+      const deleteBranch = options?.deleteBranch ?? true;
+      await gh(
+        [
+          'pr',
+          'merge',
+          String(prNumber),
+          MERGE_FLAG[method],
+          ...(deleteBranch ? ['--delete-branch'] : []),
+        ],
+        cwd,
+      );
     },
     getPrChecks: async (cwd, prNumber) => {
       const stdout = await gh(

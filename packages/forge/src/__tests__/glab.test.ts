@@ -458,6 +458,152 @@ describe('glab client', () => {
     });
   });
 
+  describe('getPrDetails and mergePr', () => {
+    it('returns mr metadata, parsed diff stats, and diff', async () => {
+      const diff = [
+        'diff --git a/src/a.ts b/src/a.ts',
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        '@@ -1,2 +1,3 @@',
+        '-const oldVal = 1;',
+        '+const a = 1;',
+        '+const b = 2;',
+        'diff --git a/src/old.ts b/src/old.ts',
+        '--- a/src/old.ts',
+        '+++ /dev/null',
+        '@@ -1 +0,0 @@',
+        '-export const gone = true;',
+      ].join('\n');
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'mr view': json({
+            iid: 3,
+            web_url: MR_URL,
+            title: 'feat(a): add a',
+            description: null,
+            state: 'opened',
+            draft: false,
+            source_branch: 'feat/a',
+            target_branch: 'main',
+            has_conflicts: false,
+            detailed_merge_status: 'mergeable',
+          }),
+          'mr diff': ok(diff),
+        }),
+      );
+
+      const details = await createGlabClient(port).getPrDetails('/work/a', 3);
+
+      expect(details).toEqual({
+        number: 3,
+        url: MR_URL,
+        title: 'feat(a): add a',
+        body: '',
+        state: 'open',
+        isDraft: false,
+        mergeable: 'mergeable',
+        headBranch: 'feat/a',
+        baseBranch: 'main',
+        additions: 2,
+        deletions: 2,
+        files: [
+          { path: 'src/a.ts', additions: 2, deletions: 1 },
+          { path: 'src/old.ts', additions: 0, deletions: 1 },
+        ],
+        diff,
+        diffTruncated: false,
+      });
+      expect(calls[0]!.args).toEqual(['mr', 'view', '3', '--output', 'json']);
+      expect(calls[1]!.args).toEqual(['mr', 'diff', '3', '--color', 'never']);
+    });
+
+    it('truncates diffs larger than 200 KB', async () => {
+      const largeDiff = 'x'.repeat(200 * 1024 + 50);
+      const { port } = scriptedProcess(
+        repliesFor({
+          'mr view': json({
+            iid: 3,
+            web_url: MR_URL,
+            title: 'feat(a): big diff',
+            description: 'desc',
+            state: 'opened',
+            draft: false,
+            source_branch: 'feat/a',
+            target_branch: 'main',
+            has_conflicts: false,
+            detailed_merge_status: 'mergeable',
+          }),
+          'mr diff': ok(largeDiff),
+        }),
+      );
+
+      const details = await createGlabClient(port).getPrDetails('/work/a', 3);
+
+      expect(details.diffTruncated).toBe(true);
+      expect(Buffer.byteLength(details.diff, 'utf8')).toBe(200 * 1024);
+    });
+
+    it('rejects invalid JSON from glab mr view as ForgeError', async () => {
+      const { port } = scriptedProcess(repliesFor({ 'mr view': ok('{bad') }));
+
+      await expect(
+        createGlabClient(port).getPrDetails('/work/a', 3),
+      ).rejects.toBeInstanceOf(ForgeError);
+    });
+
+    it('merges with squash and remove-source-branch by default', async () => {
+      const { port, calls } = scriptedProcess(repliesFor({ 'mr merge': ok() }));
+
+      await createGlabClient(port).mergePr('/work/a', 3);
+
+      expect(calls[0]!.args).toEqual([
+        'mr',
+        'merge',
+        '3',
+        '--squash',
+        '--remove-source-branch',
+        '--yes',
+      ]);
+    });
+
+    it.each([
+      ['merge', false, ['mr', 'merge', '3', '--yes']],
+      ['rebase', false, ['mr', 'merge', '3', '--rebase', '--yes']],
+      [
+        'squash',
+        true,
+        ['mr', 'merge', '3', '--squash', '--remove-source-branch', '--yes'],
+      ],
+    ] as const)(
+      'passes %s method and deleteBranch=%s to glab mr merge',
+      async (method, deleteBranch, expectedArgs) => {
+        const { port, calls } = scriptedProcess(
+          repliesFor({ 'mr merge': ok() }),
+        );
+
+        await createGlabClient(port).mergePr('/work/a', 3, {
+          method,
+          deleteBranch,
+        });
+
+        expect(calls[0]!.args).toEqual(expectedArgs);
+      },
+    );
+
+    it('throws ForgeError when glab mr merge fails', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({ 'mr merge': failed('pipeline failed') }),
+      );
+
+      await expect(
+        createGlabClient(port).mergePr('/work/a', 3),
+      ).rejects.toBeInstanceOf(ForgeError);
+      await expect(
+        createGlabClient(port).mergePr('/work/a', 3),
+      ).rejects.toThrow('glab mr merge failed: pipeline failed');
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when glab accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

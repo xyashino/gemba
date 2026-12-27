@@ -57,6 +57,8 @@ const OPERATIONS: (keyof ForgeClient)[] = [
   'upsertIssue',
   'getPrStatus',
   'getPrInfo',
+  'getPrDetails',
+  'mergePr',
   'getPrChecks',
   'checkAuth',
 ];
@@ -103,7 +105,44 @@ const forgeReplies = (call: Call) => {
     case 'issue create':
       return ok(`${ISSUE_URL}\n`);
     case 'auth status':
+    case 'pr merge':
+    case 'mr merge':
       return ok();
+    case 'pr view':
+      return ok(
+        JSON.stringify({
+          number: 7,
+          url: PR_URL,
+          title: 'feat(a): add a',
+          body: 'Summary',
+          state: 'OPEN',
+          isDraft: false,
+          mergeable: 'MERGEABLE',
+          headRefName: 'feature/a',
+          baseRefName: 'main',
+          additions: 1,
+          deletions: 0,
+          files: [{ path: 'src/a.ts', additions: 1, deletions: 0 }],
+        }),
+      );
+    case 'mr view':
+      return ok(
+        JSON.stringify({
+          iid: 3,
+          web_url: MR_URL,
+          title: 'feat(a): add a',
+          description: 'Summary',
+          state: 'opened',
+          draft: false,
+          source_branch: 'feature/a',
+          target_branch: 'main',
+          has_conflicts: false,
+          detailed_merge_status: 'mergeable',
+        }),
+      );
+    case 'pr diff':
+    case 'mr diff':
+      return ok('diff --git a/src/a.ts b/src/a.ts\n');
     default:
       throw new Error(
         `unexpected forge call: ${call.command} ${call.args.join(' ')}`,
@@ -433,5 +472,19 @@ describe('forge client', () => {
     )!;
     const issueBody = argValue(issueCreate.args, '--body');
     expect(issueBody).toContain('<!-- genba:issue:order-1 -->');
+  });
+
+  it('delegates getPrDetails and mergePr through remoteAt', async () => {
+    const gh = clientWith('git@github.com:acme/repo.git');
+    const ghDetails = await gh.client.getPrDetails('/work/a', 7);
+    await gh.client.mergePr('/work/a', 7);
+    expect(ghDetails.number).toBe(7);
+    expect(binariesUsed(gh.calls)).toContain('gh');
+
+    const glab = clientWith('https://gitlab.com/acme/repo.git');
+    const glabDetails = await glab.client.getPrDetails('/work/a', 3);
+    await glab.client.mergePr('/work/a', 3);
+    expect(glabDetails.number).toBe(3);
+    expect(binariesUsed(glab.calls)).toContain('glab');
   });
 });
