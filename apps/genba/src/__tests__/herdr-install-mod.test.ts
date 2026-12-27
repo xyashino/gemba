@@ -65,11 +65,11 @@ const loadModClass = async (mainJsPath: string) => {
   const source = readFileSync(mainJsPath, 'utf8');
   const rewritten = source
     .replace(
-      'import { View, div } from "gpui-kit";',
+      /import\s+\{\s*View,\s*div\s*\}\s+from\s+['"]gpui-kit['"];/,
       'const { View, div } = globalThis.__genbaTestGpui;',
     )
     .replace(
-      'import { checking, panes, run, spaces, terminals } from "herdr";',
+      /import\s+\{\s*checking,\s*panes,\s*run,\s*spaces,\s*terminals\s*\}\s+from\s+['"]herdr['"];/,
       'const { checking, panes, run, spaces, terminals } = globalThis.__genbaTestHerdr;',
     );
   const url = `data:text/javascript;base64,${Buffer.from(rewritten).toString('base64')}`;
