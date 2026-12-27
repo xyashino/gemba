@@ -1,131 +1,27 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import {
+  AUTO_RENAME_MOD_FILES,
+  AUTO_RENAME_MOD_NAME,
+  SHIPPED_SIDEBAR_MOD_NAME,
+  SIDEBAR_MOD_FILES,
+  SIDEBAR_MOD_NAME,
+} from '@repo/herdr-genba-mod/mods';
 import { writeTextFile } from '@repo/os-kit/fs/write-text';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
 
-const MOD_NAME = 'genba-auto-rename';
 const DEFAULT_LAYOUT = 'main';
 const HERDR_APP_BIN = 'herdr-app';
 const HERDR_APP_HOME_ENV = 'HERDR_APP_HOME';
 
-const MOD_JSON = `${JSON.stringify(
-  {
-    place: 'bottom',
-    size: 0,
-    title: 'Genba Auto Rename',
-  },
-  null,
-  2,
-)}\n`;
-
-const MOD_MAIN_JS = `import { View, div } from "gpui-kit";
-import { checking, panes, run, spaces, terminals } from "herdr";
-
-const POLL_MS = 2000;
-const SPACE_LABEL_KEYS = ["herdr.space", "genba_workspace"];
-const TAB_LABEL_KEYS = ["herdr.tab", "genba_tab"];
-
-const labelOf = (term, keys) => {
-  const labels = term?.labels;
-  if (!labels || typeof labels !== "object") return null;
-  for (const key of keys) {
-    const value = labels[key];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-  return null;
-};
-
-export default class GenbaAutoRename extends View {
-  constructor() {
-    super();
-    this.attempted = new Set();
-  }
-
-  init(_props, cx) {
-    if (checking()) return;
-    this.sync();
-    cx.timer.every(POLL_MS, () => this.sync());
-  }
-
-  sync() {
-    if (checking()) return;
-    const byAddress = new Map();
-    for (const term of terminals()) {
-      if (typeof term?.address === "string") {
-        byAddress.set(term.address, term);
-      }
-    }
-
-    const tabToTerms = new Map();
-    for (const pane of panes()) {
-      if (!pane?.terminal) continue;
-      const term = byAddress.get(pane.terminal);
-      if (!term || term.labels?.genba !== "true") continue;
-      let list = tabToTerms.get(pane.tab);
-      if (!list) {
-        list = [];
-        tabToTerms.set(pane.tab, list);
-      }
-      list.push(term);
-    }
-
-    for (const space of spaces()) {
-      let spaceName = null;
-      for (const tab of space.tabs ?? []) {
-        const terms = tabToTerms.get(tab.id);
-        if (!terms || terms.length === 0) continue;
-
-        if (!spaceName) {
-          for (const term of terms) {
-            spaceName = labelOf(term, SPACE_LABEL_KEYS);
-            if (spaceName) break;
-          }
-        }
-
-        if (!tab.named) {
-          let tabName = null;
-          for (const term of terms) {
-            tabName = labelOf(term, TAB_LABEL_KEYS);
-            if (tabName) break;
-          }
-          this.renameOnce("tab", tab.id, tabName, "tab.rename");
-        }
-      }
-
-      if (!space.named && spaceName) {
-        this.renameOnce("space", space.id, spaceName, "space.rename");
-      }
-    }
-  }
-
-  renameOnce(kind, id, name, command) {
-    if (!name) return;
-    const key = \`\${kind}:\${id}:\${name}\`;
-    if (this.attempted.has(key)) return;
-    this.attempted.add(key);
-    try {
-      run(command, { id, name });
-    } catch {
-      this.attempted.delete(key);
-    }
-  }
-
-  render() {
-    return div().size(0);
-  }
-}
-`;
-
 const LAYOUT_BLOCK = {
-  id: MOD_NAME,
+  id: AUTO_RENAME_MOD_NAME,
   type: 'block',
   size: { px: 0 },
-  content: { mod: MOD_NAME },
+  content: { mod: AUTO_RENAME_MOD_NAME },
 };
 
 export type HerdrModCheckResult =
@@ -137,6 +33,7 @@ export type HerdrModCheckResult =
 export type HerdrInstallModOptions = {
   home?: string;
   layout?: string;
+  sidebar?: boolean;
   dryRun: boolean;
   json: boolean;
 };
@@ -149,8 +46,11 @@ export type HerdrInstallModResult = {
   layoutPath: string;
   modChanged: boolean;
   layoutChanged: boolean;
+  sidebarDir?: string;
+  sidebarChanged?: boolean;
   dryRun: boolean;
   check: HerdrModCheckResult;
+  sidebarCheck?: HerdrModCheckResult;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -182,16 +82,66 @@ const layoutNameOf = (layout?: string): string => {
 
 const hasModBlock = (node: unknown): boolean => {
   if (!isRecord(node)) return false;
-  if (node.id === MOD_NAME) return true;
-  if (isRecord(node.content) && node.content.mod === MOD_NAME) return true;
+  if (node.id === AUTO_RENAME_MOD_NAME) return true;
+  if (isRecord(node.content) && node.content.mod === AUTO_RENAME_MOD_NAME) {
+    return true;
+  }
   if (Array.isArray(node.children)) {
     return node.children.some((child) => hasModBlock(child));
   }
   return false;
 };
 
+const replaceSidebarMod = (
+  node: unknown,
+): { value: unknown; changed: boolean } => {
+  if (Array.isArray(node)) {
+    let changed = false;
+    const value = node.map((item) => {
+      const next = replaceSidebarMod(item);
+      if (next.changed) changed = true;
+      return next.value;
+    });
+    return { value, changed };
+  }
+  if (!isRecord(node)) {
+    return { value: node, changed: false };
+  }
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(node)) {
+    if (key === 'mod' && entry === SHIPPED_SIDEBAR_MOD_NAME) {
+      next[key] = SIDEBAR_MOD_NAME;
+      changed = true;
+    } else {
+      const updated = replaceSidebarMod(entry);
+      next[key] = updated.value;
+      if (updated.changed) changed = true;
+    }
+  }
+  return { value: next, changed };
+};
+
 const readTextIfExists = (path: string): string | null =>
   existsSync(path) ? readFileSync(path, 'utf8') : null;
+
+const syncModFiles = async (
+  modDir: string,
+  files: Record<string, string>,
+  dryRun: boolean,
+): Promise<boolean> => {
+  let changed = false;
+  for (const [fileName, content] of Object.entries(files)) {
+    const filePath = join(modDir, fileName);
+    if (readTextIfExists(filePath) !== content) {
+      changed = true;
+      if (!dryRun) {
+        await writeTextFile(filePath, content);
+      }
+    }
+  }
+  return changed;
+};
 
 const runHerdrCheck = async (
   deps: CliDeps,
@@ -213,18 +163,18 @@ const runHerdrCheck = async (
   return { status: 'failed', exitCode: result.exitCode, output };
 };
 
-const formatCheckLine = (check: HerdrModCheckResult): string => {
+const formatCheckLine = (label: string, check: HerdrModCheckResult): string => {
   switch (check.status) {
     case 'skipped':
-      return `check: skipped (${check.reason})`;
+      return `${label}: skipped (${check.reason})`;
     case 'unavailable':
-      return 'check: skipped (herdr-app not found on PATH)';
+      return `${label}: skipped (herdr-app not found on PATH)`;
     case 'passed':
       return check.output.length > 0
-        ? `check: passed (${check.output})`
-        : 'check: passed';
+        ? `${label}: passed (${check.output})`
+        : `${label}: passed`;
     case 'failed':
-      return `check: failed (exit ${check.exitCode})${check.output.length > 0 ? `: ${check.output}` : ''}`;
+      return `${label}: failed (exit ${check.exitCode})${check.output.length > 0 ? `: ${check.output}` : ''}`;
   }
 };
 
@@ -236,14 +186,24 @@ const formatResult = (result: HerdrInstallModResult): string => {
     : 'unchanged';
   const layoutVerb = result.layoutChanged
     ? result.dryRun
-      ? 'would add'
-      : 'added'
+      ? 'would update'
+      : 'updated'
     : 'unchanged';
-  return [
-    `mod ${modVerb}: ${result.modDir}`,
-    `layout ${layoutVerb}: ${result.layoutPath}`,
-    formatCheckLine(result.check),
-  ].join('\n');
+  const lines = [`mod ${modVerb}: ${result.modDir}`];
+  if (result.sidebarDir !== undefined) {
+    const sidebarVerb = result.sidebarChanged
+      ? result.dryRun
+        ? 'would write'
+        : 'wrote'
+      : 'unchanged';
+    lines.push(`sidebar ${sidebarVerb}: ${result.sidebarDir}`);
+  }
+  lines.push(`layout ${layoutVerb}: ${result.layoutPath}`);
+  lines.push(formatCheckLine('check', result.check));
+  if (result.sidebarCheck !== undefined) {
+    lines.push(formatCheckLine('sidebar check', result.sidebarCheck));
+  }
+  return lines.join('\n');
 };
 
 export const runHerdrInstallMod = async (
@@ -277,34 +237,53 @@ export const runHerdrInstallMod = async (
     );
   }
 
-  const modDir = join(appHome, 'mods', MOD_NAME);
+  const modDir = join(appHome, 'mods', AUTO_RENAME_MOD_NAME);
   const modJsonPath = join(modDir, 'mod.json');
   const mainJsPath = join(modDir, 'main.js');
+  const modChanged = await syncModFiles(
+    modDir,
+    AUTO_RENAME_MOD_FILES,
+    options.dryRun,
+  );
 
-  const modJsonChanged = readTextIfExists(modJsonPath) !== MOD_JSON;
-  const mainJsChanged = readTextIfExists(mainJsPath) !== MOD_MAIN_JS;
-  const modChanged = modJsonChanged || mainJsChanged;
-  const layoutChanged = !hasModBlock(layout);
+  const installSidebar = options.sidebar === true;
+  const sidebarDir = installSidebar
+    ? join(appHome, 'mods', SIDEBAR_MOD_NAME)
+    : undefined;
+  const sidebarChanged =
+    sidebarDir !== undefined
+      ? await syncModFiles(sidebarDir, SIDEBAR_MOD_FILES, options.dryRun)
+      : undefined;
 
-  if (!options.dryRun) {
-    if (modJsonChanged) {
-      await writeTextFile(modJsonPath, MOD_JSON);
+  let nextLayout: Record<string, unknown> = layout;
+  let layoutChanged = false;
+  if (!hasModBlock(nextLayout)) {
+    nextLayout = {
+      ...nextLayout,
+      children: [...(nextLayout.children as unknown[]), LAYOUT_BLOCK],
+    };
+    layoutChanged = true;
+  }
+  if (installSidebar) {
+    const replaced = replaceSidebarMod(nextLayout);
+    if (replaced.changed) {
+      nextLayout = replaced.value as Record<string, unknown>;
+      layoutChanged = true;
     }
-    if (mainJsChanged) {
-      await writeTextFile(mainJsPath, MOD_MAIN_JS);
-    }
-    if (layoutChanged) {
-      const updated = {
-        ...layout,
-        children: [...layout.children, LAYOUT_BLOCK],
-      };
-      await writeTextFile(layoutPath, `${JSON.stringify(updated, null, 2)}\n`);
-    }
+  }
+  if (layoutChanged && !options.dryRun) {
+    await writeTextFile(layoutPath, `${JSON.stringify(nextLayout, null, 2)}\n`);
   }
 
   const check: HerdrModCheckResult = options.dryRun
     ? { status: 'skipped', reason: 'dry-run' }
     : await runHerdrCheck(deps, modDir);
+  const sidebarCheck: HerdrModCheckResult | undefined =
+    sidebarDir !== undefined
+      ? options.dryRun
+        ? { status: 'skipped', reason: 'dry-run' }
+        : await runHerdrCheck(deps, sidebarDir)
+      : undefined;
 
   const result: HerdrInstallModResult = {
     appHome,
@@ -314,8 +293,10 @@ export const runHerdrInstallMod = async (
     layoutPath,
     modChanged,
     layoutChanged,
+    ...(sidebarDir !== undefined ? { sidebarDir, sidebarChanged } : {}),
     dryRun: options.dryRun,
     check,
+    ...(sidebarCheck !== undefined ? { sidebarCheck } : {}),
   };
 
   deps.out(

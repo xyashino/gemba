@@ -31,8 +31,8 @@ export const USAGE = `usage: genba <command>
   config migrate [--dry-run] [--json]
                                migrate .genba/config.json to the latest configVersion
   doctor [--json]              check config, runners, forge login, daemon
-  herdr install-mod [--home <dir>] [--layout <name>] [--dry-run] [--json]
-                               install or update the genba-auto-rename herdr-app mod
+  herdr install-mod [--home <dir>] [--layout <name>] [--sidebar] [--dry-run] [--json]
+                               install or update genba herdr-app mods (--sidebar adds grouped UI)
   test pr [--json]             open and update a real PR and issue (skips git hooks)
   start [cells]                start the daemon with N cells
   scale <cells>                change the number of cells
@@ -133,6 +133,7 @@ const commandsList = (): readonly CommandEntry[] => [
     {
       home: { type: 'string' },
       layout: { type: 'string' },
+      sidebar: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
     },
@@ -141,6 +142,7 @@ const commandsList = (): readonly CommandEntry[] => [
         ? runHerdrInstallMod(deps, {
             home: stringOpt(values.home),
             layout: stringOpt(values.layout),
+            sidebar: Boolean(values.sidebar),
             dryRun: Boolean(values['dry-run']),
             json: Boolean(values.json),
           })
