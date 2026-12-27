@@ -324,6 +324,65 @@ export class SpaceList {
     ];
   }
 
+  openGenbaDashboard(m, mine, cx) {
+    const genbaSpace = mine.find((r) => Boolean(parseGenbaSpace(r.w.name)));
+    const target = genbaSpace?.w ?? mine[0]?.w;
+    const folder = target?.folder ?? null;
+    const attachTab = (space) => {
+      const initialTabId = space.tabs?.[0]?.id;
+      run('tab.new', {
+        name: 'dashboard',
+        space: space.id,
+        mod: 'genba-dashboard',
+        props: {
+          machine: m ?? null,
+          cwd: folder ?? space.folder ?? null,
+        },
+      });
+      if (initialTabId) {
+        run('tab.close', { id: initialTabId });
+      }
+    };
+    const existing = mine.find(
+      (r) => parseGenbaSpace(r.w.name)?.cell === 'dashboard',
+    );
+    if (existing) {
+      run('space.select', { id: existing.w.id });
+      const hasDashboardTab = (existing.w.tabs ?? []).some(
+        (tab) => tab.name === 'dashboard',
+      );
+      if (!hasDashboardTab) {
+        attachTab(existing.w);
+      }
+      return;
+    }
+    const prefix = genbaSpace
+      ? genbaSpace.w.name.slice(0, genbaSpace.w.name.lastIndexOf(':'))
+      : `genba:${m ?? 'local'}`;
+    const dashboardName = `${prefix}:dashboard`;
+    const beforeIds = new Set(spaces().map((s) => s.id));
+    run('space.new', {
+      name: dashboardName,
+      ...(folder ? { folder } : {}),
+      ...(m ? { machine: m } : {}),
+    });
+    const waitForSpace = (attempt, timerCx) => {
+      const created = spaces().find(
+        (s) =>
+          (s.machine ?? null) === (m ?? null) &&
+          (s.name === dashboardName || !beforeIds.has(s.id)),
+      );
+      if (created) {
+        attachTab(created);
+        return;
+      }
+      if (attempt < 30) {
+        timerCx.timer.after(80, (nextCx) => waitForSpace(attempt + 1, nextCx));
+      }
+    };
+    cx.timer.after(80, (timerCx) => waitForSpace(1, timerCx));
+  }
+
   hasGenba(machine, mine) {
     if (mine.some((r) => Boolean(parseGenbaSpace(r.w.name)))) return true;
     return this.genbaAvailable.get(machine ?? 'local') === true;
@@ -819,19 +878,7 @@ export class SpaceList {
                   .hover((s) => s.border_color('#D14836').bg('#D1483638'))
                   .on_click((_e, cx) => {
                     cx.stop_propagation();
-                    const genbaSpace = mine.find((r) =>
-                      Boolean(parseGenbaSpace(r.w.name)),
-                    );
-                    const target = genbaSpace?.w ?? mine[0]?.w;
-                    run('tab.new', {
-                      name: '現場 genba',
-                      ...(target ? { space: target.id } : {}),
-                      mod: 'genba-dashboard',
-                      props: {
-                        machine: m ?? null,
-                        cwd: target?.folder ?? null,
-                      },
-                    });
+                    this.openGenbaDashboard(m, mine, cx);
                   })
                   .child('現場'),
               ),
@@ -1049,9 +1096,14 @@ export class SpaceList {
         ),
       );
     if (folded) return [head];
+    const orderedRows = genbaRows.slice().sort((a, b) => {
+      const aDash = parseGenbaSpace(a.w.name)?.cell === 'dashboard' ? 0 : 1;
+      const bDash = parseGenbaSpace(b.w.name)?.cell === 'dashboard' ? 0 : 1;
+      return aDash - bDash;
+    });
     return [
       head,
-      ...genbaRows.map((r) => this.genbaRow(r, parseGenbaSpace(r.w.name), t)),
+      ...orderedRows.map((r) => this.genbaRow(r, parseGenbaSpace(r.w.name), t)),
     ];
   }
 
