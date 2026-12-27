@@ -134,7 +134,7 @@ const assignmentOf = (
     id: `job-${orderId}-${stationId}-${attempt}`,
     orderId,
     stepId: `step-${stationId}`,
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     stationId,
     attempt,
     status: 'claimed',
@@ -302,7 +302,7 @@ const makeAgentContext = (
     assignment: JobAssignment;
   },
 ): JobContext => ({
-  cellId: 'cell-1',
+  cellId: 'cell_1',
   repoRoot: REPO,
   selfCommand: ['genba'],
   git: makeGit(),
@@ -626,7 +626,7 @@ describe('warm retry', () => {
     };
 
     await runCellLoop({
-      cellId: 'cell-1',
+      cellId: 'cell_1',
       repoRoot: REPO,
       selfCommand: ['genba'],
       git: makeGit(),

@@ -19,7 +19,7 @@ export const runWatchFull = async (
   options: WatchFullOptions = {},
 ): Promise<number> => {
   if (filter.cell !== undefined && !isCellId(filter.cell)) {
-    throw new CliError(`--cell takes a name like cell-1, found ${filter.cell}`);
+    throw new CliError(`--cell takes a name like cell_1, found ${filter.cell}`);
   }
   const root = await repoRootOf(deps);
   const read = timelineReader(root, filter);

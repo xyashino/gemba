@@ -85,7 +85,7 @@ const assignmentOf = (): JobAssignment => ({
     id: 'job-1',
     orderId: 'order-1',
     stepId: 'step-build',
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     stationId: 'build',
     attempt: 1,
     status: 'claimed',
@@ -149,7 +149,7 @@ const makeJob = (opts: {
   operator?: OperatorEndpointPort;
   envAllowlist?: string[];
 }): JobContext => ({
-  cellId: 'cell-1',
+  cellId: 'cell_1',
   repoRoot: REPO,
   selfCommand: ['genba'],
   git: opts.git ?? fakeGit(),

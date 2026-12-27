@@ -97,7 +97,7 @@ const assignmentOf = (
     id: `job-build-${attempt}`,
     orderId: 'order-1',
     stepId: 'step-build',
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     stationId: 'build',
     attempt,
     status: 'claimed',
@@ -277,7 +277,7 @@ const makeContext = (
     operator: OperatorEndpointPort;
   },
 ): JobContext => ({
-  cellId: 'cell-1',
+  cellId: 'cell_1',
   repoRoot: REPO,
   selfCommand: ['genba'],
   git: makeGit(),

@@ -59,26 +59,26 @@ const actions = async (read: ReturnType<typeof timelineReader>) =>
 describe('full watch', () => {
   it('replays history oldest first, crash log included, then only new entries', async () => {
     const root = tempDir('timeline');
-    write(root, crashPathOf('cell-1'), timelineLineOf(entry(1, 'cell-1', 'a')));
+    write(root, crashPathOf('cell_1'), timelineLineOf(entry(1, 'cell_1', 'a')));
     write(
       root,
-      timelinePathOf('cell-2'),
-      timelineLineOf(entry(2, 'cell-2', 'a')),
+      timelinePathOf('cell_2'),
+      timelineLineOf(entry(2, 'cell_2', 'a')),
     );
     write(
       root,
-      timelinePathOf('cell-1'),
-      timelineLineOf(entry(3, 'cell-1', 'b')),
+      timelinePathOf('cell_1'),
+      timelineLineOf(entry(3, 'cell_1', 'b')),
     );
     const read = timelineReader(root, {});
 
     expect(await actions(read)).toEqual(['step-1', 'step-2', 'step-3']);
     expect(await actions(read)).toEqual([]);
 
-    const next = timelineLineOf(entry(4, 'cell-2', 'a'));
-    write(root, timelinePathOf('cell-2'), next.slice(0, 20));
+    const next = timelineLineOf(entry(4, 'cell_2', 'a'));
+    write(root, timelinePathOf('cell_2'), next.slice(0, 20));
     expect(await actions(read)).toEqual([]);
-    write(root, timelinePathOf('cell-2'), next.slice(20));
+    write(root, timelinePathOf('cell_2'), next.slice(20));
     expect(await actions(read)).toEqual(['step-4']);
   });
 
@@ -86,16 +86,16 @@ describe('full watch', () => {
     const root = tempDir('timeline-filter');
     write(
       root,
-      timelinePathOf('cell-1'),
-      timelineLineOf(entry(1, 'cell-1', 'a')),
+      timelinePathOf('cell_1'),
+      timelineLineOf(entry(1, 'cell_1', 'a')),
     );
     write(
       root,
-      timelinePathOf('cell-2'),
-      timelineLineOf(entry(2, 'cell-2', 'b')),
+      timelinePathOf('cell_2'),
+      timelineLineOf(entry(2, 'cell_2', 'b')),
     );
 
-    expect(await actions(timelineReader(root, { cell: 'cell-2' }))).toEqual([
+    expect(await actions(timelineReader(root, { cell: 'cell_2' }))).toEqual([
       'step-2',
     ]);
     expect(await actions(timelineReader(root, { order: 'a' }))).toEqual([
@@ -106,7 +106,7 @@ describe('full watch', () => {
   it('keeps command output from driving the terminal', () => {
     const line = renderEntry(
       {
-        ...entry(1, 'cell-1', 'a'),
+        ...entry(1, 'cell_1', 'a'),
         detail: '\u001b[2Jwiped\u0007\r\u001b]0;x',
       },
       false,

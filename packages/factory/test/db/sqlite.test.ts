@@ -54,7 +54,7 @@ const jobRow = {
   id: 'j1',
   orderId: 'o1',
   stepId: 's1',
-  cellId: 'cell-1',
+  cellId: 'cell_1',
   stationId: 'build',
   attempt: 1,
   status: 'completed' as const,

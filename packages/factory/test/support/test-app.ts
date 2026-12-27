@@ -17,7 +17,7 @@ const idleSupervisor: Supervisor = {
   scale: async () => undefined,
   reconcile: async () => undefined,
   status: () => ({ desired: 0, crashLoop: false, cells: [] }),
-  cellOfToken: (token) => (token === CELL_TOKEN ? 'cell-1' : undefined),
+  cellOfToken: (token) => (token === CELL_TOKEN ? 'cell_1' : undefined),
   isStopping: () => false,
   setRunner: () => undefined,
   stopCellOfJob: async () => undefined,

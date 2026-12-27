@@ -157,7 +157,7 @@ const serveDaemon = async (
     const { count } = body as { count: number };
     fake.desired = count;
     fake.cells = Array.from({ length: count }, (_, index) =>
-      idle(`cell-${index + 1}`),
+      idle(`cell_${index + 1}`),
     );
     return replyWith(response, 200, {});
   }
@@ -480,7 +480,7 @@ describe('genba update', () => {
 
   it('restarts an idle daemon with the same cell count', async () => {
     const { run, binaryPath, fake } = await setup({
-      daemon: { cells: [idle('cell-1')], desired: 3 },
+      daemon: { cells: [idle('cell_1')], desired: 3 },
     });
 
     const code = await run();
@@ -495,7 +495,7 @@ describe('genba update', () => {
 
   it('names the stop command when the old daemon does not exit', async () => {
     const { run, binaryPath, fake } = await setup({
-      daemon: { cells: [idle('cell-1')], desired: 3, stuck: true },
+      daemon: { cells: [idle('cell_1')], desired: 3, stuck: true },
     });
 
     const code = await run();
@@ -510,7 +510,7 @@ describe('genba update', () => {
 
   it('names the start command when the daemon does not start again', async () => {
     const { run, binaryPath } = await setup({
-      daemon: { cells: [idle('cell-1')], desired: 3, startFails: true },
+      daemon: { cells: [idle('cell_1')], desired: 3, startFails: true },
     });
 
     const code = await run();
@@ -524,7 +524,7 @@ describe('genba update', () => {
 
   it('names the scale command when the cell count cannot be restored', async () => {
     const { run, binaryPath, fake } = await setup({
-      daemon: { cells: [idle('cell-1')], desired: 3, scaleFails: true },
+      daemon: { cells: [idle('cell_1')], desired: 3, scaleFails: true },
     });
 
     const code = await run();
@@ -539,7 +539,7 @@ describe('genba update', () => {
 
   it('treats a rerun after a failed scale as up to date and leaves the daemon as is', async () => {
     const { run, deps, fake } = await setup({
-      daemon: { cells: [idle('cell-1')], desired: 3, scaleFails: true },
+      daemon: { cells: [idle('cell_1')], desired: 3, scaleFails: true },
     });
 
     const first = await run();
@@ -558,7 +558,7 @@ describe('genba update', () => {
   it('names genba doctor when another repo daemon holds the port', async () => {
     const { run, binaryPath, fake } = await setup({
       daemon: {
-        cells: [idle('cell-1')],
+        cells: [idle('cell_1')],
         desired: 3,
         repoRoot: plainDir(),
       },
@@ -579,7 +579,7 @@ describe('genba update', () => {
 
   it('keeps a busy daemon running and names its active cells', async () => {
     const { run, binaryPath, fake } = await setup({
-      daemon: { cells: [busy('cell-2')], desired: 3 },
+      daemon: { cells: [busy('cell_2')], desired: 3 },
     });
 
     const code = await run();
@@ -587,13 +587,13 @@ describe('genba update', () => {
     expect(code).toBe(EXIT.ok);
     expect(readBinary(binaryPath)).toBe(NEW_BINARY);
     expect(fake.requests).toEqual([]);
-    expect(globals.errs.join('\n')).toContain('cell-2');
+    expect(globals.errs.join('\n')).toContain('cell_2');
     expect(globals.errs.join('\n')).toContain('genba stop && genba start');
   });
 
   it('restarts a busy daemon when forced', async () => {
     const { run, fake } = await setup({
-      daemon: { cells: [busy('cell-2')], desired: 3 },
+      daemon: { cells: [busy('cell_2')], desired: 3 },
     });
 
     await run('--force');
@@ -604,7 +604,7 @@ describe('genba update', () => {
 
   it('leaves a running daemon alone with --no-restart', async () => {
     const { run, binaryPath, fake } = await setup({
-      daemon: { cells: [idle('cell-1')], desired: 3 },
+      daemon: { cells: [idle('cell_1')], desired: 3 },
     });
 
     const code = await run('--no-restart');

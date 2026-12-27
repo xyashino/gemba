@@ -5,13 +5,13 @@ export const CELLS_DIR = `${DATA_DIR}/cells`;
 export const RUNS_DIR = `${DATA_DIR}/runs`;
 export const RUN_SUMMARY_FILE = 'summary.md';
 const RUN_FAILURES_FILE = 'failures.log';
-const CELL_ID = /^cell-([1-9]\d*)$/;
+const CELL_ID = /^cell_([1-9]\d*)$/;
 const ONCE_ID = /^once-[0-9a-f]+$/;
 const PLAIN_ARG = /^[A-Za-z0-9_./:=-]+$/;
 const HASH_CHARS = 6;
 
 /** Cells are named by slot, so a replacement takes over the same name. */
-export const cellIdOf = (slot: number): string => `cell-${slot}`;
+export const cellIdOf = (slot: number): string => `cell_${slot}`;
 
 export const slotOf = (cellId: string): number | null => {
   const slot = CELL_ID.exec(cellId)?.[1];

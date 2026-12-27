@@ -33,7 +33,7 @@ const jobOf = (
   overrides: Partial<Job> & { id: string; orderId: string },
 ): Job => ({
   stepId: `${overrides.orderId}-step-1`,
-  cellId: 'cell-1',
+  cellId: 'cell_1',
   stationId: 'build',
   attempt: 1,
   status: 'completed',

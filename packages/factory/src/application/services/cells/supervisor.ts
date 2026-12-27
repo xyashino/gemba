@@ -267,7 +267,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
     }
   };
 
-  // The highest names go first, so what remains is always cell-1 to cell-N.
+  // The highest names go first, so what remains is always cell_1 to cell_N.
   const trim = async (): Promise<void> => {
     for (const entry of Array.from(cells.values())) {
       if (slotOf(entry.cellId)! > desired) await stopCell(entry);

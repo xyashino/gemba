@@ -63,7 +63,7 @@ const ASSIGNMENT: JobAssignment = {
     id: 'job-1',
     orderId: 'order-1',
     stepId: 'step-1',
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     stationId: 'mechanic',
     attempt: 1,
     status: 'running',
@@ -133,7 +133,7 @@ const startedBy = async (
   const repo = repoWithCommit();
   const started: RunSpec[] = [];
   const deps: CellDeps = {
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     repoRoot: repo,
     selfCommand: ['genba'],
     git: createGitAdapter(createProcessAdapter()),
