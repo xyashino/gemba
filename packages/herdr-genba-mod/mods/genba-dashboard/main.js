@@ -1,0 +1,1287 @@
+import { View, div, image, svg } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { checking, exec, props, spaces, theme } from 'herdr';
+
+const REFRESH_MS = 10000;
+const PAGE_SIZE = 10;
+const STATUS_FILTERS = [
+  'all',
+  'running',
+  'blocked',
+  'queued',
+  'delivered',
+  'merged',
+];
+const TABS = [
+  { id: 'queue', label: 'Queue' },
+  { id: 'incidents', label: 'Incidents' },
+  { id: 'stats', label: 'Stats' },
+];
+const STATUS_ORDER = [
+  'running',
+  'blocked',
+  'queued',
+  'delivered',
+  'merged',
+  'closed',
+  'cancelled',
+];
+
+const DARK_PALETTE = {
+  backdrop: 'mods/genba-dashboard/art/backdrop-dark.svg',
+  canvas: '#12100E',
+  rail: '#171411E8',
+  header: '#181411E0',
+  panel: '#1C1814DD',
+  panelSelected: '#251F1AEF',
+  panelHover: '#26201AE6',
+  inset: '#14110EE8',
+  buttonBg: '#221D18E6',
+  buttonHover: '#2E2620F0',
+  border: '#342B22',
+  borderStrong: '#4A3D30',
+  ink: '#EFE8DA',
+  muted: '#A69A88',
+  dim: '#756A5D',
+  shu: '#D14836',
+  shuSoft: '#D1483624',
+  shuBorder: '#D1483688',
+  kin: '#C9A45C',
+  kinSoft: '#C9A45C20',
+  kinMuted: '#C9A45C66',
+  hisui: '#5D9C76',
+  hisuiSoft: '#5D9C7622',
+  aizome: '#6892C2',
+  aizomeSoft: '#6892C222',
+  sealInk: '#FAF3E6',
+};
+
+const LIGHT_PALETTE = {
+  backdrop: 'mods/genba-dashboard/art/backdrop-light.svg',
+  canvas: '#F5F0E6',
+  rail: '#EFE8DBEC',
+  header: '#F5EFE3E6',
+  panel: '#FAF6EDE3',
+  panelSelected: '#EFE7D8F2',
+  panelHover: '#F2EBDDE8',
+  inset: '#F0E8DAEA',
+  buttonBg: '#F4EDE0E8',
+  buttonHover: '#E8DFCEEE',
+  border: '#D5C9B6',
+  borderStrong: '#B8A68C',
+  ink: '#1F1A15',
+  muted: '#5E5346',
+  dim: '#877A6A',
+  shu: '#B83828',
+  shuSoft: '#B838281A',
+  shuBorder: '#B8382877',
+  kin: '#9C7629',
+  kinSoft: '#9C76291A',
+  kinMuted: '#9C762966',
+  hisui: '#397352',
+  hisuiSoft: '#3973521A',
+  aizome: '#2F5882',
+  aizomeSoft: '#2F58821A',
+  sealInk: '#FAF5EB',
+};
+
+const isLightHex = (hex) => {
+  if (typeof hex !== 'string' || !hex.startsWith('#') || hex.length < 7) {
+    return false;
+  }
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 145;
+};
+
+const paletteOf = (t) =>
+  isLightHex(t?.background) ? LIGHT_PALETTE : DARK_PALETTE;
+
+const statusTone = (p, status) => {
+  switch (status) {
+    case 'running':
+      return { fg: p.aizome, bg: p.aizomeSoft };
+    case 'blocked':
+      return { fg: p.shu, bg: p.shuSoft };
+    case 'delivered':
+    case 'merged':
+      return { fg: p.hisui, bg: p.hisuiSoft };
+    case 'queued':
+      return { fg: p.kin, bg: p.kinSoft };
+    default:
+      return { fg: p.dim, bg: p.inset };
+  }
+};
+
+const statusLabelOf = (status) => status;
+
+const formatDuration = (ms) => {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '0s';
+  const totalSec = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
+};
+
+const formatNumber = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '0';
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return String(value);
+};
+
+const formatCost = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '$0.00';
+  return `$${value.toFixed(value < 1 ? 4 : 2)}`;
+};
+
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+export default class GenbaDashboard extends View {
+  constructor() {
+    super();
+    this.tab = 'queue';
+    this.filter = 'all';
+    this.page = 0;
+    this.selectedSlug = null;
+    this.loading = false;
+    this.busy = null;
+    this.error = null;
+    this.notice = null;
+    this.queue = null;
+    this.incidents = [];
+    this.stats = null;
+    this.version = null;
+  }
+
+  target() {
+    const p = props() ?? {};
+    const machine =
+      typeof p.machine === 'string' && p.machine ? p.machine : null;
+    let cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : null;
+    if (!cwd) {
+      const list = spaces().filter((s) => (s.machine ?? null) === machine);
+      const genbaSpace = list.find((s) => (s.name ?? '').startsWith('genba:'));
+      const fallback = genbaSpace ?? list[0];
+      if (fallback?.folder) cwd = fallback.folder;
+    }
+    return { machine, cwd };
+  }
+
+  init(_props, cx) {
+    if (checking()) return;
+    this.refresh(cx);
+    cx.timer.every(REFRESH_MS, (timerCx) => {
+      if (!this.loading && !this.busy) {
+        this.refresh(timerCx);
+      }
+    });
+  }
+
+  async runGenba(args) {
+    const { machine, cwd } = this.target();
+    const opts = { timeout: 15000 };
+    if (machine) opts.on = machine;
+    if (cwd) opts.cwd = cwd;
+    return exec('genba', args, opts);
+  }
+
+  refresh(cx) {
+    if (checking()) return;
+    this.loading = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const [verRes, queueRes, incRes, statsRes] = await Promise.all([
+          this.runGenba(['--version']).catch(() => null),
+          this.runGenba(['queue', '--json']),
+          this.runGenba(['incident', '--json']),
+          this.runGenba(['stats', '--json']),
+        ]);
+        if (verRes && verRes.code === 0) {
+          this.version = verRes.stdout.trim() || null;
+        }
+        if (queueRes.code !== 0) {
+          const msg = `${queueRes.stderr}${queueRes.stdout}`.trim();
+          throw new Error(msg || `genba queue exited ${queueRes.code}`);
+        }
+        const parsedQueue = parseJson(queueRes.stdout);
+        if (!parsedQueue) {
+          throw new Error('Failed to parse genba queue --json output');
+        }
+        this.queue = parsedQueue;
+        this.incidents =
+          incRes.code === 0 ? (parseJson(incRes.stdout) ?? []) : [];
+        this.stats = statsRes.code === 0 ? parseJson(statsRes.stdout) : null;
+      } catch (err) {
+        this.error = err instanceof Error ? err.message : String(err);
+      } finally {
+        this.loading = false;
+        taskCx.notify();
+      }
+    });
+  }
+
+  act(label, args, cx) {
+    if (this.busy) return;
+    this.busy = label;
+    this.error = null;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.runGenba(args);
+        if (res.code !== 0) {
+          const msg = `${res.stderr}${res.stdout}`.trim();
+          throw new Error(msg || `${label} failed (exit ${res.code})`);
+        }
+        this.notice = `${label} ok`;
+        this.busy = null;
+        this.refresh(taskCx);
+      } catch (err) {
+        this.error = err instanceof Error ? err.message : String(err);
+        this.busy = null;
+        taskCx.notify();
+      }
+    });
+  }
+
+  button(id, label, p, onClick, opts = {}) {
+    const active = Boolean(opts.active);
+    const disabled = Boolean(opts.disabled);
+    const danger = Boolean(opts.danger);
+    const bg = active ? p.kinSoft : danger ? p.shuSoft : p.buttonBg;
+    const border = active ? p.kin : danger ? p.shuBorder : p.border;
+    const fg = disabled ? p.dim : danger ? p.shu : active ? p.kin : p.muted;
+    return div()
+      .id(id)
+      .px(9)
+      .py(4)
+      .rounded(3)
+      .border_1()
+      .border_color(border)
+      .bg(bg)
+      .text_size(11.5)
+      .text_color(fg)
+      .when(!disabled, (el) =>
+        el
+          .cursor_pointer()
+          .hover((s) =>
+            s
+              .bg(p.buttonHover)
+              .border_color(danger ? p.shu : p.kin)
+              .text_color(danger ? p.shu : p.ink),
+          )
+          .on_click(onClick),
+      )
+      .child(label);
+  }
+
+  renderRail(p) {
+    const cells = this.queue?.cells ?? [];
+    const hasBlocked = this.incidents.length > 0;
+    const hasRunning = (this.queue?.orders ?? []).some(
+      (o) => o.status === 'running',
+    );
+    const lanternColor = hasBlocked
+      ? p.shu
+      : hasRunning
+        ? p.aizome
+        : cells.length > 0
+          ? p.hisui
+          : p.dim;
+    return v_flex()
+      .w(48)
+      .h_full()
+      .flex_none()
+      .py(14)
+      .gap(14)
+      .items_center()
+      .bg(p.rail)
+      .border_r(1)
+      .border_color(p.border)
+      .child(
+        v_flex()
+          .size(30)
+          .rounded(3)
+          .bg(p.shu)
+          .border_1()
+          .border_color(p.shuBorder)
+          .items_center()
+          .justify_center()
+          .child(
+            v_flex()
+              .size(24)
+              .rounded(2)
+              .border_1()
+              .border_color('#FAF3E666')
+              .items_center()
+              .justify_center()
+              .text_size(10)
+              .font_semibold()
+              .text_color(p.sealInk)
+              .child('現場'),
+          ),
+      )
+      .child(div().w(16).h(1).bg(p.border))
+      .child(
+        v_flex()
+          .gap(6)
+          .items_center()
+          .text_size(10.5)
+          .text_color(p.kinMuted)
+          .children(['G', 'E', 'N', 'B', 'A'].map((ch) => div().child(ch))),
+      )
+      .child(div().flex_1())
+      .child(
+        v_flex()
+          .gap(4)
+          .items_center()
+          .tooltip(
+            hasBlocked
+              ? 'Andon: incident open'
+              : hasRunning
+                ? 'Active production'
+                : 'Floor ready',
+          )
+          .child(div().size(8).rounded(4).bg(lanternColor))
+          .child(div().text_size(9).text_color(p.dim).child('andon')),
+      )
+      .child(div().w(16).h(1).bg(p.border))
+      .child(
+        svg('mods/genba-dashboard/art/torii-mon.svg')
+          .size(22)
+          .text_color(p.kinMuted),
+      );
+  }
+
+  renderHeader(p) {
+    const { machine } = this.target();
+    const cells = this.queue?.cells ?? [];
+    const cellCount = cells.length;
+    const busyLabel = this.busy
+      ? `${this.busy}...`
+      : this.loading
+        ? 'Loading...'
+        : null;
+    return v_flex()
+      .w_full()
+      .flex_none()
+      .bg(p.header)
+      .child(
+        h_flex()
+          .w_full()
+          .px(20)
+          .py(13)
+          .gap(12)
+          .items_center()
+          .child(
+            v_flex()
+              .gap(1)
+              .child(
+                h_flex()
+                  .gap(8)
+                  .items_baseline()
+                  .child(
+                    div()
+                      .text_size(16)
+                      .font_semibold()
+                      .text_color(p.ink)
+                      .child('GENBA'),
+                  )
+                  .child(div().text_size(11).text_color(p.kin).child('Floor')),
+              )
+              .child(
+                h_flex()
+                  .gap(8)
+                  .items_center()
+                  .child(
+                    div()
+                      .text_size(11)
+                      .text_color(p.muted)
+                      .child(machine ?? 'This computer'),
+                  )
+                  .when(Boolean(this.version), (el) =>
+                    el.child(
+                      div()
+                        .text_size(10.5)
+                        .text_color(p.dim)
+                        .child(`· ${this.version.split(' ')[0]}`),
+                    ),
+                  )
+                  .when(Boolean(busyLabel), (el) =>
+                    el.child(
+                      div().text_size(10.5).text_color(p.kin).child(busyLabel),
+                    ),
+                  ),
+              ),
+          )
+          .child(div().flex_1())
+          .child(
+            h_flex()
+              .px(8)
+              .py(3)
+              .gap(6)
+              .items_center()
+              .rounded(3)
+              .border_1()
+              .border_color(p.border)
+              .bg(p.inset)
+              .child(div().text_size(10.5).text_color(p.dim).child('Cells'))
+              .child(
+                this.button(
+                  'scale-down',
+                  '−',
+                  p,
+                  (_e, cx) => {
+                    const next = Math.max(0, cellCount - 1);
+                    this.act('Scale', ['scale', String(next)], cx);
+                  },
+                  { disabled: cellCount === 0 || Boolean(this.busy) },
+                ),
+              )
+              .child(
+                div()
+                  .min_w(20)
+                  .text_size(12.5)
+                  .font_semibold()
+                  .text_color(p.ink)
+                  .child(String(cellCount)),
+              )
+              .child(
+                this.button(
+                  'scale-up',
+                  '+',
+                  p,
+                  (_e, cx) => {
+                    this.act('Scale', ['scale', String(cellCount + 1)], cx);
+                  },
+                  { disabled: Boolean(this.busy) },
+                ),
+              ),
+          )
+          .child(
+            this.button(
+              'genba-sync',
+              'Sync',
+              p,
+              (_e, cx) => this.act('Sync', ['sync', '--json'], cx),
+              { disabled: Boolean(this.busy) },
+            ),
+          )
+          .child(
+            this.button(
+              'genba-import',
+              'Import',
+              p,
+              (_e, cx) => this.act('Import', ['orders', 'import'], cx),
+              { disabled: Boolean(this.busy) },
+            ),
+          )
+          .child(
+            this.button(
+              'genba-refresh',
+              'Refresh',
+              p,
+              (_e, cx) => this.refresh(cx),
+              { disabled: Boolean(this.busy) },
+            ),
+          ),
+      )
+      .child(
+        h_flex()
+          .w_full()
+          .h(8)
+          .overflow_hidden()
+          .child(
+            svg('mods/genba-dashboard/art/kumiko.svg')
+              .w_full()
+              .h(8)
+              .text_color(p.border),
+          ),
+      );
+  }
+
+  renderTabs(p) {
+    const orderCount = this.queue?.orders?.length ?? 0;
+    const incCount = this.incidents.length;
+    return h_flex()
+      .w_full()
+      .flex_none()
+      .px(20)
+      .gap(16)
+      .items_center()
+      .bg(p.header)
+      .border_b(1)
+      .border_color(p.border)
+      .children(
+        TABS.map((item) => {
+          const badge =
+            item.id === 'queue'
+              ? orderCount
+              : item.id === 'incidents'
+                ? incCount
+                : null;
+          const active = this.tab === item.id;
+          const alert = item.id === 'incidents' && incCount > 0;
+          const lineColor = active ? (alert ? p.shu : p.kin) : '#00000000';
+          return h_flex()
+            .id(`tab-${item.id}`)
+            .py(10)
+            .gap(6)
+            .items_center()
+            .border_b(2)
+            .border_color(lineColor)
+            .cursor_pointer()
+            .text_size(12)
+            .text_color(alert ? p.shu : active ? p.ink : p.muted)
+            .hover((s) => s.text_color(alert ? p.shu : p.ink))
+            .on_click((_e, cx) => {
+              this.tab = item.id;
+              cx.notify();
+            })
+            .child(div().font_medium().child(item.label))
+            .when(badge !== null, (el) =>
+              el.child(
+                div()
+                  .px(5)
+                  .py(1)
+                  .rounded(2)
+                  .bg(alert ? p.shuSoft : p.inset)
+                  .border_1()
+                  .border_color(alert ? p.shuBorder : p.border)
+                  .text_size(10)
+                  .text_color(alert ? p.shu : p.muted)
+                  .child(String(badge)),
+              ),
+            );
+        }),
+      )
+      .child(div().flex_1())
+      .when(Boolean(this.notice), (el) =>
+        el.child(
+          div()
+            .px(8)
+            .py(2)
+            .rounded(3)
+            .bg(p.hisuiSoft)
+            .border_1()
+            .border_color(p.hisui)
+            .text_size(10.5)
+            .text_color(p.hisui)
+            .child(this.notice),
+        ),
+      );
+  }
+
+  renderQueue(p) {
+    const orders = this.queue?.orders ?? [];
+    const filtered = (
+      this.filter === 'all'
+        ? orders
+        : orders.filter((o) => o.status === this.filter)
+    )
+      .slice()
+      .reverse();
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const page = Math.min(this.page, totalPages - 1);
+    if (page !== this.page) this.page = page;
+    const start = page * PAGE_SIZE;
+    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const cells = this.queue?.cells ?? [];
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .px(20)
+      .py(16)
+      .gap(12)
+      .child(
+        h_flex()
+          .gap(6)
+          .items_center()
+          .flex_wrap()
+          .children(
+            STATUS_FILTERS.map((status) => {
+              const count =
+                status === 'all'
+                  ? orders.length
+                  : orders.filter((o) => o.status === status).length;
+              const text = `${status} (${count})`;
+              return this.button(
+                `filter-${status}`,
+                text,
+                p,
+                (_e, cx) => {
+                  this.filter = status;
+                  this.page = 0;
+                  this.selectedSlug = null;
+                  cx.notify();
+                },
+                { active: this.filter === status },
+              );
+            }),
+          ),
+      )
+      .when(cells.length > 0, (el) =>
+        el.child(
+          h_flex()
+            .gap(8)
+            .flex_wrap()
+            .children(
+              cells.map((cell) =>
+                h_flex()
+                  .px(10)
+                  .py(5)
+                  .gap(7)
+                  .items_center()
+                  .rounded(3)
+                  .border_1()
+                  .border_color(p.border)
+                  .bg(p.panel)
+                  .text_size(11.5)
+                  .child(
+                    div()
+                      .size(6)
+                      .rounded(3)
+                      .bg(cell.state === 'idle' ? p.hisui : p.aizome),
+                  )
+                  .child(
+                    div().font_medium().text_color(p.ink).child(cell.cellId),
+                  )
+                  .child(
+                    div()
+                      .text_size(10.5)
+                      .text_color(p.dim)
+                      .child(cell.state ?? 'unknown'),
+                  ),
+              ),
+            ),
+        ),
+      )
+      .child(
+        v_flex()
+          .flex_1()
+          .min_h(0)
+          .gap(7)
+          .overflow_y_scroll()
+          .when(filtered.length === 0, (el) =>
+            el.child(
+              div()
+                .p(24)
+                .rounded(4)
+                .border_1()
+                .border_color(p.border)
+                .bg(p.panel)
+                .text_size(12.5)
+                .text_color(p.dim)
+                .child(
+                  this.filter === 'all'
+                    ? 'No orders in queue.'
+                    : `No orders with status "${this.filter}".`,
+                ),
+            ),
+          )
+          .children(pageItems.map((order) => this.renderOrderRow(order, p))),
+      )
+      .when(total > 0, (el) =>
+        el.child(
+          h_flex()
+            .w_full()
+            .flex_none()
+            .pt(6)
+            .gap(8)
+            .items_center()
+            .border_t(1)
+            .border_color(p.border)
+            .child(
+              div()
+                .text_size(11)
+                .text_color(p.dim)
+                .child(
+                  `Showing ${start + 1}-${Math.min(start + PAGE_SIZE, total)} of ${total}`,
+                ),
+            )
+            .child(div().flex_1())
+            .child(
+              this.button(
+                'page-prev',
+                'Prev',
+                p,
+                (_e, cx) => {
+                  this.page = Math.max(0, page - 1);
+                  this.selectedSlug = null;
+                  cx.notify();
+                },
+                { disabled: page <= 0 },
+              ),
+            )
+            .child(
+              div()
+                .px(8)
+                .text_size(11)
+                .text_color(p.muted)
+                .child(`Page ${page + 1} / ${totalPages}`),
+            )
+            .child(
+              this.button(
+                'page-next',
+                'Next',
+                p,
+                (_e, cx) => {
+                  this.page = Math.min(totalPages - 1, page + 1);
+                  this.selectedSlug = null;
+                  cx.notify();
+                },
+                { disabled: page >= totalPages - 1 },
+              ),
+            ),
+        ),
+      );
+  }
+
+  renderOrderRow(order, p) {
+    const selected = this.selectedSlug === order.slug;
+    const tone = statusTone(p, order.status);
+    const canCancel =
+      order.status === 'queued' ||
+      order.status === 'running' ||
+      order.status === 'blocked';
+    return v_flex()
+      .w_full()
+      .flex_none()
+      .rounded(4)
+      .border_1()
+      .border_color(selected ? p.kin : p.border)
+      .bg(selected ? p.panelSelected : p.panel)
+      .overflow_hidden()
+      .child(
+        h_flex()
+          .id(`order-${order.slug}`)
+          .w_full()
+          .items_center()
+          .cursor_pointer()
+          .hover((s) => s.bg(p.panelHover))
+          .on_click((_e, cx) => {
+            this.selectedSlug = selected ? null : order.slug;
+            cx.notify();
+          })
+          .child(div().w(3).h(38).flex_none().bg(tone.fg))
+          .child(
+            h_flex()
+              .flex_1()
+              .min_w(0)
+              .px(12)
+              .py(9)
+              .gap(10)
+              .items_center()
+              .child(
+                div()
+                  .w(104)
+                  .flex_none()
+                  .px(6)
+                  .py(2)
+                  .rounded(2)
+                  .bg(tone.bg)
+                  .text_size(10.5)
+                  .text_color(tone.fg)
+                  .child(statusLabelOf(order.status)),
+              )
+              .child(
+                div()
+                  .w(210)
+                  .flex_none()
+                  .truncate()
+                  .text_size(12)
+                  .font_medium()
+                  .text_color(p.ink)
+                  .child(order.slug),
+              )
+              .child(
+                div()
+                  .flex_1()
+                  .min_w(0)
+                  .truncate()
+                  .text_size(12)
+                  .text_color(p.muted)
+                  .child(order.title ?? ''),
+              )
+              .child(
+                div()
+                  .px(6)
+                  .py(1)
+                  .rounded(2)
+                  .border_1()
+                  .border_color(p.border)
+                  .bg(p.inset)
+                  .text_size(10)
+                  .text_color(p.dim)
+                  .child(order.line ?? ''),
+              )
+              .when(Boolean(order.prNumber), (el) =>
+                el.child(
+                  div()
+                    .text_size(11)
+                    .font_medium()
+                    .text_color(p.kin)
+                    .child(`#${order.prNumber}`),
+                ),
+              ),
+          ),
+      )
+      .when(selected, (el) =>
+        el.child(
+          v_flex()
+            .px(16)
+            .pb(14)
+            .pt(10)
+            .gap(10)
+            .border_t(1)
+            .border_color(p.border)
+            .child(
+              h_flex()
+                .gap(10)
+                .items_center()
+                .child(
+                  div()
+                    .text_size(11)
+                    .text_color(p.dim)
+                    .child(`Priority: ${order.priority ?? 'medium'}`),
+                )
+                .when(Boolean(order.prUrl), (row) =>
+                  row.child(
+                    div().text_size(11).text_color(p.kin).child(order.prUrl),
+                  ),
+                )
+                .child(div().flex_1())
+                .when(canCancel, (row) =>
+                  row.child(
+                    this.button(
+                      `cancel-${order.slug}`,
+                      'Cancel order',
+                      p,
+                      (_e, cx) =>
+                        this.act(
+                          `Cancel ${order.slug}`,
+                          ['order', 'cancel', order.slug],
+                          cx,
+                        ),
+                      { danger: true, disabled: Boolean(this.busy) },
+                    ),
+                  ),
+                ),
+            )
+            .child(
+              div()
+                .max_h(220)
+                .overflow_y_scroll()
+                .p(12)
+                .rounded(3)
+                .border_1()
+                .border_color(p.border)
+                .bg(p.inset)
+                .text_size(11.5)
+                .text_color(p.muted)
+                .child((order.body ?? '').slice(0, 1800) || '(no body)'),
+            ),
+        ),
+      );
+  }
+
+  renderIncidents(p) {
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .px(20)
+      .py(16)
+      .gap(10)
+      .overflow_y_scroll()
+      .when(this.incidents.length === 0, (el) =>
+        el.child(
+          h_flex()
+            .p(24)
+            .gap(10)
+            .items_center()
+            .rounded(4)
+            .border_1()
+            .border_color(p.border)
+            .bg(p.panel)
+            .child(div().size(8).rounded(4).bg(p.hisui))
+            .child(
+              div()
+                .text_size(12.5)
+                .text_color(p.muted)
+                .child('All lines clear, no open incidents.'),
+            ),
+        ),
+      )
+      .children(
+        this.incidents.map((inc) =>
+          h_flex()
+            .flex_none()
+            .rounded(4)
+            .border_1()
+            .border_color(p.shuBorder)
+            .bg(p.panel)
+            .overflow_hidden()
+            .child(div().w(4).flex_none().bg(p.shu))
+            .child(
+              v_flex()
+                .flex_1()
+                .min_w(0)
+                .p(14)
+                .gap(10)
+                .child(
+                  h_flex()
+                    .gap(8)
+                    .items_center()
+                    .child(
+                      div()
+                        .px(5)
+                        .py(1)
+                        .rounded(2)
+                        .bg(p.shu)
+                        .text_size(10)
+                        .font_semibold()
+                        .text_color(p.sealInk)
+                        .child('!'),
+                    )
+                    .child(
+                      div()
+                        .text_size(12.5)
+                        .font_semibold()
+                        .text_color(p.ink)
+                        .child(inc.id),
+                    )
+                    .child(
+                      div()
+                        .px(6)
+                        .py(1)
+                        .rounded(2)
+                        .bg(p.shuSoft)
+                        .text_size(10.5)
+                        .text_color(p.shu)
+                        .child(inc.reason ?? 'incident'),
+                    )
+                    .child(
+                      div()
+                        .px(6)
+                        .py(1)
+                        .rounded(2)
+                        .border_1()
+                        .border_color(p.border)
+                        .bg(p.inset)
+                        .text_size(10.5)
+                        .text_color(p.dim)
+                        .child(`owner: ${inc.triageOwner ?? 'unknown'}`),
+                    )
+                    .child(div().flex_1())
+                    .when(Boolean(inc.issueUrl), (row) =>
+                      row.child(
+                        div()
+                          .text_size(11)
+                          .text_color(p.kin)
+                          .child(inc.issueUrl),
+                      ),
+                    ),
+                )
+                .child(
+                  div()
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .child((inc.summary ?? '').slice(0, 600)),
+                )
+                .when(inc.triageOwner === 'supervisor', (row) =>
+                  row.child(
+                    h_flex()
+                      .gap(8)
+                      .child(
+                        this.button(
+                          `inc-retry-${inc.id}`,
+                          'Retry step',
+                          p,
+                          (_e, cx) =>
+                            this.act(
+                              `Retry ${inc.id}`,
+                              ['incident', 'resolve', inc.id, 'retry_step'],
+                              cx,
+                            ),
+                          { disabled: Boolean(this.busy) },
+                        ),
+                      )
+                      .child(
+                        this.button(
+                          `inc-scratch-${inc.id}`,
+                          'Restart scratch',
+                          p,
+                          (_e, cx) =>
+                            this.act(
+                              `Restart ${inc.id}`,
+                              [
+                                'incident',
+                                'resolve',
+                                inc.id,
+                                'restart_from_scratch',
+                              ],
+                              cx,
+                            ),
+                          { disabled: Boolean(this.busy) },
+                        ),
+                      )
+                      .child(
+                        this.button(
+                          `inc-cancel-${inc.id}`,
+                          'Cancel',
+                          p,
+                          (_e, cx) =>
+                            this.act(
+                              `Cancel ${inc.id}`,
+                              ['incident', 'resolve', inc.id, 'cancel'],
+                              cx,
+                            ),
+                          { danger: true, disabled: Boolean(this.busy) },
+                        ),
+                      ),
+                  ),
+                ),
+            ),
+        ),
+      );
+  }
+
+  renderStatCard(jp, label, value, sub, accent, p) {
+    return v_flex()
+      .flex_1()
+      .min_w(140)
+      .rounded(4)
+      .border_1()
+      .border_color(p.border)
+      .bg(p.panel)
+      .overflow_hidden()
+      .child(div().w_full().h(2).bg(accent))
+      .child(
+        v_flex()
+          .p(14)
+          .gap(5)
+          .child(
+            h_flex()
+              .gap(6)
+              .items_baseline()
+              .child(div().text_size(10.5).text_color(accent).child(jp))
+              .child(div().text_size(11).text_color(p.dim).child(label)),
+          )
+          .child(
+            div().text_size(22).font_semibold().text_color(p.ink).child(value),
+          )
+          .when(Boolean(sub), (el) =>
+            el.child(div().text_size(10.5).text_color(p.muted).child(sub)),
+          ),
+      );
+  }
+
+  renderStats(p) {
+    const totals = this.stats?.totals;
+    if (!totals) {
+      return div()
+        .p(24)
+        .text_size(12.5)
+        .text_color(p.dim)
+        .child('No stats available.');
+    }
+    const byStatus = totals.ordersByStatus ?? {};
+    const usage = totals.usage ?? {};
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .px(20)
+      .py(16)
+      .gap(16)
+      .overflow_y_scroll()
+      .child(
+        h_flex()
+          .gap(10)
+          .flex_wrap()
+          .child(
+            this.renderStatCard(
+              '',
+              'Orders',
+              String(totals.orders ?? 0),
+              `${byStatus.delivered ?? 0} delivered · ${byStatus.merged ?? 0} merged`,
+              p.kin,
+              p,
+            ),
+          )
+          .child(
+            this.renderStatCard(
+              '',
+              'Jobs',
+              String(totals.jobs ?? 0),
+              `${totals.passedJobs ?? 0} passed · ${totals.failedJobs ?? 0} failed`,
+              p.hisui,
+              p,
+            ),
+          )
+          .child(
+            this.renderStatCard(
+              '',
+              'Retries',
+              String(totals.retries ?? 0),
+              `${totals.envErrorJobs ?? 0} env errors`,
+              p.shu,
+              p,
+            ),
+          )
+          .child(
+            this.renderStatCard(
+              '',
+              'Duration',
+              formatDuration(totals.durationMs),
+              '',
+              p.aizome,
+              p,
+            ),
+          )
+          .child(
+            this.renderStatCard(
+              '',
+              'Cost',
+              formatCost(totals.costUsd),
+              `${formatNumber(usage.inputTokens)} in / ${formatNumber(usage.outputTokens)} out`,
+              p.kin,
+              p,
+            ),
+          ),
+      )
+      .child(
+        v_flex()
+          .p(16)
+          .gap(12)
+          .rounded(4)
+          .border_1()
+          .border_color(p.border)
+          .bg(p.panel)
+          .child(
+            h_flex()
+              .gap(8)
+              .items_baseline()
+              .child(
+                div()
+                  .text_size(11.5)
+                  .font_semibold()
+                  .text_color(p.kin)
+                  .child(''),
+              )
+              .child(
+                div()
+                  .text_size(12)
+                  .text_color(p.muted)
+                  .child('Orders by status'),
+              ),
+          )
+          .child(
+            h_flex()
+              .gap(8)
+              .flex_wrap()
+              .children(
+                STATUS_ORDER.map((status) => {
+                  const tone = statusTone(p, status);
+                  return h_flex()
+                    .px(10)
+                    .py(7)
+                    .gap(8)
+                    .items_center()
+                    .rounded(3)
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.inset)
+                    .child(div().w(3).h(14).rounded(1).bg(tone.fg))
+                    .child(
+                      div()
+                        .text_size(11.5)
+                        .text_color(p.muted)
+                        .child(statusLabelOf(status)),
+                    )
+                    .child(
+                      div()
+                        .text_size(12.5)
+                        .font_semibold()
+                        .text_color(p.ink)
+                        .child(String(byStatus[status] ?? 0)),
+                    );
+                }),
+              ),
+          ),
+      );
+  }
+
+  render() {
+    const p = paletteOf(theme());
+    return div()
+      .relative()
+      .size_full()
+      .bg(p.canvas)
+      .text_color(p.ink)
+      .overflow_hidden()
+      .child(image(p.backdrop).absolute().top(0).left(0).size_full())
+      .child(
+        h_flex()
+          .relative()
+          .size_full()
+          .child(this.renderRail(p))
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w(0)
+              .h_full()
+              .child(this.renderHeader(p))
+              .child(this.renderTabs(p))
+              .when(Boolean(this.error), (el) =>
+                el.child(
+                  h_flex()
+                    .mx(20)
+                    .mt(12)
+                    .p(10)
+                    .gap(10)
+                    .items_center()
+                    .rounded(3)
+                    .border_1()
+                    .border_color(p.shuBorder)
+                    .bg(p.panel)
+                    .child(div().w(3).h(18).bg(p.shu))
+                    .child(
+                      div()
+                        .flex_1()
+                        .text_size(11.5)
+                        .text_color(p.shu)
+                        .child(this.error),
+                    )
+                    .child(
+                      this.button('err-retry', 'Retry', p, (_e, cx) =>
+                        this.refresh(cx),
+                      ),
+                    ),
+                ),
+              )
+              .child(
+                this.tab === 'queue'
+                  ? this.renderQueue(p)
+                  : this.tab === 'incidents'
+                    ? this.renderIncidents(p)
+                    : this.renderStats(p),
+              ),
+          ),
+      );
+  }
+}
