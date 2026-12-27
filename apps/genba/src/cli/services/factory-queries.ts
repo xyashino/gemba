@@ -15,6 +15,11 @@ export type OrderSummary = z.infer<
 
 export type OrderDetail = z.infer<typeof orderDetailSchema>;
 
+export type OrderFilters = {
+  since?: string;
+  until?: string;
+};
+
 export const orderDetailOf = async (
   api: LoopbackApiPort,
   key: string,
@@ -25,12 +30,19 @@ export const orderDetailOf = async (
 
 export const allOrders = async (
   api: LoopbackApiPort,
+  filters?: OrderFilters,
 ): Promise<OrderSummary[]> => {
   const items: OrderSummary[] = [];
   let cursor: string | null = '0';
   while (cursor !== null) {
+    const params = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      cursor,
+    });
+    if (filters?.since !== undefined) params.set('since', filters.since);
+    if (filters?.until !== undefined) params.set('until', filters.until);
     const page = listOrdersContract.out[200].parse(
-      await api.request('GET', `/orders?limit=${PAGE_SIZE}&cursor=${cursor}`),
+      await api.request('GET', `/orders?${params.toString()}`),
     );
     items.push(...page.items);
     cursor = page.nextCursor;
