@@ -30,9 +30,14 @@ sources:
   - packages/cell/src/runtime/mechanic-agent.ts
   - packages/cell/src/runtime/loop.ts
   - packages/runners/src/runner.port.ts
+  - packages/runners/src/runner.ts
+  - packages/runners/src/catalog.ts
+  - packages/runners/src/antigravity.ts
   - packages/runners/src/herdr-core-rpc.ts
   - packages/runners/src/herdr-core.ts
   - packages/runners/src/routing.ts
+  - packages/contracts/src/operator.contract.ts
+  - apps/genba/src/operator/main.ts
   - apps/genba/src/cli/commands/clean.ts
   - apps/genba/src/cli/commands/config.ts
   - apps/genba/src/cli/commands/doctor.ts
@@ -67,7 +72,8 @@ sources:
   - .genba/memory/decisions/20261221-213702-runners-add-blocked-agent-detection.md
   - .genba/memory/decisions/20261221-214205-runners-add-idle-nudge-and-warm-send.md
   - .genba/memory/decisions/20261227-160300-runners-use-herdr-core-rpc.md
-verifiedAt: 8aeb434
+  - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
+verifiedAt: 78415ee
 ---
 # Lines, Roles, and Cell Runtime
 
@@ -135,7 +141,7 @@ Roles (`stage: runtime`) declare `rules`, `skills`, `input`, `outputs`, `guards`
 | `mechanic` | `incident <resolution> [--step] [--diagnosis]`, `block <reason>` |
 | all | `context`, `read` |
 
-Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit codes: `0` accepted, `1` refused, `2` usage, `3` unreachable.
+Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit codes: `0` accepted, `1` refused, `2` usage, `3` unreachable. All verbs accept optional `session: { id, appDataDir? }` (attached by `genba operator` from `ANTIGRAVITY_CONVERSATION_ID` / `ANTIGRAVITY_APP_DATA_DIR`). `station-operator.ts` preserves `observedSession` on `WarmSession.session`, records `sinceIso` before `start()` / warm `send()`, and passes `{ sessionId, appDataDir, sinceIso }` to `catalog.parseOutput` ([antigravity transcript usage](../notes/runners/antigravity-transcript-usage.md)).
 
 ## Mechanic, Logs, and Run Archiving
 
