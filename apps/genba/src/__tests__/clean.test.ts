@@ -162,6 +162,12 @@ const depsOf = (
       getPrInfo: async () => {
         throw new Error('not used by clean');
       },
+      getPrDetails: async () => {
+        throw new Error('not used by clean');
+      },
+      mergePr: async () => {
+        throw new Error('not used by clean');
+      },
       getPrChecks: async () => [],
     }),
     out: (line) => outputs.push(line),

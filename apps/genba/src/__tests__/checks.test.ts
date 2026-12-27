@@ -83,6 +83,12 @@ const forgeWith = (checks: Record<number, PrCheck[] | Error>): ForgePort => ({
   getPrInfo: async () => {
     throw new Error('not used');
   },
+  getPrDetails: async () => {
+    throw new Error('not used');
+  },
+  mergePr: async () => {
+    throw new Error('not used');
+  },
   getPrChecks: async (_cwd, prNumber) => {
     const result = checks[prNumber];
     if (result instanceof Error) throw result;

@@ -1,5 +1,13 @@
 import { ForgeError } from '@repo/forge/types';
-import type { IssueLabel, PrInfo, PrMergeable } from '@repo/forge/types';
+import type {
+  IssueLabel,
+  PrDetails,
+  PrFileStat,
+  PrInfo,
+  PrMergeMethod,
+  PrMergeOptions,
+  PrMergeable,
+} from '@repo/forge/types';
 import type { PrOutcome } from '@repo/contracts/enums';
 import type { Body, Section } from '../domain/description.ts';
 import type { PrCheck } from '../domain/ci.ts';
@@ -42,9 +50,22 @@ export type ForgePort = {
   upsertAndonIssue(spec: AndonIssueSpec): Promise<ForgeResult>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
+  getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;
+  mergePr(
+    cwd: string,
+    prNumber: number,
+    options?: PrMergeOptions,
+  ): Promise<void>;
   getPrChecks(cwd: string, prNumber: number): Promise<PrCheck[]>;
   checkAuth(cwd: string): Promise<boolean>;
 };
 
 export { ForgeError };
-export type { PrInfo, PrMergeable };
+export type {
+  PrDetails,
+  PrFileStat,
+  PrInfo,
+  PrMergeMethod,
+  PrMergeOptions,
+  PrMergeable,
+};
