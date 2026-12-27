@@ -32,6 +32,7 @@ sources:
   - packages/runners/src/runner.port.ts
   - packages/runners/src/runner.ts
   - packages/runners/src/catalog.ts
+  - packages/runners/src/pricing.ts
   - packages/runners/src/antigravity.ts
   - packages/runners/src/herdr-core-rpc.ts
   - packages/runners/src/herdr-core.ts
@@ -74,7 +75,8 @@ sources:
   - .genba/memory/decisions/20261227-160300-runners-use-herdr-core-rpc.md
   - .genba/memory/decisions/20261227-162442-runners-add-herdr-keep-recovery.md
   - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
-verifiedAt: a06c703
+  - .genba/memory/decisions/20261227-164611-runners-add-model-pricing-table.md
+verifiedAt: 081d9fa
 ---
 # Lines, Roles, and Cell Runtime
 
@@ -92,6 +94,7 @@ Target repos own `.genba/config.json` and `.genba/lines/<name>.yml`; `.genba/rol
 - `operators`: repo-wide operators (`planner`, `builder`, `doctor`, `kaizen`, `rebaser`, or custom) inherited by every line. Lines omit `operators` to inherit as-is, or set `operators.<name>` with full definition or partial override (`model: null` clears inherited model).
 - `herdr`: `HerdrMode` (`'core'`, default `'core'`). `herdrModeSchema` accepts literal `'core'` only and rejects `'old'` and other invalid values (`use "core"`). `migrateManifestConfig` normalizes legacy `herdr: false` and `herdr: true` to `'core'` (`changed: true`). All AI agent stations run in persistent `herdr-core` (`hc`) terminals via `createHerdrCoreRunner` (`headless: false`, `pane` always populated; no `herdr: false` runtime branch) over persistent `hc connect` JSON-RPC 2.0 (`packages/runners/src/herdr-core-rpc.ts`, separate connections for RPC calls and `events.subscribe`). `start()` calls `terminal.run` directly with `argv`, `cwd`, `env` from `childEnvOf`, `name`, non-secret `genba*` plus `herdr.space`/`herdr.tab` and `where=<workspace> / <tab>` labels, `no_parent: true`, `no_notify: true`, `keep: true` (agent stations only; `logs` tab stays unkept), and `size: { cols: 200, rows: 120 }` — no `PaneSpec`, `.pid`, or `.exit` files are written (`execCommand` removed from `HerdrCoreDeps` and `packages/cell/src/runtime/deps.ts`; `pane-exec.ts` and `bin.ts` `__exec` remain for later cleanup). Best-effort `herdr-app do space.rename`/`tab.rename` run after spawning stations and ensuring `logs` with `space.rename` deduplicated per workspace and all errors swallowed ([herdr-app rename quirk](../notes/runners/herdr-app-space-tab-rename.md)). Other lifecycle ops route through RPC: single `logs` terminal per workspace checked via `terminal.list` and kept alive across `closeFinished()`, `terminal.read` (`lines: 500`), `terminal.kill` + optional `stopGroup` (only if `terminal.run` returned a numeric `pid`), best-effort staged `terminal.rm`, `send` via `terminal.send` with `if` (no `force`, [hc send --if quirk](../notes/runners/hc-send-if-status.md)), and `interrupt` via `terminal.interrupt`. `createHerdrCoreRunner` lazily subscribes once per runner to `events.subscribe` (`labels: { genba: 'true' }`, torn down on idle `closeFinished()` or `signal` abort), resolves `wait()` from events with bounded `terminal.get` fallback (`250ms`) only while disconnected, recovers from `missed` via `terminal.list` (`all: true`), holds `lost` runs in `recovering` with a `30_000ms` grace timer (`HerdrCoreDeps.recoveryGraceMs`) before failing with `LOST_EXIT` (`-1`), disables `keep` best-effort before `terminal.kill` on `abort()`, and emits normalized UTC `[FACT]_HERDR_*` events via optional `onEvent` ([herdr-core event stream quirks](../notes/runners/herdr-core-event-stream.md)). `routing.ts` takes `(headless, core)`, forwards optional `RunnerPort.send?`/`interrupt?`, and returns `false` when unsupported. Non-agent shell gates and hooks stay on plain non-PTY `createHeadlessRunner()` (no `spec.pane`). `genba doctor` always checks `hc server status --json` (fails with `herdr-core server is not running (run \`hc server start\`)`).
 - `envAllowlist`: `[]` default; plain env variable names (`GENBA_*` and wildcards rejected) forwarded to agents, checks, and hooks.
+- `pricing`: optional record of trimmed non-empty model prefixes to strict `{ inputPer1M, outputPer1M, cacheReadPer1M?, cacheWritePer1M? }` (finite non-negative numbers). Merged over `DEFAULT_MODEL_PRICING` in `@repo/runners/pricing` with longest-prefix match; omitted cache rates default to `0`.
 - `defaults`: `{ line: "standard", cells: 1, minRemainingUsagePct: 10 }`.
 
 CLI versioning & migration:
@@ -142,7 +145,7 @@ Roles (`stage: runtime`) declare `rules`, `skills`, `input`, `outputs`, `guards`
 | `mechanic` | `incident <resolution> [--step] [--diagnosis]`, `block <reason>` |
 | all | `context`, `read` |
 
-Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit codes: `0` accepted, `1` refused, `2` usage, `3` unreachable. All verbs accept optional `session: { id, appDataDir? }` (attached by `genba operator` from `ANTIGRAVITY_CONVERSATION_ID` / `ANTIGRAVITY_APP_DATA_DIR`). `station-operator.ts` preserves `observedSession` on `WarmSession.session`, records `sinceIso` before `start()` / warm `send()`, and passes `{ sessionId, appDataDir, sinceIso }` to `catalog.parseOutput` ([antigravity transcript usage](../notes/runners/antigravity-transcript-usage.md)).
+Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit codes: `0` accepted, `1` refused, `2` usage, `3` unreachable. All verbs accept optional `session: { id, appDataDir? }` (attached by `genba operator` from `ANTIGRAVITY_CONVERSATION_ID` / `ANTIGRAVITY_APP_DATA_DIR`). `station-operator.ts` preserves `observedSession` on `WarmSession.session`, records `sinceIso` before `start()` / warm `send()`, and passes `{ sessionId, appDataDir, sinceIso, model, pricing }` to `catalog.parseOutput` ([antigravity transcript usage](../notes/runners/antigravity-transcript-usage.md)). Adapters that resolve the model from runner output set `estimatesCost: true` so `catalog.parseOutput` skips its `context.model` fallback and leaves unknown output models unpriced.
 
 ## Mechanic, Logs, and Run Archiving
 

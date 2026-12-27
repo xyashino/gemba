@@ -8,6 +8,7 @@ import type {
   TokenUsage,
 } from './runner.port.ts';
 import { jsonLinesOf } from './json-lines.ts';
+import { estimateCostUsd } from './pricing.ts';
 import { parseModelLines, promptFor } from './runner.ts';
 import type { CommandSpec, RunnerAdapter } from './runner.ts';
 
@@ -18,6 +19,7 @@ const count = z.number().int().min(0);
 const transcriptEntrySchema = z.object({
   type: z.literal('PLANNER_RESPONSE'),
   created_at: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
   input_tokens: count,
   output_tokens: count,
   cache_read_tokens: count.optional(),
@@ -46,7 +48,7 @@ const modelArgs = ({ model }: CommandSpec): string[] =>
 const transcriptUsageOf = (
   sessionId: string,
   context?: ParseOutputContext,
-): TokenUsage | undefined => {
+): { usage: TokenUsage; model?: string } | undefined => {
   if (!SESSION_ID_RE.test(sessionId)) return undefined;
   const baseDir =
     context?.appDataDir ?? join(homedir(), '.gemini', 'antigravity-cli');
@@ -72,6 +74,7 @@ const transcriptUsageOf = (
   let cacheReadTokens = 0;
   let cacheWriteTokens = 0;
   let matched = 0;
+  let model: string | undefined;
   for (const line of jsonLinesOf(text)) {
     const parsed = transcriptEntrySchema.safeParse(line);
     if (!parsed.success) continue;
@@ -85,10 +88,14 @@ const transcriptUsageOf = (
     outputTokens += entry.output_tokens;
     cacheReadTokens += entry.cache_read_tokens ?? 0;
     cacheWriteTokens += entry.cache_write_tokens ?? 0;
+    if (entry.model !== undefined) model = entry.model;
     matched += 1;
   }
   if (matched === 0) return undefined;
-  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
+  return {
+    usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens },
+    ...(model !== undefined ? { model } : {}),
+  };
 };
 
 const parseOutput = (
@@ -97,6 +104,7 @@ const parseOutput = (
 ): RunnerReport => {
   const report: RunnerReport = {};
   let sessionId: string | undefined;
+  let transcriptModel: string | undefined;
   for (const line of jsonLinesOf(log).reverse()) {
     const parsed = resultSchema.safeParse(line);
     if (!parsed.success) continue;
@@ -129,9 +137,20 @@ const parseOutput = (
       command: `${BINARY} --conversation=${sessionId}`,
     };
     if (report.usage === undefined) {
-      const usage = transcriptUsageOf(sessionId, context);
-      if (usage !== undefined) report.usage = usage;
+      const transcript = transcriptUsageOf(sessionId, context);
+      if (transcript !== undefined) {
+        report.usage = transcript.usage;
+        transcriptModel = transcript.model;
+      }
     }
+  }
+  if (report.costUsd === undefined && report.usage !== undefined) {
+    const estimated = estimateCostUsd(
+      transcriptModel ?? context?.model,
+      report.usage,
+      context?.pricing,
+    );
+    if (estimated !== undefined) report.costUsd = estimated;
   }
   return report;
 };
@@ -166,5 +185,6 @@ export const antigravityRunner: RunnerAdapter = {
   ],
   buildModelsCommand: () => [BINARY, 'models'],
   parseModels: (stdout) => parseModelLines(stdout),
+  estimatesCost: true,
   parseOutput,
 };
