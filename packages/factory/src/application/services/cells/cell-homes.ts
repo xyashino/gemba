@@ -53,6 +53,20 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
     }
   };
 
+  // Opening the logs terminal is best-effort so headless hosts can still start cells.
+  const openWorkspace = async (cellId: string): Promise<void> => {
+    if (deps.selfCommand.length === 0) return;
+    try {
+      const { project } = await manifest();
+      await deps.workspaces.ensure(
+        workspaceLabelOf(project, deps.repoRoot, cellId),
+        [...deps.selfCommand, 'watch', '--full', '--clear', '--cell', cellId],
+      );
+    } catch (error) {
+      deps.warn(`${cellId}: workspace not opened: ${String(error)}`);
+    }
+  };
+
   return {
     open: async (cellId, { crashed }) => {
       const events = at(timelinePathOf(cellId));
@@ -69,6 +83,7 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
         await deps.fs.writeText(at(crashPathOf(cellId)), kept, 0o600);
       }
       await deps.fs.writeText(events, '', 0o600);
+      await openWorkspace(cellId);
     },
     close: async (cellId) => {
       await dropWorkspace(cellId);

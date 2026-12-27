@@ -596,7 +596,7 @@ export default class GenbaDashboard extends View {
   renderHeader(p) {
     const { machine } = this.target();
     const cells = this.queue?.cells ?? [];
-    const cellCount = cells.length;
+    const cellCount = this.queue?.desired ?? cells.length;
     const busyLabel = this.busy
       ? `${this.busy}...`
       : this.loading
@@ -945,7 +945,13 @@ export default class GenbaDashboard extends View {
                     div()
                       .size(6)
                       .rounded(3)
-                      .bg(cell.state === 'idle' ? p.hisui : p.aizome),
+                      .bg(
+                        cell.state === 'draining'
+                          ? p.kin
+                          : cell.state === 'idle'
+                            ? p.hisui
+                            : p.aizome,
+                      ),
                   )
                   .child(
                     div().font_medium().text_color(p.ink).child(cell.cellId),

@@ -23,6 +23,9 @@ export const completeJobProcedure = cellProcedure({
       }
       return settleJob(ctx, running, body);
     });
+    if (ctx.supervisor.isStopping(body.cellId)) {
+      void ctx.supervisor.reconcile().catch(() => undefined);
+    }
     return { code: 200 as const, job };
   },
 });

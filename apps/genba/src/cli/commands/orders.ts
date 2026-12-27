@@ -397,7 +397,13 @@ export const runQueue = async (
   const { api, health } = await requireDaemon(deps);
   const orders = selectQueueOrders(await allOrders(api, filters), limit);
   if (options.json) {
-    deps.out(JSON.stringify({ cells: health.cells, orders }, null, 2));
+    deps.out(
+      JSON.stringify(
+        { desired: health.desired, cells: health.cells, orders },
+        null,
+        2,
+      ),
+    );
     return EXIT.ok;
   }
   deps.out(
