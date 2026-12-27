@@ -134,7 +134,6 @@ export const cellDepsOf = (wiring: CellWiring): LoopDeps => {
       createHerdrCoreRunner({
         process: processes,
         repoRoot: wiring.repoRoot,
-        execCommand: [...self, '__exec'],
         onEvent: createCellEventForwarder(wiring.api, () => activeTarget),
         signal: wiring.signal,
       }),
