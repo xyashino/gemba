@@ -148,6 +148,12 @@ const forgeWith = (
       mergeable: 'unknown' as const,
     };
   },
+  getPrDetails: async () => {
+    throw new Error('not used by sync');
+  },
+  mergePr: async () => {
+    throw new Error('not used by sync');
+  },
   getPrChecks: async () => [],
 });
 

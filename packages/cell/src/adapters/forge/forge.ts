@@ -120,6 +120,10 @@ export const createForgeRouter = ({
       (await resolveAt(cwd)).forge.getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>
       (await resolveAt(cwd)).forge.getPrInfo(cwd, prNumber),
+    getPrDetails: async (cwd, prNumber) =>
+      (await resolveAt(cwd)).forge.getPrDetails(cwd, prNumber),
+    mergePr: async (cwd, prNumber, options) =>
+      (await resolveAt(cwd)).forge.mergePr(cwd, prNumber, options),
     getPrChecks: async (cwd, prNumber) =>
       (await resolveAt(cwd)).forge.getPrChecks(cwd, prNumber),
     checkAuth: async (cwd) => (await resolveAt(cwd)).forge.checkAuth(cwd),
