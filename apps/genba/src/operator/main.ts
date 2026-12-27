@@ -1,12 +1,17 @@
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { operatorRequestSchema } from '@repo/contracts/operator.contract';
-import type { OperatorRequest } from '@repo/contracts/operator.contract';
+import type {
+  OperatorRequest,
+  OperatorSession,
+} from '@repo/contracts/operator.contract';
 import { EXIT } from '../domain/exit-codes.ts';
 import type { ExitCode } from '../domain/exit-codes.ts';
 import { OperatorUnreachableError } from './client.ts';
 import type { OperatorClientPort, OperatorReply } from './client.ts';
 
+const ANTIGRAVITY_CONVERSATION_ID_ENV = 'ANTIGRAVITY_CONVERSATION_ID';
+const ANTIGRAVITY_APP_DATA_DIR_ENV = 'ANTIGRAVITY_APP_DATA_DIR';
 const USAGE = `usage: genba operator <verb>
   done [--summary <text>]
   verdict pass|fail [--feedback <text>]
@@ -21,6 +26,18 @@ export type OperatorDeps = {
   errorLineFor: (reply: OperatorReply) => string | undefined;
   out: (text: string) => void;
   err: (text: string) => void;
+};
+
+const sessionFromEnv = (): OperatorSession | undefined => {
+  const id = process.env[ANTIGRAVITY_CONVERSATION_ID_ENV];
+  if (id === undefined || id.length === 0) return undefined;
+  const appDataDir = process.env[ANTIGRAVITY_APP_DATA_DIR_ENV];
+  return {
+    id,
+    ...(appDataDir !== undefined && appDataDir.length > 0
+      ? { appDataDir }
+      : {}),
+  };
 };
 
 const requestOf = (args: readonly string[]): OperatorRequest | null => {
@@ -48,9 +65,11 @@ const requestOf = (args: readonly string[]): OperatorRequest | null => {
     context: {},
     read: {},
   };
+  const session = sessionFromEnv();
   const parsed = operatorRequestSchema.safeParse({
     ...(fields[verb ?? ''] as object | undefined),
     verb,
+    ...(session !== undefined ? { session } : {}),
   });
   return parsed.success ? parsed.data : null;
 };

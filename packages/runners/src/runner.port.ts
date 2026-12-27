@@ -1,3 +1,5 @@
+import type { PricingTable } from './pricing.ts';
+
 export type AgentStatus = 'working' | 'idle' | 'done' | 'blocked' | 'error';
 
 export type AgentStatusEvent = {
@@ -78,6 +80,14 @@ export type SessionRef = {
   command?: string;
 };
 
+export type ParseOutputContext = {
+  sessionId?: string;
+  appDataDir?: string;
+  sinceIso?: string;
+  model?: string;
+  pricing?: PricingTable;
+};
+
 export type RunnerReport = {
   usage?: TokenUsage;
   costUsd?: number;
@@ -149,5 +159,9 @@ export type RunnerCatalogPort = {
     promptFile: string,
     options?: CommandOptions,
   ): CommandLine | undefined;
-  parseOutput(name: string, log: string): RunnerReport | undefined;
+  parseOutput(
+    name: string,
+    log: string,
+    context?: ParseOutputContext,
+  ): RunnerReport | undefined;
 };

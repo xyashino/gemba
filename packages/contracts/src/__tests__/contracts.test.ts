@@ -181,6 +181,32 @@ describe('operator request', () => {
       expect(operatorRequestSchema.safeParse(request).success).toBe(true);
     }
   });
+
+  it('accepts optional session metadata on every operator verb', () => {
+    const session = { id: 'conv-123', appDataDir: '/tmp/agy' };
+    for (const request of [
+      { verb: 'done', session },
+      { verb: 'verdict', verdict: 'pass', session },
+      { verb: 'block', reason: 'stuck', session },
+      { verb: 'incident', resolution: 'escalate', session },
+      { verb: 'context', session: { id: 'conv-123' } },
+      { verb: 'read', session },
+    ]) {
+      expect(operatorRequestSchema.safeParse(request).success).toBe(true);
+    }
+  });
+
+  it('rejects empty session id or appDataDir', () => {
+    for (const session of [
+      { id: '' },
+      { id: 'conv-123', appDataDir: '' },
+      {},
+    ]) {
+      expect(
+        operatorRequestSchema.safeParse({ verb: 'done', session }).success,
+      ).toBe(false);
+    }
+  });
 });
 
 describe('stats contract', () => {

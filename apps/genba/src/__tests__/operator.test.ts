@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   OperatorUnreachableError,
   createOperatorClient,
 } from '../operator/client.ts';
 import { errorLineFor, exitCodeFor } from '../operator/exit-map.ts';
+import { runOperator } from '../operator/main.ts';
 import { createLoopbackEndpoint } from '@repo/cell/adapters/operator-endpoint/loopback';
 import { EXIT } from '../domain/exit-codes.ts';
 import type { OperatorHandler } from '@repo/cell/ports/operator.port';
@@ -125,5 +126,67 @@ describe('operator loopback', () => {
     const attempt = createOperatorClient(session).send({ verb: 'done' });
 
     await expect(attempt).rejects.toThrow(OperatorUnreachableError);
+  });
+});
+
+describe('runOperator session metadata', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('attaches session id and appDataDir when Antigravity env vars are set', async () => {
+    vi.stubEnv('ANTIGRAVITY_CONVERSATION_ID', 'conv-abc');
+    vi.stubEnv('ANTIGRAVITY_APP_DATA_DIR', '/tmp/agy-data');
+    const sent: unknown[] = [];
+    const code = await runOperator(['done', '--summary', 'ok'], {
+      client: {
+        send: async (request) => {
+          sent.push(request);
+          return { status: 200, body: { code: 200, accepted: true } };
+        },
+      },
+      exitCodeFor,
+      errorLineFor,
+      out: () => undefined,
+      err: () => undefined,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(sent).toEqual([
+      {
+        verb: 'done',
+        summary: 'ok',
+        session: { id: 'conv-abc', appDataDir: '/tmp/agy-data' },
+      },
+    ]);
+  });
+
+  it('omits appDataDir when empty and omits session when conversation id is absent', async () => {
+    vi.stubEnv('ANTIGRAVITY_CONVERSATION_ID', 'conv-only');
+    vi.stubEnv('ANTIGRAVITY_APP_DATA_DIR', '');
+    const sent: unknown[] = [];
+    const deps = {
+      client: {
+        send: async (request: { verb: string }) => {
+          sent.push(request);
+          return request.verb === 'context'
+            ? { status: 200, body: { prompt: 'do work' } }
+            : { status: 200, body: { code: 200, accepted: true } };
+        },
+      },
+      exitCodeFor,
+      errorLineFor,
+      out: () => undefined,
+      err: () => undefined,
+    };
+
+    await runOperator(['context'], deps);
+    vi.stubEnv('ANTIGRAVITY_CONVERSATION_ID', '');
+    await runOperator(['done'], deps);
+
+    expect(sent).toEqual([
+      { verb: 'context', session: { id: 'conv-only' } },
+      { verb: 'done' },
+    ]);
   });
 });

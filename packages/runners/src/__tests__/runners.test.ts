@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRunnerCatalog } from '../catalog.ts';
 import type { CommandProbe } from '../catalog.ts';
@@ -422,6 +425,303 @@ describe('runner output', () => {
 
   it('reads nothing for an unknown runner', () => {
     expect(catalog.parseOutput('unknown', 'plain text\n')).toBeUndefined();
+  });
+});
+
+describe('antigravity transcript usage', () => {
+  const dirs: string[] = [];
+
+  const makeTranscript = (
+    sessionId: string,
+    lines: readonly string[],
+  ): string => {
+    const baseDir = mkdtempSync(join(tmpdir(), 'agy-test-'));
+    dirs.push(baseDir);
+    const logDir = join(
+      baseDir,
+      'brain',
+      sessionId,
+      '.system_generated',
+      'logs',
+    );
+    mkdirSync(logDir, { recursive: true });
+    writeFileSync(join(logDir, 'transcript.jsonl'), `${lines.join('\n')}\n`);
+    return baseDir;
+  };
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prefers JSON session id over context and exit banner', () => {
+    const jsonLog = JSON.stringify({ conversation_id: 'from-json' });
+    const bannerLog = 'agy --conversation=from-banner\n';
+
+    expect(
+      catalog.parseOutput('antigravity', jsonLog, { sessionId: 'from-ctx' }),
+    ).toEqual({
+      session: { id: 'from-json', command: 'agy --conversation=from-json' },
+    });
+    expect(
+      catalog.parseOutput('antigravity', bannerLog, { sessionId: 'from-ctx' }),
+    ).toEqual({
+      session: { id: 'from-ctx', command: 'agy --conversation=from-ctx' },
+    });
+  });
+
+  it('sums PLANNER_RESPONSE token usage and ignores other entry types', () => {
+    const appDataDir = makeTranscript('conv-1', [
+      JSON.stringify({
+        type: 'USER_REQUEST',
+        created_at: '2026-12-27T10:00:00.000Z',
+        input_tokens: 999,
+        output_tokens: 999,
+      }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:01:00.000Z',
+        input_tokens: 100,
+        output_tokens: 20,
+        cache_read_tokens: 50,
+      }),
+      '{malformed json',
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:02:00.000Z',
+        input_tokens: 40,
+        output_tokens: 10,
+        cache_read_tokens: 15,
+        cache_write_tokens: 5,
+      }),
+    ]);
+
+    expect(
+      catalog.parseOutput('antigravity', 'interactive tui\n', {
+        sessionId: 'conv-1',
+        appDataDir,
+      }),
+    ).toEqual({
+      session: { id: 'conv-1', command: 'agy --conversation=conv-1' },
+      usage: {
+        inputTokens: 140,
+        outputTokens: 30,
+        cacheReadTokens: 65,
+        cacheWriteTokens: 5,
+      },
+    });
+  });
+
+  it('filters transcript entries by sinceIso inclusively for warm retries', () => {
+    const appDataDir = makeTranscript('conv-2', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        input_tokens: 10,
+        output_tokens: 1,
+      }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:05:00.000Z',
+        input_tokens: 20,
+        output_tokens: 2,
+      }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:06:00.000Z',
+        input_tokens: 30,
+        output_tokens: 3,
+      }),
+    ]);
+
+    expect(
+      catalog.parseOutput('antigravity', '', {
+        sessionId: 'conv-2',
+        appDataDir,
+        sinceIso: '2026-12-27T10:05:00.000Z',
+      }),
+    ).toEqual({
+      session: { id: 'conv-2', command: 'agy --conversation=conv-2' },
+      usage: {
+        inputTokens: 50,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+    });
+  });
+
+  it('leaves usage undefined for missing, malformed, empty-match, or traversal session ids', () => {
+    const missingDir = mkdtempSync(join(tmpdir(), 'agy-missing-'));
+    dirs.push(missingDir);
+    const malformedDir = makeTranscript('conv-bad', ['not json', '{}']);
+    const oldDir = makeTranscript('conv-old', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T09:00:00.000Z',
+        input_tokens: 10,
+        output_tokens: 1,
+      }),
+    ]);
+    const traversalRoot = makeTranscript('secret', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        input_tokens: 10,
+        output_tokens: 1,
+      }),
+    ]);
+
+    expect(
+      catalog.parseOutput('antigravity', '', {
+        sessionId: 'conv-none',
+        appDataDir: missingDir,
+      }),
+    ).toEqual({
+      session: { id: 'conv-none', command: 'agy --conversation=conv-none' },
+    });
+    expect(
+      catalog.parseOutput('antigravity', '', {
+        sessionId: 'conv-bad',
+        appDataDir: malformedDir,
+      }),
+    ).toEqual({
+      session: { id: 'conv-bad', command: 'agy --conversation=conv-bad' },
+    });
+    expect(
+      catalog.parseOutput('antigravity', '', {
+        sessionId: 'conv-old',
+        appDataDir: oldDir,
+        sinceIso: '2026-12-27T10:00:00.000Z',
+      }),
+    ).toEqual({
+      session: { id: 'conv-old', command: 'agy --conversation=conv-old' },
+    });
+    expect(
+      catalog.parseOutput('antigravity', '', {
+        sessionId: '../brain/secret',
+        appDataDir: traversalRoot,
+      }),
+    ).toEqual({
+      session: {
+        id: '../brain/secret',
+        command: 'agy --conversation=../brain/secret',
+      },
+    });
+  });
+
+  it('keeps JSON usage instead of overwriting it from transcript', () => {
+    const appDataDir = makeTranscript('conv-json', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        input_tokens: 999,
+        output_tokens: 888,
+      }),
+    ]);
+    const jsonLog = JSON.stringify({
+      conversation_id: 'conv-json',
+      usage: { input_tokens: 5, output_tokens: 2 },
+    });
+
+    expect(catalog.parseOutput('antigravity', jsonLog, { appDataDir })).toEqual(
+      {
+        session: { id: 'conv-json', command: 'agy --conversation=conv-json' },
+        usage: {
+          inputTokens: 5,
+          outputTokens: 2,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      },
+    );
+  });
+
+  it('estimates costUsd from transcript model and falls back to context model and pricing', () => {
+    const appDataDir = makeTranscript('conv-cost', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        model: 'gemini-4-neon-high',
+        input_tokens: 1_000_000,
+        output_tokens: 100_000,
+        cache_read_tokens: 200_000,
+      }),
+    ]);
+
+    const fromTranscript = catalog.parseOutput('antigravity', '', {
+      sessionId: 'conv-cost',
+      appDataDir,
+      model: 'gemini-helium-medium',
+    });
+    expect(fromTranscript?.costUsd).toBeCloseTo(3.0 + 1.5 + 0.03, 12);
+
+    const noModelDir = makeTranscript('conv-nomodel', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        input_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+      }),
+    ]);
+    const fromContext = catalog.parseOutput('antigravity', '', {
+      sessionId: 'conv-nomodel',
+      appDataDir: noModelDir,
+      model: 'custom-agy',
+      pricing: { 'custom-agy': { inputPer1M: 2, outputPer1M: 8 } },
+    });
+    expect(fromContext?.costUsd).toBe(10);
+  });
+
+  it('leaves costUsd undefined when transcript reports an unknown model even if context model is priced', () => {
+    const appDataDir = makeTranscript('conv-unknown-model', [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-27T10:00:00.000Z',
+        model: 'unknown-model-v9',
+        input_tokens: 1_000_000,
+        output_tokens: 100_000,
+      }),
+    ]);
+
+    const report = catalog.parseOutput('antigravity', '', {
+      sessionId: 'conv-unknown-model',
+      appDataDir,
+      model: 'gemini-helium-medium',
+    });
+
+    expect(report?.usage).toEqual({
+      inputTokens: 1_000_000,
+      outputTokens: 100_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+    expect(report?.costUsd).toBeUndefined();
+  });
+
+  it('never overwrites explicit runner costUsd and estimates fallback cost in catalog', () => {
+    const explicitAgy = JSON.stringify({
+      conversation_id: 'conv-explicit',
+      total_cost_usd: 0.42,
+      usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 },
+    });
+    expect(
+      catalog.parseOutput('antigravity', explicitAgy, {
+        model: 'gemini-4-carbon-high',
+      })?.costUsd,
+    ).toBe(0.42);
+
+    const codexLog = JSON.stringify({
+      type: 'turn.completed',
+      usage: { input_tokens: 1_000_000, output_tokens: 500_000 },
+    });
+    expect(
+      catalog.parseOutput('codex', codexLog, {
+        model: 'codex-mini',
+        pricing: { 'codex-mini': { inputPer1M: 1, outputPer1M: 4 } },
+      })?.costUsd,
+    ).toBe(3);
   });
 });
 

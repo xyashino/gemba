@@ -1,6 +1,9 @@
 import { join, relative } from 'node:path';
 import type { JobOutcome } from '@repo/contracts/jobs.contract';
-import type { OperatorRequest } from '@repo/contracts/operator.contract';
+import type {
+  OperatorRequest,
+  OperatorSession,
+} from '@repo/contracts/operator.contract';
 import { checksOfLine, operatorOf } from '@repo/line/line';
 import type { AgentDefinition, OperatorStation } from '@repo/line/line';
 import {
@@ -535,10 +538,13 @@ export const runAgent = async (
   };
   const reported = Promise.withResolvers<JobOutcome>();
   let accepted: JobOutcome | undefined;
+  let observedSession: OperatorSession | undefined;
+  let sinceIso: string | undefined;
 
   const handle = async (
     request: OperatorRequest,
   ): Promise<OperatorResponse> => {
+    if (request.session !== undefined) observedSession = request.session;
     if (request.verb === 'context') return { code: 200, prompt };
     if (request.verb === 'read') {
       return { code: 200, outputs: await readOutputs(job, target) };
@@ -605,6 +611,7 @@ export const runAgent = async (
       )
     ) {
       if (job.signal.aborted) throw new CellStopped();
+      observedSession ??= existing.session;
       existing.setHandler(handle);
       existing.setStatusHandler(statusObserver.onStatus);
       existing.warmRetriesUsed += 1;
@@ -617,6 +624,7 @@ export const runAgent = async (
         operatorCommand,
         promptPath,
       );
+      sinceIso = new Date().toISOString();
       let sent = false;
       if (existing.lastStatus === 'idle') {
         sent = await job.runner.send!(existing.handle, message, {
@@ -696,6 +704,7 @@ export const runAgent = async (
       let startedHandle: RunHandle;
       try {
         if (job.signal.aborted) throw new CellStopped();
+        sinceIso = new Date().toISOString();
         startedHandle = await job.runner.start({
           ...line,
           cwd: workspace.path,
@@ -749,6 +758,7 @@ export const runAgent = async (
     } else {
       const session = await job.operator.open(handle);
       try {
+        sinceIso = new Date().toISOString();
         end = await runTracked(
           job,
           {
@@ -827,6 +837,7 @@ export const runAgent = async (
         command: activeWarm.command,
         warmRetriesUsed: activeWarm.warmRetriesUsed,
         lastStatus: statusObserver.lastStatus(),
+        ...(observedSession !== undefined ? { session: observedSession } : {}),
         setHandler: activeWarm.setHandler,
         setStatusHandler: activeWarm.setStatusHandler,
         closeEndpoint: activeWarm.closeEndpoint,
@@ -839,7 +850,25 @@ export const runAgent = async (
     }
   }
   if (permission === 'read') await restoreWorktree(job, target);
-  return { outcome, report: job.catalog.parseOutput(agent.runner, log) };
+  const parseContext = {
+    ...(observedSession !== undefined
+      ? {
+          sessionId: observedSession.id,
+          ...(observedSession.appDataDir !== undefined
+            ? { appDataDir: observedSession.appDataDir }
+            : {}),
+        }
+      : {}),
+    ...(sinceIso !== undefined ? { sinceIso } : {}),
+    ...(agent.model !== undefined ? { model: agent.model } : {}),
+    ...(job.manifest.pricing !== undefined
+      ? { pricing: job.manifest.pricing }
+      : {}),
+  };
+  return {
+    outcome,
+    report: job.catalog.parseOutput(agent.runner, log, parseContext),
+  };
 };
 
 export const runOperatorStation = async (

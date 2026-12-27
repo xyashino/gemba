@@ -10,6 +10,15 @@ import {
 
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const nonEmptyTrimmed = z.string().trim().min(1);
+const nonNegativeFinite = z.number().finite().min(0);
+const modelPricingSchema = z
+  .object({
+    inputPer1M: nonNegativeFinite,
+    outputPer1M: nonNegativeFinite,
+    cacheReadPer1M: nonNegativeFinite.optional(),
+    cacheWritePer1M: nonNegativeFinite.optional(),
+  })
+  .strict();
 const semverString = z
   .string()
   .regex(SEMVER_RE, 'use a valid major.minor.patch semver version');
@@ -123,6 +132,8 @@ export const repoManifestSchema = z
     envAllowlist: z.array(envName).default([]),
     /** repo-wide operators inherited by every line unless overridden per line */
     operators: z.record(nonEmptyTrimmed, agentSchema).default({}),
+    /** optional USD per 1M token overrides keyed by model prefix */
+    pricing: z.record(nonEmptyTrimmed, modelPricingSchema).optional(),
     /** falls back to `operators.mechanic`, then `DEFAULT_MECHANIC` */
     mechanic: agentSchema.optional(),
     git: z

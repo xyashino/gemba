@@ -1,4 +1,9 @@
-import type { CommandOptions, ModelInfo, RunnerReport } from './runner.port.ts';
+import type {
+  CommandOptions,
+  ModelInfo,
+  ParseOutputContext,
+  RunnerReport,
+} from './runner.port.ts';
 
 const ANSI_RE = new RegExp(
   `${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`,
@@ -26,7 +31,9 @@ export type RunnerAdapter = {
   buildInteractiveCommand?(spec: CommandSpec): string[];
   buildModelsCommand?(): string[];
   parseModels?(stdout: string): readonly ModelInfo[];
-  parseOutput?(log: string): RunnerReport;
+  /** true when parseOutput estimates costUsd itself from output model */
+  estimatesCost?: boolean;
+  parseOutput?(log: string, context?: ParseOutputContext): RunnerReport;
 };
 
 export const promptFor = (promptFile: string): string =>

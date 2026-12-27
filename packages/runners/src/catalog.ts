@@ -11,6 +11,7 @@ import { codexRunner } from './codex.ts';
 import { copilotRunner } from './copilot.ts';
 import { cursorRunner } from './cursor.ts';
 import { opencodeRunner } from './opencode.ts';
+import { estimateCostUsd } from './pricing.ts';
 import type { RunnerAdapter } from './runner.ts';
 
 const ADAPTERS: readonly RunnerAdapter[] = [
@@ -152,10 +153,23 @@ export const createRunnerCatalog = (
       const [command = '', ...args] = argv;
       return { command, args };
     },
-    parseOutput: (name, log) => {
+    parseOutput: (name, log, context) => {
       const adapter = byName.get(name);
       if (adapter === undefined) return undefined;
-      return adapter.parseOutput?.(log) ?? {};
+      const report = adapter.parseOutput?.(log, context) ?? {};
+      if (
+        !adapter.estimatesCost &&
+        report.costUsd === undefined &&
+        report.usage !== undefined
+      ) {
+        const estimated = estimateCostUsd(
+          context?.model,
+          report.usage,
+          context?.pricing,
+        );
+        if (estimated !== undefined) report.costUsd = estimated;
+      }
+      return report;
     },
   };
 };

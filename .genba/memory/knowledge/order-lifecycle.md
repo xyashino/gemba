@@ -46,7 +46,9 @@ sources:
   - packages/factory/src/adapters/hono/routes/events.route.ts
   - packages/factory/src/application/procedures/cells/record-cell-event.procedure.ts
   - .genba/memory/decisions/20261221-215008-genba-add-herdr-events-bridge.md
-verifiedAt: e47a65b
+  - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
+  - .genba/memory/decisions/20261227-164611-runners-add-model-pricing-table.md
+verifiedAt: 87e92de
 ---
 # Order Lifecycle and Factory
 
@@ -86,7 +88,7 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - Optional query filters: `line` and `since` (`parseSince` accepts `<n>m|h|d|w` or ISO date/datetime; invalid values return `400` `invalid`).
 - `since` filters jobs by `job.startedAt >= sinceIso`, and includes orders created at/after `sinceIso` or having any matched job.
 - `env_error` is not a distinct `jobs.status`: `computeStats` splits `failed` jobs into `envErrorJobs` vs `failedJobs` by matching `env_error` incidents on `(orderId, stepId)` with `incident.createdAt` within `[finishedAt, finishedAt + 1000ms]`.
-- `durationMs`, `costUsd`, and token `usage` use null-safe sums while counting `missingCostJobs` and `missingUsageJobs`; retries count jobs with `attempt > 1`; `topOrders` caps at 10 sorted by cost then duration.
+- `durationMs`, `costUsd`, and token `usage` use null-safe sums while counting `missingCostJobs` and `missingUsageJobs`; retries count jobs with `attempt > 1`; `topOrders` caps at 10 sorted by cost then duration. Runners reporting `usage` without explicit `costUsd` estimate `costUsd` via `@repo/runners/pricing` (`DEFAULT_MODEL_PRICING` plus optional `manifest.pricing` overrides; unknown models stay `undefined`), and interactive Antigravity jobs populate `session`, `usage`, and `model` via operator metadata and transcript fallback ([antigravity transcript usage](../notes/runners/antigravity-transcript-usage.md)).
 - `genba stats [--json] [--line <name>] [--since <iso|duration>]` requires a running daemon (no auto-start), makes zero forge calls, and emits the contract body without `code` under `--json`.
 
 ## Events Outbox & SSE Replay
