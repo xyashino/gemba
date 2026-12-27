@@ -8,7 +8,8 @@
     "NO_COLOR",
     "XDG_DATA_HOME",
     "XDG_CONFIG_HOME",
-    "LOCALAPPDATA"
+    "LOCALAPPDATA",
+    "HERDR_APP_HOME"
   ],
   "tasks": {
     "//#format:check": {

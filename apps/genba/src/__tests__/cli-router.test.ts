@@ -94,6 +94,8 @@ describe('cli router', () => {
     ['stats', '--unknown'],
     ['config', 'migrate', 'extra'],
     ['config', 'migrate', '--unknown'],
+    ['herdr', 'install-mod', 'extra'],
+    ['herdr', 'install-mod', '--unknown'],
   ])('rejects invalid flag combination %s %s', async (...argv) => {
     const out: string[] = [];
     const err: string[] = [];
