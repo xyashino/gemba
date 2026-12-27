@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const textAssetPlugin = {
   name: 'genba-text-assets',
@@ -13,6 +13,7 @@ export default defineConfig({
   plugins: [textAssetPlugin],
   test: {
     environment: 'node',
+    exclude: [...configDefaults.exclude, 'src/__e2e__/**'],
     globalSetup: '../../packages/host/src/__tests__/support/temp-root.ts',
   },
 });

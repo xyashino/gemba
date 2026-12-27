@@ -34,7 +34,10 @@
       "dependsOn": ["^build", "build", "^check-types"]
     },
     "test": {
-      "dependsOn": ["^build", "build"]
+      "dependsOn": ["^build"]
+    },
+    "test:e2e": {
+      "dependsOn": ["build"]
     },
     "test:coverage": {
       "outputs": ["coverage/**"]
