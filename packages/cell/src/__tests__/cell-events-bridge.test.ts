@@ -107,6 +107,31 @@ describe('createCellEventForwarder', () => {
     expect(request).toHaveBeenCalledTimes(5);
   });
 
+  it('forwards lost and restarted and preserves address deduplication across recovery', () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = [];
+    const api: Pick<LoopbackApiPort, 'request'> = {
+      request: vi.fn(async (method, path, body) => {
+        calls.push({ method, path, body });
+        return { code: 200 };
+      }),
+    };
+    const forward = createCellEventForwarder(api);
+
+    forward(fact({ kind: 'lost', address: 'term-1', reason: 'holder_lost' }));
+    forward(fact({ kind: 'lost', address: 'term-1', reason: 'holder_lost' }));
+    forward(fact({ kind: 'restarted', address: 'term-1', state: 'live' }));
+    forward(fact({ kind: 'restarted', address: 'term-1', state: 'live' }));
+    forward(fact({ kind: 'finished', address: 'term-1', state: 'finished' }));
+    forward(fact({ kind: 'lost', address: 'term-1', reason: 'holder_lost' }));
+
+    expect(calls.map((c) => (c.body as { kind: string }).kind)).toEqual([
+      'lost',
+      'restarted',
+      'finished',
+      'lost',
+    ]);
+  });
+
   it('ignores non-contract event kinds such as created and removed', () => {
     const request = vi.fn(async () => ({ code: 200 }));
     const forward = createCellEventForwarder({ request });

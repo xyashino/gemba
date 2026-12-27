@@ -19,6 +19,7 @@ const HERDR_APP = 'herdr-app';
 const POLL_MS = 200;
 const FALLBACK_POLL_MS = 250;
 const KILL_AFTER_MS = 5_000;
+const DEFAULT_RECOVERY_GRACE_MS = 30_000;
 const LOG_LINES = 500;
 const LOGS_TAB = 'logs';
 const RENAME_RETRY_DELAYS_MS = [100, 200, 400, 800] as const;
@@ -39,7 +40,7 @@ const EVENT_KINDS = new Set<string>([
   'restarted',
   'removed',
 ]);
-const TERMINAL_END_KINDS = new Set<string>(['finished', 'removed', 'lost']);
+const TERMINAL_END_KINDS = new Set<string>(['finished', 'removed']);
 const AGENT_STATUSES = new Set<string>([
   'working',
   'idle',
@@ -93,6 +94,7 @@ export type HerdrCoreDeps = {
   rpc?: HerdrCoreRpcClient;
   transport?: HerdrCoreRpcTransportFactory;
   requestTimeoutMs?: number;
+  recoveryGraceMs?: number;
   createId?: () => string;
   now?: () => number;
 };
@@ -107,6 +109,8 @@ type CoreRun = {
   logPath: string;
   pid?: number;
   aborted: boolean;
+  recovering: boolean;
+  recoveryTimer?: ReturnType<typeof setTimeout>;
   ended?: RunEnd;
   turn: number;
   lastStatus?: AgentStatus;
@@ -171,6 +175,13 @@ const agentStatusOf = (
   return msg !== undefined ? { status: raw, msg } : { status: raw };
 };
 
+const clearRecoveryTimer = (run: CoreRun): void => {
+  if (run.recoveryTimer !== undefined) {
+    clearTimeout(run.recoveryTimer);
+    run.recoveryTimer = undefined;
+  }
+};
+
 const wakeRun = (run: CoreRun): void => {
   for (const resolve of run.waiters) resolve();
   run.waiters.clear();
@@ -216,17 +227,26 @@ const recordStatus = (
 const applyTerminalSnapshot = (
   run: CoreRun,
   item: Record<string, unknown>,
+  onRecovered?: (item: Record<string, unknown>) => void,
 ): void => {
   if (typeof item['turn'] === 'number' && Number.isFinite(item['turn'])) {
     run.turn = item['turn'];
   }
   if (item['state'] === 'finished') {
+    clearRecoveryTimer(run);
+    run.recovering = false;
     run.ended = {
       kind: 'finished',
       exitCode: numberOrNull(item['exit_code']),
     };
     wakeRun(run);
     return;
+  }
+  if (run.recovering && item['state'] === 'live') {
+    clearRecoveryTimer(run);
+    run.recovering = false;
+    onRecovered?.(item);
+    wakeRun(run);
   }
   const parsed = agentStatusOf(item['status']);
   if (parsed !== undefined) {
@@ -412,6 +432,7 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
   const processes = deps.process;
   const createId = deps.createId ?? defaultCreateId;
   const now = deps.now ?? defaultNow;
+  const recoveryGraceMs = deps.recoveryGraceMs ?? DEFAULT_RECOVERY_GRACE_MS;
   const rpc =
     deps.rpc ??
     createHerdrCoreRpcClient({
@@ -438,6 +459,24 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
 
   const wakeAllRuns = (): void => {
     for (const run of runs.values()) wakeRun(run);
+  };
+
+  const exitRecovering = (run: CoreRun): void => {
+    clearRecoveryTimer(run);
+    run.recovering = false;
+  };
+
+  const enterRecovering = (run: CoreRun): void => {
+    if (run.aborted || run.ended !== undefined) return;
+    run.recovering = true;
+    if (run.recoveryTimer !== undefined) return;
+    run.recoveryTimer = setTimeout(() => {
+      run.recoveryTimer = undefined;
+      if (run.aborted || run.ended !== undefined || !run.recovering) return;
+      run.recovering = false;
+      run.ended = { kind: 'lost' };
+      wakeRun(run);
+    }, recoveryGraceMs);
   };
 
   const emitFact = (
@@ -467,14 +506,16 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
       seen.add(item['address']);
       const run = findRunByAddress(item['address']);
       if (run === undefined) continue;
-      applyTerminalSnapshot(run, item);
+      applyTerminalSnapshot(run, item, (recovered) => {
+        emitFact('restarted', run.address, recovered, undefined);
+      });
     }
     if (!markMissing) return;
     for (const run of runs.values()) {
       if (run.ended !== undefined || run.aborted) continue;
-      if (!seen.has(run.address)) {
-        run.ended = { kind: 'lost' };
-        wakeRun(run);
+      if (!seen.has(run.address) && !run.recovering) {
+        emitFact('lost', run.address, undefined, undefined);
+        enterRecovering(run);
       }
     }
   };
@@ -546,10 +587,20 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
     const run = findRunByAddress(address);
     if (run === undefined) return;
     if (TERMINAL_END_KINDS.has(kind)) {
+      exitRecovering(run);
       run.ended = {
         kind,
         exitCode: numberOrNull(data?.['exit_code']),
       };
+      wakeRun(run);
+      return;
+    }
+    if (kind === 'lost') {
+      enterRecovering(run);
+      return;
+    }
+    if (kind === 'restarted') {
+      exitRecovering(run);
       wakeRun(run);
       return;
     }
@@ -588,6 +639,9 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
   const stopEventStream = (): void => {
     subscribed = false;
     rpc.stopEvents();
+    for (const run of runs.values()) {
+      clearRecoveryTimer(run);
+    }
     wakeAllRuns();
   };
 
@@ -617,7 +671,9 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
         terminal: run.address,
       });
       if (isRecord(result)) {
-        applyTerminalSnapshot(run, result);
+        applyTerminalSnapshot(run, result, (recovered) => {
+          emitFact('restarted', run.address, recovered, undefined);
+        });
       }
     } catch {
       // Best-effort: fallback probe failure retries on next bounded tick.
@@ -721,6 +777,14 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
     }
   };
 
+  const disableKeep = async (address: string): Promise<void> => {
+    try {
+      await rpc.call('terminal.keep', { terminal: address, keep: false });
+    } catch {
+      // Best-effort: terminal may already be gone or recovering.
+    }
+  };
+
   const killTerminal = async (address: string): Promise<void> => {
     try {
       await rpc.call('terminal.kill', { terminal: address });
@@ -816,6 +880,7 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
           },
           no_parent: true,
           no_notify: true,
+          keep: true,
           size: { cols: DEFAULT_COLS, rows: DEFAULT_ROWS },
         });
         const parsed = parseRunResult(result);
@@ -835,6 +900,7 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
         logPath: spec.logPath,
         ...(pid !== undefined ? { pid } : {}),
         aborted: false,
+        recovering: false,
         turn: 0,
         onStatus: spec.onStatus,
         waiters: new Set(),
@@ -845,11 +911,13 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
       const run = runs.get(handle.id);
       if (run === undefined) return true;
       run.aborted = true;
+      exitRecovering(run);
       wakeRun(run);
       const wasAlive =
         run.pid !== undefined ? processes.isGroupAlive(run.pid) : false;
       let stopped = false;
       const finishing = (async () => {
+        await disableKeep(run.address);
         await killTerminal(run.address);
         stopped = run.pid !== undefined ? await stopGroup(run.pid) : true;
         await saveScreen(run, wasAlive);
@@ -883,7 +951,12 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
     },
     send: async (handle, text, options) => {
       const run = runs.get(handle.id);
-      if (run === undefined || run.aborted || run.ended !== undefined) {
+      if (
+        run === undefined ||
+        run.aborted ||
+        run.ended !== undefined ||
+        run.recovering
+      ) {
         return false;
       }
       const params: Record<string, unknown> = {
@@ -900,7 +973,12 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
     },
     interrupt: async (handle) => {
       const run = runs.get(handle.id);
-      if (run === undefined || run.aborted || run.ended !== undefined) {
+      if (
+        run === undefined ||
+        run.aborted ||
+        run.ended !== undefined ||
+        run.recovering
+      ) {
         return false;
       }
       try {

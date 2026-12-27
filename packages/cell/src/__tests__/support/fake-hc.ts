@@ -23,6 +23,7 @@ type FakeTerminal = {
   labels: Record<string, string>;
   pid: number;
   state: 'live' | 'finished';
+  keep?: boolean;
   logPath: string;
 };
 
@@ -362,6 +363,7 @@ const toTerminalView = (term: FakeTerminal): Record<string, unknown> => ({
   labels: term.labels,
   pid: term.pid,
   state: term.state,
+  keep: term.keep === true,
   exit_code: term.state === 'finished' ? 0 : null,
   cols: 200,
   rows: 120,
@@ -464,6 +466,7 @@ const runConnect = (statePath: string): void => {
         typeof params['cwd'] === 'string' ? params['cwd'] : process.cwd();
       const name =
         typeof params['name'] === 'string' ? params['name'] : undefined;
+      const keep = params['keep'] === true;
       const labels = Object.fromEntries(parseLabelRecord(params['labels']));
       const extraEnv =
         typeof params['env'] === 'object' &&
@@ -504,6 +507,7 @@ const runConnect = (statePath: string): void => {
           labels,
           pid: child.pid ?? 0,
           state: 'live',
+          keep,
           logPath,
         };
         state.terminals.push(entry);
@@ -577,6 +581,24 @@ const runConnect = (statePath: string): void => {
         outcome: ok ? 'stopped' : 'exited',
         key: 'ctrl+c',
       });
+      return;
+    }
+
+    if (method === 'terminal.keep') {
+      const addr =
+        typeof params['terminal'] === 'string' ? params['terminal'] : '';
+      const keep = params['keep'] === true;
+      const term = withState(statePath, (state) => {
+        const found = state.terminals.find((t) => t.address === addr);
+        if (found === undefined) return undefined;
+        found.keep = keep;
+        return found;
+      });
+      if (term === undefined) {
+        sendRpcError(id, -32004, `no terminal ${addr}`);
+        return;
+      }
+      sendRpcResult(id, toTerminalView(term));
       return;
     }
 
