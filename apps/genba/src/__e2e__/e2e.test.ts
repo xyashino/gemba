@@ -280,7 +280,7 @@ describe('standalone genba on a fresh non-Bun repo', () => {
       }
       expect(kept.filter((path) => /\.sh(\.|$)/.test(path))).toEqual([]);
       const timeline = readFileSync(
-        join(repo, '.genba-local', 'cells', 'cell-1', 'events.jsonl'),
+        join(repo, '.genba-local', 'cells', 'cell_1', 'events.jsonl'),
         'utf8',
       );
       for (const action of [
@@ -963,18 +963,18 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         rmSync(join(cellsDir, name), { recursive: true });
       }
       genba('start', '2');
-      expect(names()).toEqual(['cell-1', 'cell-2']);
-      expect(readdirSync(cellsDir).sort()).toEqual(['cell-1', 'cell-2']);
+      expect(names()).toEqual(['cell_1', 'cell_2']);
+      expect(readdirSync(cellsDir).sort()).toEqual(['cell_1', 'cell_2']);
 
       genba('scale', '1');
-      expect(names()).toEqual(['cell-1']);
-      expect(readdirSync(cellsDir)).toEqual(['cell-1']);
+      expect(names()).toEqual(['cell_1']);
+      expect(readdirSync(cellsDir)).toEqual(['cell_1']);
 
       genba('scale', '0');
       expect(readdirSync(cellsDir)).toEqual([]);
       expect(
         readdirSync(join(repo, '.genba-local', 'logs')).filter((name) =>
-          name.startsWith('cell-'),
+          name.startsWith('cell_'),
         ),
       ).toEqual([]);
       genba('stop');
@@ -1085,7 +1085,7 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         genba('order', 'leak-token', '--json'),
         genba('incident', '--json'),
         readFileSync(
-          join(repo, '.genba-local', 'cells', 'cell-1', 'events.jsonl'),
+          join(repo, '.genba-local', 'cells', 'cell_1', 'events.jsonl'),
           'utf8',
         ),
       ];

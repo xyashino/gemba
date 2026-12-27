@@ -127,7 +127,7 @@ const createFixture = (options: FixtureOptions) => {
   };
 
   const job: JobContext = {
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     repoRoot: '/repo',
     selfCommand: ['genba'],
     fs,
@@ -188,7 +188,7 @@ const createFixture = (options: FixtureOptions) => {
         id: 'j1',
         orderId: 'o1',
         stepId: 's1',
-        cellId: 'cell-1',
+        cellId: 'cell_1',
         stationId: 'gate',
         attempt: 1,
         status: 'running',

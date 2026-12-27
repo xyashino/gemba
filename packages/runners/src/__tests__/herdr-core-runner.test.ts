@@ -1014,7 +1014,7 @@ describe('herdr-core runner', () => {
       pane: {
         workspace: 'my repo / cell 1',
         tab: 'build-1',
-        logsCommand: "'/tmp/it'\\''s genba' watch --full --clear --cell cell-1",
+        logsCommand: "'/tmp/it'\\''s genba' watch --full --clear --cell cell_1",
       },
     });
     const second = await runner.start({
@@ -1026,7 +1026,7 @@ describe('herdr-core runner', () => {
       pane: {
         workspace: 'my repo / cell 1',
         tab: 'build-2',
-        logsCommand: "'/tmp/it'\\''s genba' watch --full --clear --cell cell-1",
+        logsCommand: "'/tmp/it'\\''s genba' watch --full --clear --cell cell_1",
       },
     });
 
@@ -1042,7 +1042,7 @@ describe('herdr-core runner', () => {
       '--full',
       '--clear',
       '--cell',
-      'cell-1',
+      'cell_1',
     ]);
     expect(
       rpc.calls.some(

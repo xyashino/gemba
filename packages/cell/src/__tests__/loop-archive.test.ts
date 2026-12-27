@@ -60,7 +60,7 @@ const assignment: JobAssignment = {
     id: JOB_ID,
     orderId: ORDER_ID,
     stepId: 'step-escalate',
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     stationId: ESCALATE_STATION,
     attempt: 1,
     status: 'claimed',
@@ -170,7 +170,7 @@ const runOneJob = async (
     events: unusedPort,
   };
   await runCellLoop({
-    cellId: 'cell-1',
+    cellId: 'cell_1',
     repoRoot: REPO,
     selfCommand: [],
     git: {} as GitPort,
@@ -293,7 +293,7 @@ describe('cell loop run archive', () => {
     expect(files.get(join(target, WORKTREE_LOG))).toBe('worktree hook output');
     expect(files.has(join(target, 'broken.log'))).toBe(false);
     expect(files.has(join(target, 'launch.sh'))).toBe(false);
-    const timeline = files.get(join(REPO, timelinePathOf('cell-1'))) ?? '';
+    const timeline = files.get(join(REPO, timelinePathOf('cell_1'))) ?? '';
     expect(timeline).toContain('archive failed');
     expect(timeline).toContain('broken.log');
   });
@@ -376,7 +376,7 @@ describe('cell loop run archive', () => {
 
     const target = join(REPO, runDirOf(ORDER_ID, ESCALATE_STATION, JOB_ID));
     expect(files.get(join(target, 'prompt.md'))).toBe('write the andon note');
-    const timeline = files.get(join(REPO, timelinePathOf('cell-1'))) ?? '';
+    const timeline = files.get(join(REPO, timelinePathOf('cell_1'))) ?? '';
     expect(timeline).not.toContain('archive failed');
   });
 
@@ -472,7 +472,7 @@ describe('cell loop run archive', () => {
     });
 
     expect(requests).toContain(`POST /jobs/${JOB_ID}/complete`);
-    const timeline = files.get(join(REPO, timelinePathOf('cell-1'))) ?? '';
+    const timeline = files.get(join(REPO, timelinePathOf('cell_1'))) ?? '';
     expect(timeline).toContain('tab close failed');
     expect(timeline).toContain('herdr tab close failed');
   });

@@ -81,7 +81,7 @@ describe('herdr workspaces', () => {
         state: 'live',
         labels: {
           genba: 'true',
-          genba_workspace: 'genba:proj-abc123:cell-1',
+          genba_workspace: 'genba:proj-abc123:cell_1',
           'herdr.tab': 'logs',
         },
       },
@@ -90,7 +90,7 @@ describe('herdr workspaces', () => {
         state: 'finished',
         labels: {
           genba: 'true',
-          genba_workspace: 'genba:proj-abc123:cell-1',
+          genba_workspace: 'genba:proj-abc123:cell_1',
           'herdr.tab': 'build',
         },
       },
@@ -99,7 +99,7 @@ describe('herdr workspaces', () => {
         state: 'live',
         labels: {
           genba: 'true',
-          genba_workspace: 'genba:proj-abc123:cell-2',
+          genba_workspace: 'genba:proj-abc123:cell_2',
           'herdr.tab': 'logs',
         },
       },
@@ -107,12 +107,12 @@ describe('herdr workspaces', () => {
         address: 't4',
         state: 'live',
         labels: {
-          genba_workspace: 'genba:proj-abc123:cell-1',
+          genba_workspace: 'genba:proj-abc123:cell_1',
         },
       },
     ]);
 
-    await port.remove('genba:proj-abc123:cell-1');
+    await port.remove('genba:proj-abc123:cell_1');
 
     expect(calls).toEqual([
       {
@@ -124,7 +124,7 @@ describe('herdr workspaces', () => {
           '--label',
           'genba=true',
           '--label',
-          'genba_workspace=genba:proj-abc123:cell-1',
+          'genba_workspace=genba:proj-abc123:cell_1',
         ],
         cwd: '/repo',
       },
@@ -138,7 +138,7 @@ describe('herdr workspaces', () => {
   it('sanitizes the workspace label before querying hc', async () => {
     const { port, calls } = hcWith([]);
 
-    await port.remove('genba:my proj-abc123:cell-1');
+    await port.remove('genba:my proj-abc123:cell_1');
 
     expect(calls[0]).toEqual({
       command: 'hc',
@@ -149,7 +149,7 @@ describe('herdr workspaces', () => {
         '--label',
         'genba=true',
         '--label',
-        'genba_workspace=genba:my-proj-abc123:cell-1',
+        'genba_workspace=genba:my-proj-abc123:cell_1',
       ],
       cwd: '/repo',
     });
@@ -167,7 +167,7 @@ describe('herdr workspaces', () => {
       repoRoot: '/repo',
     });
 
-    await expect(port.remove('genba:proj:cell-1')).resolves.toBeUndefined();
+    await expect(port.remove('genba:proj:cell_1')).resolves.toBeUndefined();
   });
 
   it('succeeds silently when hc ls fails or returns invalid JSON', async () => {
@@ -183,10 +183,10 @@ describe('herdr workspaces', () => {
     }));
 
     await expect(
-      failed.port.remove('genba:proj:cell-1'),
+      failed.port.remove('genba:proj:cell_1'),
     ).resolves.toBeUndefined();
     await expect(
-      invalid.port.remove('genba:proj:cell-1'),
+      invalid.port.remove('genba:proj:cell_1'),
     ).resolves.toBeUndefined();
   });
 
@@ -196,12 +196,12 @@ describe('herdr workspaces', () => {
         {
           address: 't1',
           state: 'live',
-          labels: { genba: 'true', genba_workspace: 'genba:proj:cell-1' },
+          labels: { genba: 'true', genba_workspace: 'genba:proj:cell_1' },
         },
         {
           address: 't2',
           state: 'finished',
-          labels: { genba: 'true', genba_workspace: 'genba:proj:cell-1' },
+          labels: { genba: 'true', genba_workspace: 'genba:proj:cell_1' },
         },
       ],
       (_command, args) => {
@@ -215,7 +215,7 @@ describe('herdr workspaces', () => {
       },
     );
 
-    await expect(port.remove('genba:proj:cell-1')).resolves.toBeUndefined();
+    await expect(port.remove('genba:proj:cell_1')).resolves.toBeUndefined();
 
     expect(calls.map((call) => call.args)).toEqual([
       [
@@ -225,7 +225,7 @@ describe('herdr workspaces', () => {
         '--label',
         'genba=true',
         '--label',
-        'genba_workspace=genba:proj:cell-1',
+        'genba_workspace=genba:proj:cell_1',
       ],
       ['kill', 't1'],
       ['rm', 't1'],

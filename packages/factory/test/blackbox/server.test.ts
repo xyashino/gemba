@@ -51,14 +51,14 @@ const runJobs = async (
     const claim = await replyOf(
       call('POST', '/cells/claims', {
         token: CELL_TOKEN,
-        body: { cellId: 'cell-1' },
+        body: { cellId: 'cell_1' },
       }),
     );
     const jobId = (claim.body as { assignment: { job: { id: string } } })
       .assignment.job.id;
     await call('POST', `/jobs/${jobId}/complete`, {
       token: CELL_TOKEN,
-      body: { cellId: 'cell-1', durationMs: 1, outcome },
+      body: { cellId: 'cell_1', durationMs: 1, outcome },
     });
   }
 };
@@ -90,7 +90,7 @@ const claim = (call: Call) =>
   replyOf(
     call('POST', '/cells/claims', {
       token: CELL_TOKEN,
-      body: { cellId: 'cell-1' },
+      body: { cellId: 'cell_1' },
     }),
   );
 
@@ -98,7 +98,7 @@ const finish = (call: Call, jobId: string, outcome: object) =>
   replyOf(
     call('POST', `/jobs/${jobId}/complete`, {
       token: CELL_TOKEN,
-      body: { cellId: 'cell-1', durationMs: 1, outcome },
+      body: { cellId: 'cell_1', durationMs: 1, outcome },
     }),
   );
 
@@ -198,7 +198,7 @@ describe('factory server', () => {
     const reply = await replyOf(
       call(method, path, {
         token,
-        body: method === 'POST' ? { cellId: 'cell-1' } : undefined,
+        body: method === 'POST' ? { cellId: 'cell_1' } : undefined,
       }),
     );
 
@@ -211,7 +211,7 @@ describe('factory server', () => {
     const reply = await replyOf(
       call('POST', '/cells/claims', {
         token: CELL_TOKEN,
-        body: { cellId: 'cell-2' },
+        body: { cellId: 'cell_2' },
       }),
     );
 
@@ -238,7 +238,7 @@ describe('factory server', () => {
     const claim = await replyOf(
       call('POST', '/cells/claims', {
         token: CELL_TOKEN,
-        body: { cellId: 'cell-1' },
+        body: { cellId: 'cell_1' },
       }),
     );
     const detail = await replyOf(call('GET', '/orders/add-login'));
@@ -248,7 +248,7 @@ describe('factory server', () => {
     });
     expect(detail.body).toMatchObject({
       order: { status: 'running' },
-      jobs: [{ cellId: 'cell-1' }],
+      jobs: [{ cellId: 'cell_1' }],
     });
   });
 
@@ -284,14 +284,14 @@ describe('factory server', () => {
       replyOf(
         call('POST', '/cells/claims', {
           token: CELL_TOKEN,
-          body: { cellId: 'cell-1' },
+          body: { cellId: 'cell_1' },
         }),
       );
     const finish = (jobId: string, outcome: object) =>
       replyOf(
         call('POST', `/jobs/${jobId}/complete`, {
           token: CELL_TOKEN,
-          body: { cellId: 'cell-1', durationMs: 1, outcome },
+          body: { cellId: 'cell_1', durationMs: 1, outcome },
         }),
       );
     const gateEvidence = (reply: { body: unknown }) =>
@@ -433,7 +433,7 @@ describe('factory server', () => {
     const claim = await replyOf(
       call('POST', '/cells/claims', {
         token: CELL_TOKEN,
-        body: { cellId: 'cell-1' },
+        body: { cellId: 'cell_1' },
       }),
     );
     const detail = await replyOf(call('GET', '/orders/add-logout'));
@@ -608,7 +608,7 @@ describe('factory server', () => {
     const first = await replyOf(
       call('POST', '/cells/claims', {
         token: CELL_TOKEN,
-        body: { cellId: 'cell-1' },
+        body: { cellId: 'cell_1' },
       }),
     );
     const firstJobId = (first.body as { assignment: { job: { id: string } } })
@@ -618,7 +618,7 @@ describe('factory server', () => {
       call('POST', `/jobs/${firstJobId}/complete`, {
         token: CELL_TOKEN,
         body: {
-          cellId: 'cell-1',
+          cellId: 'cell_1',
           durationMs: 4200,
           runner: 'claude',
           model: 'claude-sonnet-4-6',
@@ -662,7 +662,7 @@ describe('factory server', () => {
     const next = await replyOf(
       call('POST', '/cells/claims', {
         token: CELL_TOKEN,
-        body: { cellId: 'cell-1' },
+        body: { cellId: 'cell_1' },
       }),
     );
     expect(next.body).toMatchObject({
@@ -888,7 +888,7 @@ describe('factory server', () => {
     await call('POST', `/jobs/${job1}/complete`, {
       token: CELL_TOKEN,
       body: {
-        cellId: 'cell-1',
+        cellId: 'cell_1',
         durationMs: 1200,
         runner: 'claude',
         model: 'sonnet',
@@ -909,7 +909,7 @@ describe('factory server', () => {
     await call('POST', `/jobs/${job2}/complete`, {
       token: CELL_TOKEN,
       body: {
-        cellId: 'cell-1',
+        cellId: 'cell_1',
         durationMs: 2500,
         runner: 'claude',
         model: 'sonnet',
@@ -923,7 +923,7 @@ describe('factory server', () => {
     await call('POST', `/jobs/${job3}/complete`, {
       token: CELL_TOKEN,
       body: {
-        cellId: 'cell-1',
+        cellId: 'cell_1',
         durationMs: 800,
         runner: 'codex',
         model: 'o3',
