@@ -22,6 +22,7 @@ export type CliDeps = {
   err: (text: string) => void;
   isTTY?: boolean;
   onSignal?: (signal: NodeJS.Signals, handler: () => void) => () => void;
+  readStdin?: () => Promise<string>;
   installBinary?: (builtPath: string, targetPath: string) => Promise<void>;
 };
 
@@ -38,6 +39,15 @@ export const onSignalOf = (
   if (deps.onSignal !== undefined) return deps.onSignal(signal, handler);
   process.on(signal, handler);
   return () => process.off(signal, handler);
+};
+
+export const readStdinOf = async (deps: CliDeps): Promise<string> => {
+  if (deps.readStdin !== undefined) return deps.readStdin();
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 };
 
 export const repoRootOf = async (deps: CliDeps): Promise<string> => {

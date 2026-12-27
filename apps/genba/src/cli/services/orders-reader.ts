@@ -1,22 +1,39 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseOrderMarkdown } from '@repo/line/order';
 import type { ParsedOrder } from '@repo/line/order';
 import { ORDERS_DIR } from '@repo/line/runtime-paths';
 import type { CliDeps } from '../context.ts';
 import { CliError, manifestOf, repoRootOf } from '../context.ts';
-import { filesAt, listSorted } from '../fs.ts';
+import { listSorted } from '../fs.ts';
 
 const filesOf = (deps: CliDeps, path: string): string[] => {
   const full = resolve(deps.cwd, path);
   if (!existsSync(full)) {
     throw new CliError(`no such file or directory: ${path}`);
   }
-  const files = filesAt(full);
-  if (files.length === 1 && files[0] === full) return files;
-  return listSorted(full)
-    .map((name) => join(full, name))
-    .filter((entry) => extname(entry) === '.md' && files.includes(entry));
+  if (!statSync(full).isDirectory()) return [full];
+  return listOrderFiles(full);
+};
+
+export const listOrderFiles = (folder: string): string[] => {
+  if (!existsSync(folder)) return [];
+  let names: string[];
+  try {
+    if (!statSync(folder).isDirectory()) return [];
+    names = listSorted(folder);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((name) => !name.startsWith('.'))
+    .map((name) => join(folder, name))
+    .filter(
+      (entry) =>
+        extname(entry) === '.md' &&
+        existsSync(entry) &&
+        statSync(entry).isFile(),
+    );
 };
 
 export const ordersFolderOf = async (deps: CliDeps): Promise<string> => {
