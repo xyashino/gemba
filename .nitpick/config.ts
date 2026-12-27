@@ -71,7 +71,7 @@ export default config({
     general: {
       'decision-log': decisionLog({
         scopes: [
-          /^(repo|genba|hub|obeya|contracts|prompt|runners|nitpick|contract-kit|os-kit|sqlite-kit|eslint-config|typescript-config|docs|ci)(\/[a-z][a-z0-9-]*)?$/,
+          /^(repo|genba|hub|obeya|contracts|prompt|runners|nitpick|contract-kit|os-kit|sqlite-kit|oxlint-config|typescript-config|docs|ci)(\/[a-z][a-z0-9-]*)?$/,
         ],
       }),
     },

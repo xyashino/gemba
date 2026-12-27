@@ -59,7 +59,7 @@ export type ProcedureJsonResponse<TOut> = TOut extends {
   : never;
 
 // Contracts are invariant in their out/in shapes, so only `any` admits every specific contract.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 export type AnyZodProcedure = Procedure<ZodProcedureSchema<any>>;
 
 export type SchemaOf<P> = P extends Procedure<infer S> ? S : never;

@@ -20,7 +20,7 @@ const NONE = '_none_';
 const NO_CHECKS = 'No checks ran: nothing was verified automatically.';
 const SHORT_SHA = 7;
 const WHITESPACE_RUN = /(\s+)/;
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 const CELL_PATH = /\.cell\/[^\s`]*/g;
 const OBJECTIVE_HEADING = /^##\s+Objective\s*$/im;

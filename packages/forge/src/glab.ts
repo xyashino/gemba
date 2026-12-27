@@ -137,9 +137,14 @@ export const createGlabClient = (
     for (let page = 1; ; page += 1) {
       const stdout = await glab(
         [
-          ...['issue', 'list'],
-          ...['--output', 'json', '--page', String(page)],
-          ...['--per-page', String(ISSUES_PER_PAGE)],
+          'issue',
+          'list',
+          '--output',
+          'json',
+          '--page',
+          String(page),
+          '--per-page',
+          String(ISSUES_PER_PAGE),
         ],
         cwd,
       );
@@ -167,8 +172,12 @@ export const createGlabClient = (
     await process.run(
       GLAB,
       [
-        ...['label', 'create', '--name', label.name],
-        ...['--color', `#${label.color}`],
+        'label',
+        'create',
+        '--name',
+        label.name,
+        '--color',
+        `#${label.color}`,
         ...(label.description ? ['--description', label.description] : []),
       ],
       cwd,
@@ -187,10 +196,12 @@ export const createGlabClient = (
     try {
       await glab(
         [
-          ...['mr', 'update', id],
+          'mr',
+          'update',
+          id,
           ...labels.flatMap((label) => ['--label', label.name]),
           ...removeLabels.flatMap((name) => ['--unlabel', name]),
-          ...['--yes'],
+          '--yes',
         ],
         cwd,
       );
@@ -226,10 +237,16 @@ export const createGlabClient = (
         });
         const stdout = await glab(
           [
-            ...['mr', 'create', '--source-branch', branch],
-            ...['--target-branch', baseBranch],
-            ...['--title', wanted, ...bodyArgs('--description', composed.body)],
-            ...['--yes'],
+            'mr',
+            'create',
+            '--source-branch',
+            branch,
+            '--target-branch',
+            baseBranch,
+            '--title',
+            wanted,
+            ...bodyArgs('--description', composed.body),
+            '--yes',
             ...(draft ? ['--draft'] : []),
           ],
           cwd,
@@ -267,10 +284,14 @@ export const createGlabClient = (
         preserveTitle && open.draft === draft ? [] : ['--title', shown];
       await glab(
         [
-          ...['mr', 'update', String(open.iid), '--target-branch', baseBranch],
+          'mr',
+          'update',
+          String(open.iid),
+          '--target-branch',
+          baseBranch,
           ...titleArgs,
           ...bodyArgs('--description', next.body),
-          ...['--yes'],
+          '--yes',
           ...draftArgs,
         ],
         cwd,
@@ -306,8 +327,11 @@ export const createGlabClient = (
         updateIssue: (cwd, issue, next) =>
           glab(
             [
-              ...['issue', 'update', String(issue.number)],
-              ...['--title', next.title],
+              'issue',
+              'update',
+              String(issue.number),
+              '--title',
+              next.title,
               ...bodyArgs('--description', next.body),
             ],
             cwd,
@@ -315,14 +339,13 @@ export const createGlabClient = (
         createIssue: async (cwd, next) => {
           const created = await glab(
             [
-              ...['issue', 'create'],
+              'issue',
+              'create',
               ...next.labels.flatMap((label) => ['--label', label.name]),
-              ...[
-                '--title',
-                next.title,
-                ...bodyArgs('--description', next.body),
-              ],
-              ...['--yes'],
+              '--title',
+              next.title,
+              ...bodyArgs('--description', next.body),
+              '--yes',
             ],
             cwd,
           );

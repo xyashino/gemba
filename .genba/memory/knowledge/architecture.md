@@ -1,6 +1,6 @@
 ---
 title: Architecture and Tooling
-summary: Single-binary layout, package dependency graph, ESLint walls, lint/test/nitpick gotchas, Windows paths, and genba update
+summary: Single-binary layout, package dependency graph, Oxlint walls, lint/test/nitpick gotchas, Windows paths, and genba update
 paths:
   - apps/genba/**
   - packages/**
@@ -8,9 +8,9 @@ paths:
   - turbo.json
 sources:
   - apps/genba/package.json
-  - apps/genba/eslint.config.mjs
-  - packages/factory/eslint.config.mjs
-  - packages/cell/eslint.config.mjs
+  - apps/genba/oxlint.config.ts
+  - packages/factory/oxlint.config.ts
+  - packages/cell/oxlint.config.ts
   - turbo.json
   - apps/genba/src/cli/commands/update.ts
   - .genba/memory/decisions/20261127-233315-docs-update-runtime-package-boundaries.md
@@ -82,7 +82,7 @@ Only `apps/genba` exists; `apps/hub` and `apps/web` are planned ([Migration Plan
 | **1: Shared Domain** | `packages/line`                                                            | Pure blueprint & shared conventions: `line`, `stations`, `order`, `manifest`, `branch`, `cells`, `runtime-paths`, `timeline`, `memory`, `secrets` (zero IO)                                                                                                                            |
 | **2: Runtimes**      | `packages/factory`                                                         | Local control plane: Hono server (`app.ts`, `start.ts`), `embedded.ts`, Drizzle SQLite store, pure scheduler (`domain/schedule.ts`), procedures, Cell supervisor & cell homes                                                                                                          |
 | **2: Runtimes**      | `packages/cell`                                                            | Worker runtime: Cell loop, worktree lifecycle & changeover hooks, stations (`operator`, `inspection`, `mechanic`, `deliver`, `escalate`, `memory`), `ROLE.md` guards, adapters, git and gh/glab PR/andon via `@repo/forge`, runners via `@repo/runners`, read-only `@repo/cell/probes` |
-| **Tooling**          | `packages/nitpick`, `packages/eslint-config`, `packages/typescript-config` | Optional AI rules/skills checker (never imported by `apps/genba`, `factory`, or `cell`) and shared configs                                                                                                                                                                             |
+| **Tooling**          | `packages/nitpick`, `packages/oxlint-config`, `packages/typescript-config` | Optional AI rules/skills checker (never imported by `apps/genba`, `factory`, or `cell`) and shared configs                                                                                                                                                                             |
 
 ## Package Dependency Graph & Forbidden Edges
 
@@ -121,12 +121,12 @@ flowchart LR
   LIN --> CK
 ```
 
-Hard walls (ESLint + `package.json`):
+Hard walls (Oxlint + `package.json`):
 
-- `packages/factory` never imports `packages/cell`, `packages/prompt`, `git`, `forge`, or AI runners (`packages/factory/eslint.config.mjs`); `domain/` stays pure; `application/` and `db/` never import Hono, adapters, `rxjs`, or `@repo/eda`.
-- `packages/cell` never imports `packages/factory`, `packages/sqlite-kit`, or `apps/genba` (`packages/cell/eslint.config.mjs`); `domain/` stays pure with zero node/bun IO.
+- `packages/factory` never imports `packages/cell`, `packages/prompt`, `git`, `forge`, or AI runners (`packages/factory/oxlint.config.ts`); `domain/` stays pure; `application/` and `db/` never import Hono, adapters, `rxjs`, or `@repo/eda`.
+- `packages/cell` never imports `packages/factory`, `packages/sqlite-kit`, or `apps/genba` (`packages/cell/oxlint.config.ts`); `domain/` stays pure with zero node/bun IO.
 - `packages/line` never imports `packages/os-kit`, `packages/sqlite-kit`, `packages/factory`, or `packages/cell` (pure domain, zero IO).
-- `apps/genba/src/cli/` never imports `@repo/factory/**`; `apps/genba/src/operator/` never imports `@repo/cell/**` or `@repo/factory/**` (`apps/genba/eslint.config.mjs`).
+- `apps/genba/src/cli/` never imports `@repo/factory/**`; `apps/genba/src/operator/` never imports `@repo/cell/**` or `@repo/factory/**` (`apps/genba/oxlint.config.ts`).
 - `apps/hub` never imports `packages/factory`, `packages/cell`, or `packages/line`.
 - `apps/web` never imports runtime packages (only `packages/contracts`).
 - `apps/genba`, `packages/factory`, and `packages/cell` never depend on `packages/nitpick`.
@@ -160,7 +160,7 @@ packages/factory/src/
 ```
 
 - Procedures never touch Hono; return `{ code }` or throw `BaseError`. Only `events.route.ts` streams. Use `StorePort`, not Drizzle directly.
-- Procedure engine (`core/procedure.ts`) is schema-agnostic (`ProcedureSchema`, `createProcedureFactory`; ESLint forbids `zod`, `zod/*`, `./schema/**`); `withZodSchema` (`core/schema/zod.ts`) adapts `@repo/contract-kit` contracts with compile-time output checks.
+- Procedure engine (`core/procedure.ts`) is schema-agnostic (`ProcedureSchema`, `createProcedureFactory`; Oxlint forbids `zod`, `zod/*`, `./schema/**`); `withZodSchema` (`core/schema/zod.ts`) adapts `@repo/contract-kit` contracts with compile-time output checks.
 - `honoAdapter` (`adapters/hono/adapter.ts`) is generic over `AnyZodProcedure` (`ContractHonoInput`, `ProcedureJsonResponse`), and `createApp()` chains `.route(...)` mounts to export typed `FactoryApp` for `hc<FactoryApp>`.
 - HTTP tests: `packages/factory/test/blackbox/`, via `app.request()`.
 
@@ -211,16 +211,16 @@ apps/genba/src/
 
 ## Lint, Test & Nitpick Gotchas
 
-- ESLint flags `as unknown as` (`no-restricted-syntax`) with `--max-warnings 0`; build real or partial adapters in tests.
+- Oxlint flags `as unknown as` (`repo/no-double-cast`) with `--deny-warnings`; build real or partial adapters in tests.
 - Deep internal imports (`../../` or deeper) use `package.json` subpath imports (`"#*": "./src/*"`) in `apps/genba`, `packages/factory`, `packages/cell`, `packages/forge`, and `packages/os-kit`; keep sibling `./` and cross-package `@repo/*` as-is. Do not add `@/*` `tsconfig.json` `paths` (breaks consumer `tsc --noEmit` on exported TS sources).
 - `tsconfig.json` in `apps/genba`, `packages/cell`, and `packages/factory` sets `allowImportingTsExtensions: true` and `rewriteRelativeImportExtensions: false` (all `noEmit: true`) to avoid `TS2877` on `#.../*.ts` imports.
-- ESLint `no-restricted-imports` gitignore-style `group` patterns treat leading `#` as a comment; escape as `\\#` (e.g., `'\\#adapters/**'`) when mirroring relative walls.
+- Oxlint `no-restricted-imports` gitignore-style `group` patterns treat leading `#` as a comment; escape as `\\#` (e.g., `'\\#adapters/**'`) when mirroring relative walls.
 - `packages/cell` and `apps/genba` Vitest both transform `.md` text imports (`packages/cell/vitest.config.ts`).
 - CI has no runner CLIs (`claude`, `herdr`). Tests [must not probe PATH](../notes/testing/no-runner-clis-in-ci.md): use `installStub` or `createRunnerCatalog(async () => true)`.
 - `.agents/`, `.claude/`, `.cursor/`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json` are gitignored and generated from `.nitpick/` via `bun run nitpick:sync`.
 - Commit-msg hook runs `bun run nitpick:check` (sync state, strict `rich-commit`, 1 new `.genba/memory/decisions/` ADR per non-decisions commit). Genba commits [skip hooks](../notes/git/genba-commits-skip-hooks.md); PR CI enforces <=1 new ADR per commit.
 - Prose rules live in `.nitpick/rules/<group>.md` (`1. (A|O|D|I) text`), mapped by `.nitpick/config.ts`. `.genba/roles/builder.md` and `doctor.md` use `rules: ['*']`.
-- `bun run ci:verify` runs Prettier, ESLint, TypeScript, Vitest, and single-binary build.
+- `bun run ci:verify` runs Prettier, Oxlint, TypeScript, Vitest, and single-binary build.
 - Vitest uses one temp root per run (`packages/os-kit/src/__tests__/support/temp-root.ts`); `turbo.json` passes `TMPDIR`. Signal handlers SIGKILL descendants and clean temp root on SIGINT/SIGTERM.
 
 ## Windows Paths and Quoting

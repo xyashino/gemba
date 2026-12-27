@@ -83,7 +83,7 @@ const handoffOf = (
 });
 
 const headingsOf = (body: string): string[] =>
-  body.split('\n').filter((line) => /^## /.test(line));
+  body.split('\n').filter((line) => line.startsWith('## '));
 
 describe.each(FORGES)('$binary forge', (forge) => {
   describe('layout', () => {

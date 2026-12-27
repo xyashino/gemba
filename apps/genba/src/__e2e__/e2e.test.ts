@@ -511,8 +511,12 @@ describe('standalone genba on a fresh non-Bun repo', () => {
 
       writeFileSync(`${agentFixed}.reword`, '');
       genba(
-        ...['incident', 'resolve', incident.id],
-        ...['restart_from_step', '--step', 'build'],
+        'incident',
+        'resolve',
+        incident.id,
+        'restart_from_step',
+        '--step',
+        'build',
       );
       const { order } = await settled('reword');
 
