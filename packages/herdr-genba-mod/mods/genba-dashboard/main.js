@@ -1,8 +1,11 @@
 import { View, div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { checking, exec, props, spaces, theme } from 'herdr';
+import { checking, exec, props, run, spaces, theme, window } from 'herdr';
 
 const REFRESH_MS = 10000;
+const DEFAULT_TIMEOUT_MS = 15000;
+const REBASE_TIMEOUT_MS = 300000;
+const MAX_INBOX_FILES = 50;
 const PAGE_SIZE = 10;
 const STATUS_FILTERS = [
   'all',
@@ -12,8 +15,16 @@ const STATUS_FILTERS = [
   'delivered',
   'merged',
 ];
+const STATS_RANGES = [
+  { id: 'all', label: 'All time' },
+  { id: '24h', label: '24h' },
+  { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
+];
+const INBOX_STATE_RANK = { ready: 0, invalid: 1, not_queued: 2, known: 3 };
 const TABS = [
   { id: 'queue', label: 'Queue' },
+  { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },
 ];
@@ -104,11 +115,18 @@ const statusTone = (p, status) => {
     case 'running':
       return { fg: p.aizome, bg: p.aizomeSoft };
     case 'blocked':
+    case 'failing':
+    case 'failed':
+    case 'invalid':
       return { fg: p.shu, bg: p.shuSoft };
     case 'delivered':
     case 'merged':
+    case 'passing':
+    case 'passed':
+    case 'ready':
       return { fg: p.hisui, bg: p.hisuiSoft };
     case 'queued':
+    case 'pending':
       return { fg: p.kin, bg: p.kinSoft };
     default:
       return { fg: p.dim, bg: p.inset };
@@ -116,6 +134,36 @@ const statusTone = (p, status) => {
 };
 
 const statusLabelOf = (status) => status;
+
+const parseFrontmatter = (raw) => {
+  const normalized = raw.replace(/\r\n/g, '\n');
+  if (!normalized.startsWith('---\n')) {
+    return { meta: {}, body: normalized.trim() };
+  }
+  const end = normalized.indexOf('\n---\n', 4);
+  if (end === -1) {
+    return { meta: {}, body: normalized.trim() };
+  }
+  const meta = {};
+  for (const line of normalized.slice(4, end).split('\n')) {
+    const match = /^([a-zA-Z0-9_-]+):\s*(.*)$/.exec(line.trim());
+    if (!match) continue;
+    meta[match[1]] = match[2].trim().replace(/^["']|["']$/g, '');
+  }
+  return { meta, body: normalized.slice(end + 5).trim() };
+};
+
+const summarizeRebase = (stdout) => {
+  const report = parseJson(stdout);
+  const entries = Array.isArray(report?.entries) ? report.entries : null;
+  if (!entries) return 'Rebase ok';
+  const rebased = entries.filter(
+    (e) => e.status === 'rebased-clean' || e.status === 'rebased-agent',
+  ).length;
+  const failed = entries.filter((e) => e.status === 'failed').length;
+  const skipped = entries.filter((e) => e.status === 'skipped').length;
+  return `Rebase: ${rebased} rebased, ${skipped} skipped${failed ? `, ${failed} failed` : ''}`;
+};
 
 const formatDuration = (ms) => {
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '0s';
@@ -153,13 +201,20 @@ export default class GenbaDashboard extends View {
     super();
     this.tab = 'queue';
     this.filter = 'all';
+    this.statsRange = 'all';
     this.page = 0;
     this.selectedSlug = null;
+    this.selectedInboxPath = null;
+    this.confirmKey = null;
     this.loading = false;
     this.busy = null;
     this.error = null;
     this.notice = null;
     this.queue = null;
+    this.checksBySlug = {};
+    this.orderDetails = {};
+    this.loadingDetailSlug = null;
+    this.inboxFiles = [];
     this.incidents = [];
     this.stats = null;
     this.version = null;
@@ -189,12 +244,105 @@ export default class GenbaDashboard extends View {
     });
   }
 
-  async runGenba(args) {
+  execTarget(cmd, args, timeout = DEFAULT_TIMEOUT_MS) {
     const { machine, cwd } = this.target();
-    const opts = { timeout: 15000 };
+    const opts = { timeout };
     if (machine) opts.on = machine;
     if (cwd) opts.cwd = cwd;
-    return exec('genba', args, opts);
+    return exec(cmd, args, opts);
+  }
+
+  async runGenba(args, timeout = DEFAULT_TIMEOUT_MS) {
+    return this.execTarget('genba', args, timeout);
+  }
+
+  openUrl(url) {
+    if (!url) return;
+    const opener = window()?.platform === 'macos' ? 'open' : 'xdg-open';
+    exec(opener, [url], { timeout: 5000 }).catch(() => {});
+  }
+
+  spaceForCell(cellId) {
+    const { machine } = this.target();
+    return spaces().find(
+      (s) =>
+        (s.machine ?? null) === machine &&
+        typeof s.name === 'string' &&
+        (s.name === cellId || s.name.endsWith(`:${cellId}`)),
+    );
+  }
+
+  async loadInbox(knownSlugs) {
+    const lsRes = await this.execTarget('ls', ['-1', 'orders']).catch(
+      () => null,
+    );
+    if (!lsRes || lsRes.code !== 0) return [];
+    const names = lsRes.stdout
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((name) => name.endsWith('.md'))
+      .sort()
+      .slice(0, MAX_INBOX_FILES);
+    const items = await Promise.all(
+      names.map(async (name) => {
+        const path = `orders/${name}`;
+        const slug = name.slice(0, -3);
+        const catRes = await this.execTarget('cat', [path]).catch(() => null);
+        if (!catRes || catRes.code !== 0) {
+          return {
+            path,
+            slug,
+            title: slug,
+            line: '',
+            priority: '',
+            parent: '',
+            body: '',
+            state: 'invalid',
+          };
+        }
+        const { meta, body } = parseFrontmatter(catRes.stdout);
+        const status = meta.status ?? 'queued';
+        const state = knownSlugs.has(slug)
+          ? 'known'
+          : status !== 'queued'
+            ? 'not_queued'
+            : 'ready';
+        return {
+          path,
+          slug,
+          title: meta.title || slug,
+          line: meta.line || '',
+          priority: meta.priority || 'medium',
+          parent: meta.depends_on || meta.parent || '',
+          body,
+          state,
+        };
+      }),
+    );
+    return items.sort(
+      (a, b) =>
+        (INBOX_STATE_RANK[a.state] ?? 9) - (INBOX_STATE_RANK[b.state] ?? 9) ||
+        a.slug.localeCompare(b.slug),
+    );
+  }
+
+  loadOrderDetail(slug, cx) {
+    if (!slug || this.loadingDetailSlug === slug) return;
+    this.loadingDetailSlug = slug;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.runGenba(['order', slug, '--json']);
+        if (res.code === 0) {
+          const parsed = parseJson(res.stdout);
+          if (parsed) this.orderDetails[slug] = parsed;
+        }
+      } catch {
+      } finally {
+        if (this.loadingDetailSlug === slug) this.loadingDetailSlug = null;
+        taskCx.notify();
+      }
+    });
   }
 
   refresh(cx) {
@@ -204,16 +352,23 @@ export default class GenbaDashboard extends View {
     cx.notify();
     cx.spawn(async (taskCx) => {
       try {
-        const [verRes, queueRes, incRes, statsRes] = await Promise.all([
-          this.runGenba(['--version']).catch(() => null),
-          this.runGenba(['queue', '--json']),
-          this.runGenba(['incident', '--json']),
-          this.runGenba(['stats', '--json']),
-        ]);
+        const statsArgs =
+          this.statsRange === 'all'
+            ? ['stats', '--json']
+            : ['stats', '--json', '--since', this.statsRange];
+        const [verRes, queueRes, incRes, statsRes, checksRes] =
+          await Promise.all([
+            this.runGenba(['--version']).catch(() => null),
+            this.runGenba(['queue', '--all', '--json']),
+            this.runGenba(['incident', '--json']).catch(() => null),
+            this.runGenba(statsArgs).catch(() => null),
+            this.runGenba(['checks', '--json'], 20000).catch(() => null),
+          ]);
         if (verRes && verRes.code === 0) {
           this.version = verRes.stdout.trim() || null;
         }
         if (queueRes.code !== 0) {
+          this.queue = null;
           const msg = `${queueRes.stderr}${queueRes.stdout}`.trim();
           throw new Error(msg || `genba queue exited ${queueRes.code}`);
         }
@@ -223,10 +378,30 @@ export default class GenbaDashboard extends View {
         }
         this.queue = parsedQueue;
         this.incidents =
-          incRes.code === 0 ? (parseJson(incRes.stdout) ?? []) : [];
-        this.stats = statsRes.code === 0 ? parseJson(statsRes.stdout) : null;
+          incRes && incRes.code === 0 ? (parseJson(incRes.stdout) ?? []) : [];
+        this.stats =
+          statsRes && statsRes.code === 0 ? parseJson(statsRes.stdout) : null;
+        const checksRows =
+          checksRes && (checksRes.code === 0 || checksRes.code === 2)
+            ? parseJson(checksRes.stdout)
+            : null;
+        if (Array.isArray(checksRows)) {
+          const map = {};
+          for (const row of checksRows) {
+            if (row?.slug) map[row.slug] = row;
+          }
+          this.checksBySlug = map;
+        }
+        const knownSlugs = new Set(
+          (parsedQueue.orders ?? []).map((o) => o.slug),
+        );
+        this.inboxFiles = await this.loadInbox(knownSlugs);
+        if (this.selectedSlug) {
+          this.loadOrderDetail(this.selectedSlug, taskCx);
+        }
       } catch (err) {
         this.error = err instanceof Error ? err.message : String(err);
+        this.inboxFiles = await this.loadInbox(new Set());
       } finally {
         this.loading = false;
         taskCx.notify();
@@ -234,20 +409,26 @@ export default class GenbaDashboard extends View {
     });
   }
 
-  act(label, args, cx) {
+  act(label, args, cx, opts = {}) {
     if (this.busy) return;
+    this.confirmKey = null;
     this.busy = label;
     this.error = null;
     this.notice = null;
     cx.notify();
     cx.spawn(async (taskCx) => {
       try {
-        const res = await this.runGenba(args);
+        const res = await this.runGenba(
+          args,
+          opts.timeout ?? DEFAULT_TIMEOUT_MS,
+        );
         if (res.code !== 0) {
           const msg = `${res.stderr}${res.stdout}`.trim();
           throw new Error(msg || `${label} failed (exit ${res.code})`);
         }
-        this.notice = `${label} ok`;
+        this.notice = opts.formatNotice
+          ? opts.formatNotice(res.stdout)
+          : `${label} ok`;
         this.busy = null;
         this.refresh(taskCx);
       } catch (err) {
@@ -256,6 +437,51 @@ export default class GenbaDashboard extends View {
         taskCx.notify();
       }
     });
+  }
+
+  pullRepo(cx) {
+    if (this.busy) return;
+    this.confirmKey = null;
+    this.busy = 'Pull';
+    this.error = null;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.execTarget('git', ['pull', '--ff-only'], 30000);
+        if (res.code !== 0) {
+          const msg = `${res.stderr}${res.stdout}`.trim();
+          throw new Error(msg || `git pull failed (exit ${res.code})`);
+        }
+        const summary = res.stdout.trim().split('\n').pop() || 'Pull ok';
+        this.notice = summary.slice(0, 60);
+        this.busy = null;
+        this.refresh(taskCx);
+      } catch (err) {
+        this.error = err instanceof Error ? err.message : String(err);
+        this.busy = null;
+        taskCx.notify();
+      }
+    });
+  }
+
+  confirmButton(id, confirmKey, label, confirmLabel, p, onConfirm, opts = {}) {
+    const armed = this.confirmKey === confirmKey;
+    return this.button(
+      id,
+      armed ? confirmLabel : label,
+      p,
+      (_e, cx) => {
+        if (armed) {
+          this.confirmKey = null;
+          onConfirm(cx);
+        } else {
+          this.confirmKey = confirmKey;
+          cx.notify();
+        }
+      },
+      { ...opts, danger: opts.danger || armed, active: armed && !opts.danger },
+    );
   }
 
   button(id, label, p, onClick, opts = {}) {
@@ -474,6 +700,17 @@ export default class GenbaDashboard extends View {
           )
           .child(
             this.button(
+              'genba-pull',
+              'Pull',
+              p,
+              (_e, cx) => this.pullRepo(cx),
+              {
+                disabled: Boolean(this.busy),
+              },
+            ),
+          )
+          .child(
+            this.button(
               'genba-sync',
               'Sync',
               p,
@@ -483,19 +720,56 @@ export default class GenbaDashboard extends View {
           )
           .child(
             this.button(
-              'genba-import',
-              'Import',
+              'genba-rebase',
+              'Rebase',
               p,
-              (_e, cx) => this.act('Import', ['orders', 'import'], cx),
+              (_e, cx) =>
+                this.act('Rebase', ['rebase', '--json'], cx, {
+                  timeout: REBASE_TIMEOUT_MS,
+                  formatNotice: summarizeRebase,
+                }),
               { disabled: Boolean(this.busy) },
             ),
+          )
+          .child(
+            this.confirmButton(
+              'genba-clean',
+              'clean',
+              'Clean',
+              'Confirm clean?',
+              p,
+              (cx) => this.act('Clean', ['clean', '--json'], cx),
+              { disabled: Boolean(this.busy) },
+            ),
+          )
+          .child(
+            this.queue === null
+              ? this.button(
+                  'genba-start',
+                  'Start',
+                  p,
+                  (_e, cx) => this.act('Start', ['start'], cx),
+                  { disabled: Boolean(this.busy), active: true },
+                )
+              : this.confirmButton(
+                  'genba-stop',
+                  'stop',
+                  'Stop',
+                  'Confirm stop?',
+                  p,
+                  (cx) => this.act('Stop', ['stop'], cx),
+                  { disabled: Boolean(this.busy), danger: true },
+                ),
           )
           .child(
             this.button(
               'genba-refresh',
               'Refresh',
               p,
-              (_e, cx) => this.refresh(cx),
+              (_e, cx) => {
+                this.confirmKey = null;
+                this.refresh(cx);
+              },
               { disabled: Boolean(this.busy) },
             ),
           ),
@@ -516,6 +790,9 @@ export default class GenbaDashboard extends View {
 
   renderTabs(p) {
     const orderCount = this.queue?.orders?.length ?? 0;
+    const inboxReadyCount = this.inboxFiles.filter(
+      (f) => f.state === 'ready',
+    ).length;
     const incCount = this.incidents.length;
     return h_flex()
       .w_full()
@@ -531,9 +808,11 @@ export default class GenbaDashboard extends View {
           const badge =
             item.id === 'queue'
               ? orderCount
-              : item.id === 'incidents'
-                ? incCount
-                : null;
+              : item.id === 'inbox'
+                ? inboxReadyCount
+                : item.id === 'incidents'
+                  ? incCount
+                  : null;
           const active = this.tab === item.id;
           const alert = item.id === 'incidents' && incCount > 0;
           const lineColor = active ? (alert ? p.shu : p.kin) : '#00000000';
@@ -550,6 +829,7 @@ export default class GenbaDashboard extends View {
             .hover((s) => s.text_color(alert ? p.shu : p.ink))
             .on_click((_e, cx) => {
               this.tab = item.id;
+              this.confirmKey = null;
               cx.notify();
             })
             .child(div().font_medium().child(item.label))
@@ -641,8 +921,10 @@ export default class GenbaDashboard extends View {
             .gap(8)
             .flex_wrap()
             .children(
-              cells.map((cell) =>
-                h_flex()
+              cells.map((cell) => {
+                const space = this.spaceForCell(cell.cellId);
+                return h_flex()
+                  .id(`cell-${cell.cellId}`)
                   .px(10)
                   .py(5)
                   .gap(7)
@@ -652,6 +934,13 @@ export default class GenbaDashboard extends View {
                   .border_color(p.border)
                   .bg(p.panel)
                   .text_size(11.5)
+                  .when(Boolean(space), (el) =>
+                    el
+                      .cursor_pointer()
+                      .tooltip(`Jump to ${cell.cellId}`)
+                      .hover((s) => s.bg(p.panelHover).border_color(p.kin))
+                      .on_click(() => run('space.select', { id: space.id })),
+                  )
                   .child(
                     div()
                       .size(6)
@@ -666,8 +955,8 @@ export default class GenbaDashboard extends View {
                       .text_size(10.5)
                       .text_color(p.dim)
                       .child(cell.state ?? 'unknown'),
-                  ),
-              ),
+                  );
+              }),
             ),
         ),
       )
@@ -755,10 +1044,16 @@ export default class GenbaDashboard extends View {
   renderOrderRow(order, p) {
     const selected = this.selectedSlug === order.slug;
     const tone = statusTone(p, order.status);
+    const check = this.checksBySlug[order.slug] ?? null;
+    const checkTone = check ? statusTone(p, check.state) : null;
+    const detail = selected ? (this.orderDetails[order.slug] ?? null) : null;
+    const steps = Array.isArray(detail?.steps) ? detail.steps : [];
+    const waitingOn = detail?.waitingOn ?? order.waitingOn ?? null;
     const canCancel =
       order.status === 'queued' ||
       order.status === 'running' ||
       order.status === 'blocked';
+    const canRebase = order.status === 'delivered' && Boolean(order.prNumber);
     return v_flex()
       .w_full()
       .flex_none()
@@ -776,7 +1071,12 @@ export default class GenbaDashboard extends View {
           .hover((s) => s.bg(p.panelHover))
           .on_click((_e, cx) => {
             this.selectedSlug = selected ? null : order.slug;
-            cx.notify();
+            this.confirmKey = null;
+            if (this.selectedSlug) {
+              this.loadOrderDetail(this.selectedSlug, cx);
+            } else {
+              cx.notify();
+            }
           })
           .child(div().w(3).h(38).flex_none().bg(tone.fg))
           .child(
@@ -818,6 +1118,18 @@ export default class GenbaDashboard extends View {
                   .text_color(p.muted)
                   .child(order.title ?? ''),
               )
+              .when(Boolean(check), (el) =>
+                el.child(
+                  div()
+                    .px(6)
+                    .py(1)
+                    .rounded(2)
+                    .bg(checkTone.bg)
+                    .text_size(10)
+                    .text_color(checkTone.fg)
+                    .child(`CI: ${check.state}`),
+                ),
+              )
               .child(
                 div()
                   .px(6)
@@ -854,25 +1166,69 @@ export default class GenbaDashboard extends View {
               h_flex()
                 .gap(10)
                 .items_center()
+                .flex_wrap()
                 .child(
                   div()
                     .text_size(11)
                     .text_color(p.dim)
                     .child(`Priority: ${order.priority ?? 'medium'}`),
                 )
+                .when(Boolean(waitingOn), (row) =>
+                  row.child(
+                    div()
+                      .px(6)
+                      .py(1)
+                      .rounded(2)
+                      .bg(p.kinSoft)
+                      .text_size(10.5)
+                      .text_color(p.kin)
+                      .child(
+                        `waiting on ${waitingOn.slug} (${waitingOn.status})`,
+                      ),
+                  ),
+                )
                 .when(Boolean(order.prUrl), (row) =>
                   row.child(
-                    div().text_size(11).text_color(p.kin).child(order.prUrl),
+                    div()
+                      .id(`pr-url-${order.slug}`)
+                      .text_size(11)
+                      .text_color(p.kin)
+                      .cursor_pointer()
+                      .hover((s) => s.text_color(p.ink))
+                      .on_click(() => this.openUrl(order.prUrl))
+                      .child(order.prUrl),
                   ),
                 )
                 .child(div().flex_1())
-                .when(canCancel, (row) =>
+                .when(canRebase, (row) =>
                   row.child(
                     this.button(
-                      `cancel-${order.slug}`,
-                      'Cancel order',
+                      `rebase-${order.slug}`,
+                      'Rebase',
                       p,
                       (_e, cx) =>
+                        this.act(
+                          `Rebase ${order.slug}`,
+                          ['rebase', order.slug, '--json'],
+                          cx,
+                          {
+                            timeout: REBASE_TIMEOUT_MS,
+                            formatNotice: summarizeRebase,
+                          },
+                        ),
+                      { disabled: Boolean(this.busy) },
+                    ),
+                  ),
+                )
+                .when(canCancel, (row) =>
+                  row.child(
+                    this.confirmButton(
+                      `cancel-${order.slug}`,
+                      `cancel:${order.slug}`,
+                      'Cancel order',
+                      'Confirm cancel?',
+                      p,
+                      (cx) =>
                         this.act(
                           `Cancel ${order.slug}`,
                           ['order', 'cancel', order.slug],
@@ -881,6 +1237,55 @@ export default class GenbaDashboard extends View {
                       { danger: true, disabled: Boolean(this.busy) },
                     ),
                   ),
+                ),
+            )
+            .when(
+              steps.length > 0 || this.loadingDetailSlug === order.slug,
+              (box) =>
+                box.child(
+                  h_flex()
+                    .gap(6)
+                    .flex_wrap()
+                    .items_center()
+                    .when(
+                      steps.length === 0 &&
+                        this.loadingDetailSlug === order.slug,
+                      (row) =>
+                        row.child(
+                          div()
+                            .text_size(10.5)
+                            .text_color(p.dim)
+                            .child('Loading steps...'),
+                        ),
+                    )
+                    .children(
+                      steps.map((step) => {
+                        const sTone = statusTone(p, step.status);
+                        return h_flex()
+                          .px(7)
+                          .py(2)
+                          .gap(5)
+                          .items_center()
+                          .rounded(2)
+                          .border_1()
+                          .border_color(p.border)
+                          .bg(p.inset)
+                          .text_size(10.5)
+                          .child(div().size(6).rounded(3).bg(sTone.fg))
+                          .child(
+                            div()
+                              .text_color(p.ink)
+                              .child(step.stationId ?? 'step'),
+                          )
+                          .child(
+                            div()
+                              .text_color(p.dim)
+                              .child(
+                                `${step.status} (${step.attemptsUsed ?? 0}/${step.maxAttempts ?? 0})`,
+                              ),
+                          );
+                      }),
+                    ),
                 ),
             )
             .child(
@@ -897,6 +1302,227 @@ export default class GenbaDashboard extends View {
                 .child((order.body ?? '').slice(0, 1800) || '(no body)'),
             ),
         ),
+      );
+  }
+
+  renderInbox(p) {
+    const readyCount = this.inboxFiles.filter(
+      (f) => f.state === 'ready',
+    ).length;
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .px(20)
+      .py(16)
+      .gap(12)
+      .child(
+        h_flex()
+          .gap(8)
+          .items_center()
+          .child(
+            div()
+              .text_size(12)
+              .text_color(p.muted)
+              .child(
+                `${this.inboxFiles.length} file${this.inboxFiles.length === 1 ? '' : 's'} in orders/ · ${readyCount} ready to add`,
+              ),
+          )
+          .child(div().flex_1())
+          .child(
+            this.button(
+              'inbox-pull',
+              'Pull',
+              p,
+              (_e, cx) => this.pullRepo(cx),
+              { disabled: Boolean(this.busy) },
+            ),
+          )
+          .child(
+            this.button(
+              'inbox-import-all',
+              `Add all ready (${readyCount})`,
+              p,
+              (_e, cx) => this.act('Import all', ['orders', 'import'], cx),
+              {
+                disabled: Boolean(this.busy) || readyCount === 0,
+                active: readyCount > 0,
+              },
+            ),
+          ),
+      )
+      .child(
+        v_flex()
+          .flex_1()
+          .min_h(0)
+          .gap(7)
+          .overflow_y_scroll()
+          .when(this.inboxFiles.length === 0, (el) =>
+            el.child(
+              div()
+                .p(24)
+                .rounded(4)
+                .border_1()
+                .border_color(p.border)
+                .bg(p.panel)
+                .text_size(12.5)
+                .text_color(p.dim)
+                .child('No markdown files found in orders/.'),
+            ),
+          )
+          .children(
+            this.inboxFiles.map((file) => {
+              const selected = this.selectedInboxPath === file.path;
+              const tone = statusTone(p, file.state);
+              const label =
+                file.state === 'known'
+                  ? 'in queue'
+                  : file.state === 'not_queued'
+                    ? 'skipped'
+                    : file.state;
+              return v_flex()
+                .w_full()
+                .flex_none()
+                .rounded(4)
+                .border_1()
+                .border_color(selected ? p.kin : p.border)
+                .bg(selected ? p.panelSelected : p.panel)
+                .overflow_hidden()
+                .child(
+                  h_flex()
+                    .id(`inbox-${file.slug}`)
+                    .w_full()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover((s) => s.bg(p.panelHover))
+                    .on_click((_e, cx) => {
+                      this.selectedInboxPath = selected ? null : file.path;
+                      cx.notify();
+                    })
+                    .child(div().w(3).h(38).flex_none().bg(tone.fg))
+                    .child(
+                      h_flex()
+                        .flex_1()
+                        .min_w(0)
+                        .px(12)
+                        .py(8)
+                        .gap(10)
+                        .items_center()
+                        .child(
+                          div()
+                            .w(84)
+                            .flex_none()
+                            .px(6)
+                            .py(2)
+                            .rounded(2)
+                            .bg(tone.bg)
+                            .text_size(10.5)
+                            .text_color(tone.fg)
+                            .child(label),
+                        )
+                        .child(
+                          div()
+                            .w(210)
+                            .flex_none()
+                            .truncate()
+                            .text_size(12)
+                            .font_medium()
+                            .text_color(p.ink)
+                            .child(file.slug),
+                        )
+                        .child(
+                          div()
+                            .flex_1()
+                            .min_w(0)
+                            .truncate()
+                            .text_size(12)
+                            .text_color(p.muted)
+                            .child(file.title),
+                        )
+                        .when(Boolean(file.line), (el) =>
+                          el.child(
+                            div()
+                              .px(6)
+                              .py(1)
+                              .rounded(2)
+                              .border_1()
+                              .border_color(p.border)
+                              .bg(p.inset)
+                              .text_size(10)
+                              .text_color(p.dim)
+                              .child(file.line),
+                          ),
+                        )
+                        .when(file.state === 'ready', (el) =>
+                          el.child(
+                            this.button(
+                              `inbox-add-${file.slug}`,
+                              'Add',
+                              p,
+                              (e, cx) => {
+                                e.stop_propagation?.();
+                                this.act(
+                                  `Add ${file.slug}`,
+                                  ['orders', 'import', file.path],
+                                  cx,
+                                );
+                              },
+                              { disabled: Boolean(this.busy), active: true },
+                            ),
+                          ),
+                        ),
+                    ),
+                )
+                .when(selected, (el) =>
+                  el.child(
+                    v_flex()
+                      .px(16)
+                      .pb(14)
+                      .pt(10)
+                      .gap(10)
+                      .border_t(1)
+                      .border_color(p.border)
+                      .child(
+                        h_flex()
+                          .gap(10)
+                          .items_center()
+                          .child(
+                            div()
+                              .text_size(11)
+                              .text_color(p.dim)
+                              .child(file.path),
+                          )
+                          .child(
+                            div()
+                              .text_size(11)
+                              .text_color(p.dim)
+                              .child(`Priority: ${file.priority || 'medium'}`),
+                          )
+                          .when(Boolean(file.parent), (row) =>
+                            row.child(
+                              div()
+                                .text_size(11)
+                                .text_color(p.kin)
+                                .child(`depends_on: ${file.parent}`),
+                            ),
+                          ),
+                      )
+                      .child(
+                        div()
+                          .max_h(260)
+                          .overflow_y_scroll()
+                          .p(12)
+                          .rounded(3)
+                          .border_1()
+                          .border_color(p.border)
+                          .bg(p.inset)
+                          .text_size(11.5)
+                          .text_color(p.muted)
+                          .child(file.body.slice(0, 2400) || '(empty file)'),
+                      ),
+                  ),
+                );
+            }),
+          ),
       );
   }
 
@@ -991,8 +1617,12 @@ export default class GenbaDashboard extends View {
                     .when(Boolean(inc.issueUrl), (row) =>
                       row.child(
                         div()
+                          .id(`inc-url-${inc.id}`)
                           .text_size(11)
                           .text_color(p.kin)
+                          .cursor_pointer()
+                          .hover((s) => s.text_color(p.ink))
+                          .on_click(() => this.openUrl(inc.issueUrl))
                           .child(inc.issueUrl),
                       ),
                     ),
@@ -1022,11 +1652,13 @@ export default class GenbaDashboard extends View {
                         ),
                       )
                       .child(
-                        this.button(
+                        this.confirmButton(
                           `inc-scratch-${inc.id}`,
+                          `inc-scratch:${inc.id}`,
                           'Restart scratch',
+                          'Confirm restart?',
                           p,
-                          (_e, cx) =>
+                          (cx) =>
                             this.act(
                               `Restart ${inc.id}`,
                               [
@@ -1041,11 +1673,13 @@ export default class GenbaDashboard extends View {
                         ),
                       )
                       .child(
-                        this.button(
+                        this.confirmButton(
                           `inc-cancel-${inc.id}`,
+                          `inc-cancel:${inc.id}`,
                           'Cancel',
+                          'Confirm cancel?',
                           p,
-                          (_e, cx) =>
+                          (cx) =>
                             this.act(
                               `Cancel ${inc.id}`,
                               ['incident', 'resolve', inc.id, 'cancel'],
@@ -1093,12 +1727,41 @@ export default class GenbaDashboard extends View {
 
   renderStats(p) {
     const totals = this.stats?.totals;
+    const rangeBar = h_flex()
+      .gap(6)
+      .items_center()
+      .children(
+        STATS_RANGES.map((range) =>
+          this.button(
+            `stats-range-${range.id}`,
+            range.label,
+            p,
+            (_e, cx) => {
+              this.statsRange = range.id;
+              this.refresh(cx);
+            },
+            {
+              active: this.statsRange === range.id,
+              disabled: Boolean(this.busy),
+            },
+          ),
+        ),
+      );
     if (!totals) {
-      return div()
-        .p(24)
-        .text_size(12.5)
-        .text_color(p.dim)
-        .child('No stats available.');
+      return v_flex()
+        .flex_1()
+        .min_h(0)
+        .px(20)
+        .py(16)
+        .gap(12)
+        .child(rangeBar)
+        .child(
+          div()
+            .p(24)
+            .text_size(12.5)
+            .text_color(p.dim)
+            .child('No stats available.'),
+        );
     }
     const byStatus = totals.ordersByStatus ?? {};
     const usage = totals.usage ?? {};
@@ -1109,6 +1772,7 @@ export default class GenbaDashboard extends View {
       .py(16)
       .gap(16)
       .overflow_y_scroll()
+      .child(rangeBar)
       .child(
         h_flex()
           .gap(10)
@@ -1267,6 +1931,17 @@ export default class GenbaDashboard extends View {
                         .text_color(p.shu)
                         .child(this.error),
                     )
+                    .when(this.queue === null, (row) =>
+                      row.child(
+                        this.button(
+                          'err-start',
+                          'Start Factory',
+                          p,
+                          (_e, cx) => this.act('Start', ['start'], cx),
+                          { active: true, disabled: Boolean(this.busy) },
+                        ),
+                      ),
+                    )
                     .child(
                       this.button('err-retry', 'Retry', p, (_e, cx) =>
                         this.refresh(cx),
@@ -1277,9 +1952,11 @@ export default class GenbaDashboard extends View {
               .child(
                 this.tab === 'queue'
                   ? this.renderQueue(p)
-                  : this.tab === 'incidents'
-                    ? this.renderIncidents(p)
-                    : this.renderStats(p),
+                  : this.tab === 'inbox'
+                    ? this.renderInbox(p)
+                    : this.tab === 'incidents'
+                      ? this.renderIncidents(p)
+                      : this.renderStats(p),
               ),
           ),
       );
