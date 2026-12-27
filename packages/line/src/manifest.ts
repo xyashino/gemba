@@ -141,8 +141,9 @@ export const repoManifestSchema = z
         provider: forgeProviderSchema.default('github'),
         host: nonEmptyTrimmed.optional(),
         baseBranch: nonEmptyTrimmed.default('main'),
+        issues: z.boolean().default(true),
       })
-      .default({ provider: 'github', baseBranch: 'main' }),
+      .default({ provider: 'github', baseBranch: 'main', issues: true }),
     defaults: z
       .object({
         line: nonEmptyTrimmed.default('standard'),

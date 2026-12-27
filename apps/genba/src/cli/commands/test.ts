@@ -69,22 +69,30 @@ export const runTestPr = async (
       title: `${TEST_PR_TITLE} (updated)`,
       draft: true,
     });
-    const andon = {
-      cwd: worktree,
-      orderSlug: `test-genba-${id}`,
-      title: TEST_ISSUE_TITLE,
-      body: sections,
-    };
-    const issue = await forge.upsertAndonIssue(andon);
-    deps.err(`opened ${issue.url}`);
-    const reused = await forge.upsertAndonIssue({
-      ...andon,
-      title: `${TEST_ISSUE_TITLE} (updated)`,
-    });
-    for (const result of [pr, updated, issue, reused]) {
+    const results = [pr, updated];
+    let issueUrl: string | null = null;
+    let duplicate = updated.number !== pr.number;
+    if (manifest.git.issues) {
+      const andon = {
+        cwd: worktree,
+        orderSlug: `test-genba-${id}`,
+        title: TEST_ISSUE_TITLE,
+        body: sections,
+      };
+      const issue = await forge.upsertAndonIssue(andon);
+      deps.err(`opened ${issue.url}`);
+      const reused = await forge.upsertAndonIssue({
+        ...andon,
+        title: `${TEST_ISSUE_TITLE} (updated)`,
+      });
+      results.push(issue, reused);
+      issueUrl = issue.url;
+      duplicate = duplicate || reused.number !== issue.number;
+    }
+    for (const result of results) {
       for (const warning of result.warnings) deps.err(warning);
     }
-    if (updated.number !== pr.number || reused.number !== issue.number) {
+    if (duplicate) {
       throw new CliError('an update opened a duplicate: close both copies');
     }
     deps.out(
@@ -93,14 +101,16 @@ export const runTestPr = async (
             {
               url: pr.url,
               number: pr.number,
-              issueUrl: issue.url,
+              issueUrl,
               branch,
               title: TEST_PR_TITLE,
             },
             null,
             2,
           )
-        : `updated ${pr.url} and ${issue.url}: close both, delete branch ${branch}`,
+        : issueUrl === null
+          ? `updated ${pr.url}: close it, delete branch ${branch}`
+          : `updated ${pr.url} and ${issueUrl}: close both, delete branch ${branch}`,
     );
     return EXIT.ok;
   } finally {
