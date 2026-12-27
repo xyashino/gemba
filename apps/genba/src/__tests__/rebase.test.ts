@@ -268,6 +268,12 @@ const stubForge = (prs: Record<number, PrInfo>): ForgePort => ({
   },
   getPrStatus: async (_cwd, prNumber) => prs[prNumber]!.state,
   getPrInfo: async (_cwd, prNumber) => prs[prNumber]!,
+  getPrDetails: async () => {
+    throw new Error('unused');
+  },
+  mergePr: async () => {
+    throw new Error('unused');
+  },
   getPrChecks: async () => [],
   checkAuth: async () => true,
 });
