@@ -1,6 +1,7 @@
 import { View, div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { checking, exec, props, run, spaces, theme, window } from 'herdr';
+import { isSafeHttpUrl, renderPrPreview } from './pr-preview.js';
 
 const REFRESH_MS = 10000;
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -218,6 +219,8 @@ export default class GenbaDashboard extends View {
     this.incidents = [];
     this.stats = null;
     this.version = null;
+    this.prPreview = null;
+    this.previewFocus = null;
   }
 
   target() {
@@ -482,6 +485,187 @@ export default class GenbaDashboard extends View {
       },
       { ...opts, danger: opts.danger || armed, active: armed && !opts.danger },
     );
+  }
+
+  openPrPreview(order, cx) {
+    if (!this.previewFocus && typeof cx?.focus_handle === 'function') {
+      this.previewFocus = cx.focus_handle();
+    }
+    this.prPreview = {
+      slug: order.slug,
+      status: order.status,
+      prUrl: order.prUrl ?? null,
+      loading: true,
+      error: null,
+      notice: null,
+      data: null,
+      mergeMethod: 'squash',
+      confirmingMerge: false,
+    };
+    this.previewFocus?.focus();
+    this.loadPrPreview(order.slug, cx);
+  }
+
+  loadPrPreview(slug, cx) {
+    if (!this.prPreview || this.prPreview.slug !== slug) return;
+    this.prPreview.loading = true;
+    this.prPreview.error = null;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.runGenba(['pr', 'view', slug, '--json'], 30000);
+        if (!this.prPreview || this.prPreview.slug !== slug) return;
+        if (res.code !== 0) {
+          const msg = `${res.stderr}${res.stdout}`.trim();
+          throw new Error(msg || `genba pr view exited ${res.code}`);
+        }
+        const parsed = parseJson(res.stdout);
+        if (!parsed || !parsed.pr) {
+          throw new Error('Failed to parse genba pr view --json output');
+        }
+        this.prPreview.data = parsed;
+        this.prPreview.prUrl = parsed.pr.url ?? this.prPreview.prUrl;
+      } catch (err) {
+        if (this.prPreview && this.prPreview.slug === slug) {
+          this.prPreview.error =
+            err instanceof Error ? err.message : String(err);
+        }
+      } finally {
+        if (this.prPreview && this.prPreview.slug === slug) {
+          this.prPreview.loading = false;
+        }
+        taskCx.notify();
+      }
+    });
+  }
+
+  closePrPreview(cx) {
+    this.prPreview = null;
+    cx.notify();
+  }
+
+  setPreviewMergeMethod(method, cx) {
+    if (!this.prPreview) return;
+    this.prPreview.mergeMethod = method;
+    this.prPreview.confirmingMerge = false;
+    cx.notify();
+  }
+
+  cancelPreviewMerge(cx) {
+    if (!this.prPreview) return;
+    this.prPreview.confirmingMerge = false;
+    cx.notify();
+  }
+
+  triggerPreviewMerge(cx) {
+    if (!this.prPreview || this.busy) return;
+    if (!this.prPreview.confirmingMerge) {
+      this.prPreview.confirmingMerge = true;
+      this.prPreview.error = null;
+      cx.notify();
+      return;
+    }
+    const { slug, mergeMethod } = this.prPreview;
+    this.busy = `Merge ${slug}`;
+    this.prPreview.confirmingMerge = false;
+    this.prPreview.error = null;
+    this.prPreview.notice = null;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.runGenba(
+          ['pr', 'merge', slug, '--method', mergeMethod, '--json'],
+          30000,
+        );
+        if (res.code !== 0) {
+          const msg = `${res.stderr}${res.stdout}`.trim();
+          throw new Error(msg || `Merge failed (exit ${res.code})`);
+        }
+        this.busy = null;
+        this.notice = `Merged ${slug} (${mergeMethod})`;
+        this.prPreview = null;
+        this.refresh(taskCx);
+      } catch (err) {
+        this.busy = null;
+        if (this.prPreview && this.prPreview.slug === slug) {
+          this.prPreview.error =
+            err instanceof Error ? err.message : String(err);
+        } else {
+          this.error = err instanceof Error ? err.message : String(err);
+        }
+        taskCx.notify();
+      }
+    });
+  }
+
+  triggerPreviewRebase(cx) {
+    if (!this.prPreview || this.busy) return;
+    const { slug } = this.prPreview;
+    this.busy = `Rebase ${slug}`;
+    this.prPreview.error = null;
+    this.prPreview.notice = null;
+    this.prPreview.confirmingMerge = false;
+    cx.notify();
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await this.runGenba(['rebase', slug, '--json'], 60000);
+        const parsed = parseJson(res.stdout);
+        const entry = Array.isArray(parsed?.entries) ? parsed.entries[0] : null;
+        if (res.code !== 0) {
+          const msg =
+            entry?.reason ??
+            (`${res.stderr}${res.stdout}`.trim() ||
+              `Rebase failed (exit ${res.code})`);
+          throw new Error(msg);
+        }
+        this.busy = null;
+        if (this.prPreview && this.prPreview.slug === slug) {
+          this.prPreview.notice = entry?.status
+            ? `Rebase: ${entry.status}${entry.reason ? ` (${entry.reason})` : ''}`
+            : 'Rebase complete';
+          this.loadPrPreview(slug, taskCx);
+        }
+        this.refresh(taskCx);
+      } catch (err) {
+        this.busy = null;
+        if (this.prPreview && this.prPreview.slug === slug) {
+          this.prPreview.error =
+            err instanceof Error ? err.message : String(err);
+        } else {
+          this.error = err instanceof Error ? err.message : String(err);
+        }
+        taskCx.notify();
+      }
+    });
+  }
+
+  openPreviewUrl(url, cx) {
+    if (!isSafeHttpUrl(url)) return;
+    cx.spawn(async (taskCx) => {
+      try {
+        const res = await exec(
+          'sh',
+          [
+            '-c',
+            'command -v xdg-open >/dev/null && xdg-open "$1" || open "$1"',
+            '_',
+            url,
+          ],
+          { timeout: 5000 },
+        );
+        if (res.code !== 0 && this.prPreview) {
+          const msg = `${res.stderr}${res.stdout}`.trim();
+          this.prPreview.error = msg || `Failed to open URL (exit ${res.code})`;
+          taskCx.notify();
+        }
+      } catch (err) {
+        if (this.prPreview) {
+          this.prPreview.error =
+            err instanceof Error ? err.message : String(err);
+          taskCx.notify();
+        }
+      }
+    });
   }
 
   button(id, label, p, onClick, opts = {}) {
@@ -1054,6 +1238,9 @@ export default class GenbaDashboard extends View {
       order.status === 'running' ||
       order.status === 'blocked';
     const canRebase = order.status === 'delivered' && Boolean(order.prNumber);
+    const canPreview =
+      Boolean(order.prNumber) &&
+      (order.status === 'delivered' || order.status === 'blocked');
     return v_flex()
       .w_full()
       .flex_none()
@@ -1150,6 +1337,19 @@ export default class GenbaDashboard extends View {
                     .text_color(p.kin)
                     .child(`#${order.prNumber}`),
                 ),
+              )
+              .when(canPreview, (el) =>
+                el.child(
+                  this.button(
+                    `row-preview-pr-${order.slug}`,
+                    'Preview PR',
+                    p,
+                    (_e, cx) => {
+                      cx.stop_propagation();
+                      this.openPrPreview(order, cx);
+                    },
+                  ),
+                ),
               ),
           ),
       )
@@ -1200,6 +1400,16 @@ export default class GenbaDashboard extends View {
                   ),
                 )
                 .child(div().flex_1())
+                .when(canPreview, (row) =>
+                  row.child(
+                    this.button(
+                      `preview-pr-${order.slug}`,
+                      'Preview PR',
+                      p,
+                      (_e, cx) => this.openPrPreview(order, cx),
+                    ),
+                  ),
+                )
                 .when(canRebase, (row) =>
                   row.child(
                     this.button(
@@ -1959,6 +2169,9 @@ export default class GenbaDashboard extends View {
                       : this.renderStats(p),
               ),
           ),
+      )
+      .when(Boolean(this.prPreview), (el) =>
+        el.child(renderPrPreview(this, p)),
       );
   }
 }
