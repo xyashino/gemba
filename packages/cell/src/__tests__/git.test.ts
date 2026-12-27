@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createGitAdapter } from '../probes.ts';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { tempDir } from './support/stub-bin.ts';
 
 const git = (cwd: string, ...args: string[]): string =>

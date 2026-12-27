@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createPidFile } from '@repo/host/fs/pid-file';
-import { createProcessAdapter } from '@repo/host/process/spawn';
-import { createHerdrWorkspaces } from '@repo/host/herdr-workspaces';
-import { ensurePrivateDir } from '@repo/host/fs/private-dir';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
+import { createPidFile } from '@repo/os-kit/fs/pid-file';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
+import { createHerdrWorkspaces } from '@repo/os-kit/herdr-workspaces';
+import { ensurePrivateDir } from '@repo/os-kit/fs/private-dir';
 import {
   ADDR_FILE,
   CLI_TOKEN_FILE,

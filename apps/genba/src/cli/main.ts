@@ -1,13 +1,11 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import {
   createForgeRouter,
   createGitAdapter,
   createRunnerCatalog,
 } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { selfCommand } from '@repo/host/process/self';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { selfCommand } from '@repo/os-kit/process/self';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { INCIDENT_RESOLUTIONS } from '@repo/contracts/enums';
 import { EXIT } from '../domain/exit-codes.ts';
 import { PORT_ENV, portOf } from '@repo/line/runtime-paths';
@@ -393,9 +391,6 @@ const depsOf = (): CliDeps => {
     sourceDir:
       typeof GENBA_SOURCE_DIR === 'string' ? GENBA_SOURCE_DIR || null : null,
     binaryPath: process.execPath,
-    fs: createNodeFs(),
-    readTextIfPresent: (path) =>
-      existsSync(path) ? readFileSync(path, 'utf8') : undefined,
     git,
     process: processes,
     catalog: createRunnerCatalog(),
@@ -407,7 +402,6 @@ const depsOf = (): CliDeps => {
       }),
     out: (text) => console.log(text),
     err: (text) => console.error(text),
-    realpath: realpathSync,
     isTTY: Boolean(process.stdout.isTTY),
     onSignal: (signal, handler) => {
       process.on(signal, handler);

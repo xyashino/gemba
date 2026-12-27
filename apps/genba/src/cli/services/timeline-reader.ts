@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CELLS_DIR,
@@ -7,11 +8,11 @@ import {
 } from '@repo/line/cells';
 import { parseTimelineLine, matchesFilter } from '@repo/line/timeline';
 import type { TimelineEntry, TimelineFilter } from '@repo/line/timeline';
-import type { FsPort } from '@repo/host/ports/fs.port';
+import { listSorted } from '../fs.ts';
 
-const linesOf = async (fs: FsPort, path: string): Promise<string[]> => {
+const linesOf = (path: string): string[] => {
   try {
-    return (await fs.readText(path)).split('\n').filter(Boolean);
+    return readFileSync(path, 'utf8').split('\n').filter(Boolean);
   } catch {
     // The Cell may be removed between the listing and the read.
     return [];
@@ -19,22 +20,17 @@ const linesOf = async (fs: FsPort, path: string): Promise<string[]> => {
 };
 
 export const timelineReader = (
-  fs: FsPort,
   root: string,
   filter: TimelineFilter,
 ): (() => Promise<TimelineEntry[]>) => {
   let seen = new Set<string>();
   return async () => {
     const cellsDir = join(root, CELLS_DIR);
-    if (!(await fs.exists(cellsDir))) return [];
-    const cells = (await fs.list(cellsDir)).filter(isCellId);
-    const lines = (
-      await Promise.all(
-        cells
-          .flatMap((cellId) => [crashPathOf(cellId), timelinePathOf(cellId)])
-          .map((path) => linesOf(fs, join(root, path))),
-      )
-    ).flat();
+    if (!existsSync(cellsDir)) return [];
+    const cells = listSorted(cellsDir).filter(isCellId);
+    const lines = cells
+      .flatMap((cellId) => [crashPathOf(cellId), timelinePathOf(cellId)])
+      .flatMap((path) => linesOf(join(root, path)));
     const fresh = lines.filter((line) => !seen.has(line));
     const entries = fresh
       .map(parseTimelineLine)

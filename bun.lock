@@ -25,8 +25,8 @@
         "@repo/cell": "workspace:*",
         "@repo/contracts": "workspace:*",
         "@repo/factory": "workspace:*",
-        "@repo/host": "workspace:*",
         "@repo/line": "workspace:*",
+        "@repo/os-kit": "workspace:*",
         "@repo/runners": "workspace:*",
         "yaml": "catalog:",
         "zod": "catalog:",
@@ -47,8 +47,8 @@
       "dependencies": {
         "@repo/contracts": "workspace:*",
         "@repo/forge": "workspace:*",
-        "@repo/host": "workspace:*",
         "@repo/line": "workspace:*",
+        "@repo/os-kit": "workspace:*",
         "@repo/prompt": "workspace:*",
         "@repo/runners": "workspace:*",
         "zod": "catalog:",
@@ -132,8 +132,8 @@
         "@repo/contract-kit": "workspace:*",
         "@repo/contracts": "workspace:*",
         "@repo/eda": "workspace:*",
-        "@repo/host": "workspace:*",
         "@repo/line": "workspace:*",
+        "@repo/os-kit": "workspace:*",
         "@repo/sqlite-kit": "workspace:*",
         "drizzle-orm": "catalog:",
         "hono": "catalog:",
@@ -154,23 +154,7 @@
       "name": "@repo/forge",
       "version": "0.0.0",
       "dependencies": {
-        "@repo/host": "workspace:*",
-        "zod": "catalog:",
-      },
-      "devDependencies": {
-        "@repo/eslint-config": "workspace:*",
-        "@repo/typescript-config": "workspace:*",
-        "@types/bun": "catalog:",
-        "@types/node": "catalog:",
-        "eslint": "catalog:",
-        "typescript": "catalog:",
-        "vitest": "catalog:",
-      },
-    },
-    "packages/host": {
-      "name": "@repo/host",
-      "version": "0.0.0",
-      "dependencies": {
+        "@repo/os-kit": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -213,10 +197,26 @@
       },
       "devDependencies": {
         "@repo/eslint-config": "workspace:*",
-        "@repo/host": "workspace:*",
+        "@repo/os-kit": "workspace:*",
         "@repo/typescript-config": "workspace:*",
         "@types/node": "catalog:",
         "@vitest/coverage-v8": "catalog:",
+        "eslint": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/os-kit": {
+      "name": "@repo/os-kit",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@repo/eslint-config": "workspace:*",
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
         "eslint": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -243,7 +243,7 @@
       "name": "@repo/runners",
       "version": "0.0.0",
       "dependencies": {
-        "@repo/host": "workspace:*",
+        "@repo/os-kit": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -394,11 +394,11 @@
 
     "@repo/genba": ["@repo/genba@workspace:apps/genba"],
 
-    "@repo/host": ["@repo/host@workspace:packages/host"],
-
     "@repo/line": ["@repo/line@workspace:packages/line"],
 
     "@repo/nitpick": ["@repo/nitpick@workspace:packages/nitpick"],
+
+    "@repo/os-kit": ["@repo/os-kit@workspace:packages/os-kit"],
 
     "@repo/prompt": ["@repo/prompt@workspace:packages/prompt"],
 

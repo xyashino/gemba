@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { healthContract } from '@repo/contracts/factory.contract';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ import {
 } from '@repo/cell/ports/loopback-api.port';
 import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
 import type { CliDeps } from './context.ts';
-import { CliError, realpathOf, repoRootOf } from './context.ts';
+import { CliError, repoRootOf } from './context.ts';
 
 const BOOT_TIMEOUT_MS = 15_000;
 const POLL_MS = 100;
@@ -74,17 +75,17 @@ const targetOf = async (
     return { url: daemonUrlOf(deps.port), port: deps.port };
   }
   const addrPath = join(stateDirOf(root), ADDR_FILE);
-  if (!(await deps.fs.exists(addrPath))) return null;
-  return parseAddrTarget(await deps.fs.readText(addrPath));
+  if (!existsSync(addrPath)) return null;
+  return parseAddrTarget(readFileSync(addrPath, 'utf8'));
 };
 
 export const findDaemon = async (deps: CliDeps): Promise<DaemonLink | null> => {
-  const root = realpathOf(deps, await repoRootOf(deps));
+  const root = realpathSync(await repoRootOf(deps));
   const target = await targetOf(deps, root);
   if (target === null) return null;
   const tokenPath = join(stateDirOf(root), CLI_TOKEN_FILE);
-  const token = (await deps.fs.exists(tokenPath))
-    ? (await deps.fs.readText(tokenPath)).trim()
+  const token = existsSync(tokenPath)
+    ? readFileSync(tokenPath, 'utf8').trim()
     : 'none';
   const api = createLoopbackApi({ url: target.url, token });
   try {
@@ -113,7 +114,7 @@ export const requireDaemon = async (deps: CliDeps): Promise<DaemonLink> => {
 export const ensureDaemon = async (deps: CliDeps): Promise<DaemonLink> => {
   const running = await findDaemon(deps);
   if (running !== null) return running;
-  const root = realpathOf(deps, await repoRootOf(deps));
+  const root = realpathSync(await repoRootOf(deps));
   const logPath = join(root, DATA_DIR, 'logs', 'daemon.log');
   await deps.git.excludeLocally(root, `${DATA_DIR}/`);
   const [command = '', ...prefix] = deps.selfCommand;
@@ -135,9 +136,7 @@ export const ensureDaemon = async (deps: CliDeps): Promise<DaemonLink> => {
     });
     if (link !== null) return link;
   }
-  const log = (await deps.fs.exists(logPath))
-    ? await deps.fs.readText(logPath)
-    : '';
+  const log = existsSync(logPath) ? readFileSync(logPath, 'utf8') : '';
   throw new CliError(
     `the genba daemon did not start\n${log.slice(-LOG_TAIL_CHARS)}`,
   );

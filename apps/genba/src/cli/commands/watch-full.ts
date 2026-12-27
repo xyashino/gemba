@@ -22,7 +22,7 @@ export const runWatchFull = async (
     throw new CliError(`--cell takes a name like cell-1, found ${filter.cell}`);
   }
   const root = await repoRootOf(deps);
-  const read = timelineReader(deps.fs, root, filter);
+  const read = timelineReader(root, filter);
   const color = isTtyOf(deps);
   const stop = new AbortController();
   const off = onSignalOf(deps, 'SIGINT', () => stop.abort());

@@ -15,6 +15,6 @@ export default defineConfig({
     environment: 'node',
     include: ['src/__e2e__/**/*.test.ts'],
     fileParallelism: false,
-    globalSetup: '../../packages/host/src/__tests__/support/temp-root.ts',
+    globalSetup: '../../packages/os-kit/src/__tests__/support/temp-root.ts',
   },
 });

@@ -1,11 +1,10 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseRepoManifest } from '@repo/line/manifest';
 import type { RepoManifest } from '@repo/line/manifest';
 import { MANIFEST_PATH } from '@repo/line/runtime-paths';
 import type { ForgePort, GitPort, RunnerCatalogPort } from '@repo/cell/probes';
-import type { FsPort } from '@repo/host/ports/fs.port';
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 
 export type CliDeps = {
   cwd: string;
@@ -15,16 +14,12 @@ export type CliDeps = {
   buildCommit: string | null;
   sourceDir: string | null;
   binaryPath: string;
-  fs: FsPort;
-  /** line files are read while the queue is being changed, which cannot wait */
-  readTextIfPresent: (path: string) => string | undefined;
   git: GitPort;
   process: ProcessPort;
   catalog: RunnerCatalogPort;
   forgeOf: (manifest: RepoManifest) => ForgePort;
   out: (text: string) => void;
   err: (text: string) => void;
-  realpath?: (path: string) => string;
   isTTY?: boolean;
   onSignal?: (signal: NodeJS.Signals, handler: () => void) => () => void;
   installBinary?: (builtPath: string, targetPath: string) => Promise<void>;
@@ -32,9 +27,6 @@ export type CliDeps = {
 
 /** A problem the user can fix: printed without a stack trace. */
 export class CliError extends Error {}
-
-export const realpathOf = (deps: CliDeps, path: string): string =>
-  (deps.realpath ?? realpathSync)(path);
 
 export const isTtyOf = (deps: CliDeps): boolean =>
   deps.isTTY ?? Boolean(process.stdout.isTTY);
@@ -67,11 +59,11 @@ export const manifestOf = async (
   repoRoot: string,
 ): Promise<RepoManifest> => {
   const path = join(repoRoot, MANIFEST_PATH);
-  if (!(await deps.fs.exists(path))) {
+  if (!existsSync(path)) {
     throw new CliError(`${MANIFEST_PATH} is missing: run \`genba init\``);
   }
   try {
-    return parseRepoManifest(JSON.parse(await deps.fs.readText(path)), {
+    return parseRepoManifest(JSON.parse(readFileSync(path, 'utf8')), {
       cliVersion: deps.version,
     });
   } catch (error) {

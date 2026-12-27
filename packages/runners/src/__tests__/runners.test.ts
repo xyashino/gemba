@@ -315,7 +315,7 @@ describe('runner output', () => {
     const claudeLog =
       'Resume this session with:\nclaude --resume e0db879c-69c3-4646-9056-ef0c399a92e6\n';
     const agyLog =
-      'Resume with -c (or command below):\nagy --conversation=74268e21-ae4f-4727-a815-1d5e73dc94fb\n';
+      'Resume with -c (or command below):\nagy --conversation=00000000-0000-4000-8000-000000000001\n';
 
     expect(catalog.parseOutput('claude', claudeLog)).toEqual({
       session: {
@@ -325,8 +325,8 @@ describe('runner output', () => {
     });
     expect(catalog.parseOutput('antigravity', agyLog)).toEqual({
       session: {
-        id: '74268e21-ae4f-4727-a815-1d5e73dc94fb',
-        command: 'agy --conversation=74268e21-ae4f-4727-a815-1d5e73dc94fb',
+        id: '00000000-0000-4000-8000-000000000001',
+        command: 'agy --conversation=00000000-0000-4000-8000-000000000001',
       },
     });
   });

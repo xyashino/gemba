@@ -14,6 +14,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     exclude: [...configDefaults.exclude, 'src/__e2e__/**'],
-    globalSetup: '../../packages/host/src/__tests__/support/temp-root.ts',
+    globalSetup: '../../packages/os-kit/src/__tests__/support/temp-root.ts',
   },
 });

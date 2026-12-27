@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPidFile } from '@repo/host/fs/pid-file';
-import { createHerdrWorkspaces } from '@repo/host/herdr-workspaces';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
+import { createPidFile } from '@repo/os-kit/fs/pid-file';
+import { createHerdrWorkspaces } from '@repo/os-kit/herdr-workspaces';
 import { orderBranchOf } from '@repo/line/branch';
 import { onceIdOf } from '@repo/line/cells';
 import { orderSlugOf } from '@repo/line/order';
@@ -17,14 +19,9 @@ import { createLoopbackApi } from '@repo/cell/adapters/http/loopback-api';
 import { cellDepsOf } from '@repo/cell/deps';
 import { runCellLoop } from '@repo/cell/loop';
 import { EMBEDDED_URL, createEmbeddedFactory } from '@repo/factory/embedded';
-import {
-  CliError,
-  isTtyOf,
-  onSignalOf,
-  realpathOf,
-  repoRootOf,
-} from '../cli/context.ts';
+import { CliError, isTtyOf, onSignalOf, repoRootOf } from '../cli/context.ts';
 import type { CliDeps } from '../cli/context.ts';
+import { readTextIfPresent } from '../cli/fs.ts';
 import { readOrders } from '../cli/services/orders-reader.ts';
 import { timelineReader } from '../cli/services/timeline-reader.ts';
 import { EXIT } from '../domain/exit-codes.ts';
@@ -56,7 +53,6 @@ type RunOptions = {
 
 // Read once, so editing a line file cannot change a run midway.
 const readOnce = (
-  deps: CliDeps,
   root: string,
   fallbackLine?: { name: string; text: string },
 ) => {
@@ -65,7 +61,7 @@ const readOnce = (
     const full = join(root, path);
     if (!read.has(full)) {
       const text =
-        deps.readTextIfPresent(full) ??
+        readTextIfPresent(full) ??
         (fallbackLine !== undefined && path === linePathOf(fallbackLine.name)
           ? fallbackLine.text
           : undefined);
@@ -102,10 +98,10 @@ const slugFlagOf = (value: string): string => {
   return slug;
 };
 
-const lineFlagOf = (deps: CliDeps, root: string, name: string): string => {
+const lineFlagOf = (root: string, name: string): string => {
   if (
     !isAssetName(name) ||
-    deps.readTextIfPresent(join(root, linePathOf(name))) === undefined
+    readTextIfPresent(join(root, linePathOf(name))) === undefined
   ) {
     throw new CliError(`--line "${name}": ${linePathOf(name)} does not exist`);
   }
@@ -130,7 +126,7 @@ const startTimelineStream = (
   cellId: string,
 ) => {
   const color = isTtyOf(deps);
-  const read = timelineReader(deps.fs, root, { cell: cellId });
+  const read = timelineReader(root, { cell: cellId });
   const print = async (): Promise<void> => {
     for (const entry of await read()) deps.out(renderEntry(entry, color));
   };
@@ -179,7 +175,7 @@ export const runOrderOnce = async (
   order: ParsedOrder,
   options?: RunOptions,
 ): Promise<number> => {
-  const root = realpathOf(deps, await repoRootOf(deps));
+  const root = realpathSync(await repoRootOf(deps));
   const dataDir = join(root, DATA_DIR);
   await deps.git.excludeLocally(root, `${DATA_DIR}/`);
   const lock = createPidFile(`once-${order.slug}.lock`);
@@ -210,9 +206,9 @@ export const runOrderOnce = async (
     }
     const factory = createEmbeddedFactory({
       cellId,
-      readRepo: readOnce(deps, root, options?.fallbackLine),
+      readRepo: readOnce(root, options?.fallbackLine),
       homes: {
-        fs: deps.fs,
+        fs: createNodeFs(),
         workspaces,
         repoRoot: root,
         selfCommand: deps.selfCommand,
@@ -274,13 +270,11 @@ export const runOnce = async (
   path: string,
   options: OnceOptions,
 ): Promise<number> => {
-  const root = realpathOf(deps, await repoRootOf(deps));
+  const root = realpathSync(await repoRootOf(deps));
   const slug =
     options.slug === undefined ? undefined : slugFlagOf(options.slug);
   const line =
-    options.line === undefined
-      ? undefined
-      : lineFlagOf(deps, root, options.line);
+    options.line === undefined ? undefined : lineFlagOf(root, options.line);
   const baseRef =
     options.base === undefined
       ? undefined

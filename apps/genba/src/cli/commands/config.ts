@@ -1,4 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeTextFile } from '@repo/os-kit/fs/write-text';
 import { migrateManifestConfig, parseRepoManifest } from '@repo/line/manifest';
 import { MANIFEST_PATH } from '@repo/line/runtime-paths';
 import { EXIT } from '#domain/exit-codes.ts';
@@ -27,12 +29,12 @@ export const runConfigMigrate = async (
 ): Promise<number> => {
   const root = await repoRootOf(deps);
   const configPath = join(root, MANIFEST_PATH);
-  if (!(await deps.fs.exists(configPath))) {
+  if (!existsSync(configPath)) {
     throw new CliError(`${MANIFEST_PATH} is missing: run \`genba init\``);
   }
   let raw: unknown;
   try {
-    raw = JSON.parse(await deps.fs.readText(configPath));
+    raw = JSON.parse(readFileSync(configPath, 'utf8'));
   } catch (error) {
     throw new CliError(
       `${MANIFEST_PATH} is invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
@@ -48,7 +50,7 @@ export const runConfigMigrate = async (
     );
   }
   if (migrated.changed && !dryRun) {
-    await deps.fs.writeText(
+    await writeTextFile(
       configPath,
       `${JSON.stringify(migrated.config, null, 2)}\n`,
     );

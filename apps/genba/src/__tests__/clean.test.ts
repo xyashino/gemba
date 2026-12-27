@@ -12,8 +12,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrderType, PrOutcome } from '@repo/contracts/enums';
 import { createGitAdapter } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { orderBranchOf } from '@repo/line/branch';
 import { orderRunsDirOf, runSummaryPathOf } from '@repo/line/cells';
 import { WORKTREES_DIR } from '@repo/line/runtime-paths';
@@ -152,8 +151,6 @@ const depsOf = (
     buildCommit: null,
     sourceDir: null,
     binaryPath: process.execPath,
-    fs: createNodeFs(),
-    readTextIfPresent: () => undefined,
     git: createGitAdapter(processes),
     process: processes,
     catalog: {} as CliDeps['catalog'],

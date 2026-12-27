@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createNodeFs } from '@repo/host/fs/node-fs';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { createForge } from '../client.ts';
 import { ForgeError } from '../types.ts';
 import type {

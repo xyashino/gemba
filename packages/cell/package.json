@@ -20,7 +20,7 @@
   "dependencies": {
     "@repo/contracts": "workspace:*",
     "@repo/forge": "workspace:*",
-    "@repo/host": "workspace:*",
+    "@repo/os-kit": "workspace:*",
     "@repo/line": "workspace:*",
     "@repo/prompt": "workspace:*",
     "@repo/runners": "workspace:*",

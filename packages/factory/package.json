@@ -19,7 +19,7 @@
     "@repo/contract-kit": "workspace:*",
     "@repo/contracts": "workspace:*",
     "@repo/eda": "workspace:*",
-    "@repo/host": "workspace:*",
+    "@repo/os-kit": "workspace:*",
     "@repo/line": "workspace:*",
     "@repo/sqlite-kit": "workspace:*",
     "drizzle-orm": "catalog:",

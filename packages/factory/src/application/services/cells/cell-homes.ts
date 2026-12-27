@@ -10,8 +10,8 @@ import {
 import { parseRepoManifest } from '@repo/line/manifest';
 import { DATA_DIR, MANIFEST_PATH } from '@repo/line/runtime-paths';
 import { timelineLineOf } from '@repo/line/timeline';
-import type { FsPort } from '@repo/host/ports/fs.port';
-import type { WorkspacePort } from '@repo/host/ports/workspace.port';
+import type { FsPort } from '@repo/os-kit/ports/fs.port';
+import type { WorkspacePort } from '@repo/os-kit/ports/workspace.port';
 
 export type CellHomes = {
   /** a fresh log and workspace; after a crash the old log is kept */

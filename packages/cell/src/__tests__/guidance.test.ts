@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createNodeFs } from '@repo/host/fs/node-fs';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { resolveGuidance, skillIndexOf } from '../domain/guidance.ts';
 import type { GuidanceEntry } from '../domain/guidance.ts';
 import { rulePathsOf } from '@repo/line/runtime-paths';

@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createNodeFs } from '@repo/host/fs/node-fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CliDeps } from '../cli/context.ts';
 import { runCli } from '../cli/main.ts';
@@ -22,8 +21,6 @@ const makeDeps = (
   buildCommit: null,
   sourceDir: null,
   binaryPath: 'genba',
-  fs: createNodeFs(),
-  readTextIfPresent: () => undefined,
   git: {} as CliDeps['git'],
   process: {} as CliDeps['process'],
   catalog: {} as CliDeps['catalog'],
@@ -112,7 +109,7 @@ describe('timelineReader', () => {
   it('returns empty array when cells directory does not exist', async () => {
     const root = mkdtempSync(join(tmpdir(), 'genba-timeline-missing-'));
     tempDirs.push(root);
-    const read = timelineReader(createNodeFs(), root, {});
+    const read = timelineReader(root, {});
 
     await expect(read()).resolves.toEqual([]);
   });
