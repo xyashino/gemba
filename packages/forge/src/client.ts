@@ -1,5 +1,5 @@
-import type { FsPort } from '@repo/host/ports/fs.port';
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import type { FsPort } from '@repo/os-kit/ports/fs.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { detectForgeRemote } from './detect.ts';
 import { createGhClient } from './gh.ts';
 import { createGitClient } from './git.ts';

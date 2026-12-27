@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PrOutcome } from '@repo/contracts/enums';
 import type { ForgePort } from '@repo/cell/probes';
@@ -8,6 +9,7 @@ import { parseRunSummary } from '@repo/line/memory';
 import type { RunSummary } from '@repo/line/memory';
 import { WORKTREES_DIR, toPosixPath } from '@repo/line/runtime-paths';
 import type { CliDeps } from '../context.ts';
+import { listSorted } from '../fs.ts';
 import { mapLimit } from './concurrency.ts';
 
 const PR_STATUS_CONCURRENCY = 4;
@@ -41,9 +43,9 @@ const hasUncommittedWork = async (
   deps: CliDeps,
   worktree: string,
 ): Promise<boolean> => {
-  if (!(await deps.fs.exists(worktree))) return false;
+  if (!existsSync(worktree)) return false;
   // Without its own .git, git status would report the enclosing repo.
-  if (!(await deps.fs.exists(join(worktree, '.git')))) return true;
+  if (!existsSync(join(worktree, '.git'))) return true;
   const status = await deps.process.run(
     'git',
     ['status', '--porcelain', '--ignored'],
@@ -93,14 +95,13 @@ const tipCommittedAt = async (
     : null;
 };
 
-const hasGenbaOwner = async (
-  deps: CliDeps,
+const hasGenbaOwner = (
   root: string,
   slug: string,
   runs: readonly RunRecord[],
-): Promise<boolean> =>
+): boolean =>
   runs.some((run) => run.summary.slug === slug) ||
-  (await deps.fs.exists(worktreeOf(root, slug)));
+  existsSync(worktreeOf(root, slug));
 
 const isFinishedPrBranch = async (
   deps: CliDeps,
@@ -149,17 +150,16 @@ export const loadRuns = async (
   forge: ForgePort,
 ): Promise<RunRecord[]> => {
   const runsRoot = join(root, RUNS_DIR);
-  if (!(await deps.fs.exists(runsRoot))) return [];
-  const orderIds = (await deps.fs.list(runsRoot)).sort();
-  const parsed = await Promise.all(
-    orderIds.map(async (orderId) => {
+  if (!existsSync(runsRoot)) return [];
+  const orderIds = listSorted(runsRoot);
+  const valid = orderIds
+    .map((orderId) => {
       const summaryPath = join(root, runSummaryPathOf(orderId));
-      if (!(await deps.fs.exists(summaryPath))) return null;
-      const summary = parseRunSummary(await deps.fs.readText(summaryPath));
+      if (!existsSync(summaryPath)) return null;
+      const summary = parseRunSummary(readFileSync(summaryPath, 'utf8'));
       return summary === null ? null : { orderId, summary };
-    }),
-  );
-  const valid = parsed.filter((entry) => entry !== null);
+    })
+    .filter((entry) => entry !== null);
   return mapLimit(
     valid,
     PR_STATUS_CONCURRENCY,
@@ -204,10 +204,7 @@ export const isRemovable = async (
   ) {
     return false;
   }
-  if (
-    entry.type !== null &&
-    !(await hasGenbaOwner(deps, root, entry.slug, runs))
-  ) {
+  if (entry.type !== null && !hasGenbaOwner(root, entry.slug, runs)) {
     return false;
   }
   if (await isFinishedPrBranch(deps, root, entry, runs)) return true;
@@ -220,7 +217,7 @@ export const removeOrder = async (
   entry: OrderBranch,
 ): Promise<void> => {
   const worktree = worktreeOf(root, entry.slug);
-  if (await deps.fs.exists(worktree)) {
+  if (existsSync(worktree)) {
     await deps.git.worktreeRemove(root, worktree);
   }
   await deps.git.deleteBranch(root, entry.branch);

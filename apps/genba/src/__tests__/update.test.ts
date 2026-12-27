@@ -14,9 +14,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from '@repo/cell/__tests__/support/stub-bin';
 import { createGitAdapter, createRunnerCatalog } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import type { ProcessPort, ProcessResult } from '@repo/host/ports/process.port';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import type {
+  ProcessPort,
+  ProcessResult,
+} from '@repo/os-kit/ports/process.port';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { EXIT } from '../domain/exit-codes.ts';
 import type { CliDeps } from '../cli/context.ts';
 import type { Health } from '../cli/daemon-link.ts';
@@ -246,8 +248,6 @@ const setup = async (script: Script = {}) => {
       script.buildCommit === undefined ? OLD_COMMIT : script.buildCommit,
     sourceDir: script.sourceDir === undefined ? source : script.sourceDir,
     binaryPath,
-    fs: createNodeFs(),
-    readTextIfPresent: () => undefined,
     git: { ...createGitAdapter(processes), excludeLocally: async () => {} },
     process: processes,
     catalog: createRunnerCatalog(async () => true),

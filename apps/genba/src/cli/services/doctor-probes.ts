@@ -1,4 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { BUILTIN_ROLES } from '@repo/cell/builtin/registry';
 import { guidanceKeyOf, resolveGuidance } from '@repo/cell/domain/guidance';
 import type { GuidanceEntry } from '@repo/cell/domain/guidance';
@@ -16,6 +18,7 @@ import {
   toPosixPath,
 } from '@repo/line/runtime-paths';
 import type { CliDeps } from '../context.ts';
+import { filesAt, listSorted } from '../fs.ts';
 import { mapLimit } from './concurrency.ts';
 
 const SHORT_SHA = 7;
@@ -80,9 +83,8 @@ export const lineChecks = async (
     name: 'lines and roles',
     detail,
   });
-  const read = (path: string): Promise<string> =>
-    deps.fs.readText(join(root, path));
-  const files = (await deps.fs.list(join(root, LINES_DIR))).filter((file) =>
+  const read = (path: string): string => readFileSync(join(root, path), 'utf8');
+  const files = listSorted(join(root, LINES_DIR)).filter((file) =>
     file.endsWith('.yml'),
   );
   if (files.length === 0) {
@@ -93,9 +95,7 @@ export const lineChecks = async (
   const lines: LineDefinition[] = [];
   for (const file of files) {
     try {
-      lines.push(
-        parseLine(await read(`${LINES_DIR}/${file}`), manifest.operators),
-      );
+      lines.push(parseLine(read(`${LINES_DIR}/${file}`), manifest.operators));
     } catch (error) {
       problems.push(`${file}: ${messageOf(error)}`);
     }
@@ -115,8 +115,8 @@ export const lineChecks = async (
   for (const role of roles) {
     try {
       const path = rolePathOf(role);
-      const parsed = (await deps.fs.exists(join(root, path)))
-        ? parseRole(await read(path), BUILTIN_ROLES)
+      const parsed = existsSync(join(root, path))
+        ? parseRole(read(path), BUILTIN_ROLES)
         : Object.hasOwn(BUILTIN_ROLES, role)
           ? parseRole(BUILTIN_ROLES[role as keyof typeof BUILTIN_ROLES])
           : (() => {
@@ -130,9 +130,11 @@ export const lineChecks = async (
       problems.push(`role ${role}: ${messageOf(error)}`);
     }
   }
-  const { files: present, missing } = await resolveGuidance(deps.fs, root, [
-    ...guidance.values(),
-  ]);
+  const { files: present, missing } = await resolveGuidance(
+    createNodeFs(),
+    root,
+    [...guidance.values()],
+  );
   const unverified = lines
     .filter((line) => checksOfLine(line).length === 0)
     .map((line) => line.name);
@@ -170,13 +172,13 @@ export const memoryCheck = async (
     return { level: 'ok', name: 'memory', detail: 'disabled' };
   }
   const memoryDir = manifest.memory.dir;
-  const files = (await deps.fs.filesAt(join(root, memoryDir))).filter((file) =>
+  const files = filesAt(join(root, memoryDir)).filter((file) =>
     file.endsWith('.md'),
   );
   if (files.length === 0) {
     return { level: 'ok', name: 'memory', detail: 'no memory pages' };
   }
-  const invalid = await memoryProblemsOf(deps.fs, root, memoryDir);
+  const invalid = await memoryProblemsOf(createNodeFs(), root, memoryDir);
   const stalePaths = await mapLimit(
     files,
     GIT_DIFF_CONCURRENCY,
@@ -184,7 +186,7 @@ export const memoryCheck = async (
       const path = toPosixPath(relative(root, file));
       const { paths, verifiedAt } = parseMemoryPage(
         path,
-        await deps.fs.readText(file),
+        readFileSync(file, 'utf8'),
       );
       if (!verifiedAt || !COMMIT_ID.test(verifiedAt) || paths.length === 0) {
         return null;
@@ -268,14 +270,14 @@ export const herdrCheck = async (
 };
 
 export const templateCheck = async (
-  deps: CliDeps,
+  _deps: CliDeps,
   root: string,
 ): Promise<DoctorCheck> => {
   const path = join(root, PR_TEMPLATE_PATH);
-  if (!(await deps.fs.exists(path))) {
+  if (!existsSync(path)) {
     return { level: 'ok', name: 'pr template', detail: 'built-in default' };
   }
-  const problems = templateProblemsOf(await deps.fs.readText(path));
+  const problems = templateProblemsOf(readFileSync(path, 'utf8'));
   return problems.length === 0
     ? { level: 'ok', name: 'pr template', detail: 'valid' }
     : { level: 'fail', name: 'pr template', detail: problems.join('; ') };
@@ -286,10 +288,7 @@ export const buildChecks = async (
   root: string,
 ): Promise<DoctorCheck[]> => {
   const { buildCommit } = deps;
-  if (
-    buildCommit === null ||
-    !(await deps.fs.exists(join(root, GENBA_ENTRY)))
-  ) {
+  if (buildCommit === null || !existsSync(join(root, GENBA_ENTRY))) {
     return [];
   }
   const { exitCode } = await deps.process.run(

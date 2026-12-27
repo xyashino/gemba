@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PrCheck } from '@repo/cell/domain/ci';
 import type { ForgePort } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { runChecks } from '../cli/commands/checks.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
@@ -103,8 +102,6 @@ const depsOf = (
   buildCommit: null,
   sourceDir: null,
   binaryPath: process.execPath,
-  fs: createNodeFs(),
-  readTextIfPresent: () => undefined,
   git: {} as CliDeps['git'],
   process: {
     ...createProcessAdapter(),

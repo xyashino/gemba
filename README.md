@@ -56,7 +56,7 @@ In this repo, `genba doctor` warns when the binary lags behind the checked out s
 - `packages/runners`: AI CLI runner adapters (`claude`, `antigravity`, `codex`, `copilot`, `cursor`, `opencode`) and `herdr` execution
 - `packages/contracts`: shared Zod HTTP/operator wire contracts and enums
 - `packages/line`: manifest, line YAML, orders, memory, secrets, and runtime paths
-- `packages/host`: process, filesystem, and workspace I/O shared by app, cell, and factory
+- `packages/os-kit`: process, filesystem, and workspace I/O shared by app, cell, and factory
 - `packages/contract-kit`: shared Zod contract field/reply helpers
 - `packages/sqlite-kit`: Bun SQLite + Drizzle DB & migration helpers
 - `packages/prompt`: typed frontmatter + Handlebars template renderer (`stage: sync` and `stage: runtime`)

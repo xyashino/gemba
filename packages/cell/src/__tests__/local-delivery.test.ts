@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
-import type { FsPort, LockPort } from '@repo/host/ports/fs.port';
+import type { FsPort, LockPort } from '@repo/os-kit/ports/fs.port';
 import { DELIVER_STATION, ESCALATE_STATION } from '@repo/line/stations';
 import type { RepoManifest } from '@repo/line/manifest';
 import type { LineDefinition } from '@repo/line/line';

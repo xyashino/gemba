@@ -5,8 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { tempDir } from '@repo/cell/__tests__/support/stub-bin';
 import { createGitAdapter } from '@repo/cell/probes';
-import { createNodeFs } from '@repo/host/fs/node-fs';
-import { createProcessAdapter } from '@repo/host/process/spawn';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { runDoctor } from '../cli/commands/doctor.ts';
 import type { CliDeps } from '../cli/context.ts';
 
@@ -82,8 +81,6 @@ const depsOf = (
     buildCommit: null,
     sourceDir: null,
     binaryPath: process.execPath,
-    fs: createNodeFs(),
-    readTextIfPresent: () => undefined,
     git: createGitAdapter(processes),
     process: processes,
     catalog: {} as CliDeps['catalog'],

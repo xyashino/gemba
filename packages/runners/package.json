@@ -12,7 +12,7 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
-    "@repo/host": "workspace:*",
+    "@repo/os-kit": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

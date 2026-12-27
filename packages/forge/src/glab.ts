@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { TITLE_LIMIT, composeBody, fitTitle, resolveMarkers } from './body.ts';
 import {
   ARG_BYTES_LIMIT,

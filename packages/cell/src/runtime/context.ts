@@ -14,7 +14,7 @@ import {
   rolePathOf,
 } from '@repo/line/runtime-paths';
 import type { ForgePort } from '../ports/forge.port.ts';
-import type { FsPort, LockPort } from '@repo/host/ports/fs.port';
+import type { FsPort, LockPort } from '@repo/os-kit/ports/fs.port';
 import type { GitPort } from '../ports/git.port.ts';
 import type {
   OperatorEndpointPort,

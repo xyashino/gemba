@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createSystemClock } from '@repo/host/process/system-clock';
+import { createSystemClock } from '@repo/os-kit/process/system-clock';
 import { createEdaEventBus } from '../adapters/eda/event-bus.adapter.ts';
 import { createSqliteStore } from '../adapters/sqlite/store.ts';
 import type { CreateTransport } from '../adapters/hono/types.ts';

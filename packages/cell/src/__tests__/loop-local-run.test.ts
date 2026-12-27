@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
-import type { FsPort, LockPort } from '@repo/host/ports/fs.port';
+import type { FsPort, LockPort } from '@repo/os-kit/ports/fs.port';
 import { orderRunsDirOf } from '@repo/line/cells';
 import { DELIVER_STATION, ESCALATE_STATION } from '@repo/line/stations';
 import { runCellLoop } from '../runtime/loop.ts';

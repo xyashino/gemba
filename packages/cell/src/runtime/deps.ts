@@ -4,13 +4,13 @@ import type {
 } from '@repo/contracts/factory.contract';
 import { createGitClient } from '@repo/forge/git';
 import { createForgeRouter } from '../adapters/forge/forge.ts';
-import { createFileLock } from '@repo/host/fs/lock';
-import { createNodeFs } from '@repo/host/fs/node-fs';
+import { createFileLock } from '@repo/os-kit/fs/lock';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { redactSecrets } from '@repo/line/secrets';
 import { createLoopbackEndpoint } from '../adapters/operator-endpoint/loopback.ts';
-import { selfCommand } from '@repo/host/process/self';
-import { createProcessAdapter } from '@repo/host/process/spawn';
-import { createSystemClock } from '@repo/host/process/system-clock';
+import { selfCommand } from '@repo/os-kit/process/self';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
+import { createSystemClock } from '@repo/os-kit/process/system-clock';
 import { createRunnerCatalog } from '@repo/runners/catalog';
 import { createHeadlessRunner } from '@repo/runners/headless';
 import {

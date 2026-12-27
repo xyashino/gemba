@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type { OrderBranch } from '@repo/line/branch';
 import { orderRunsDirOf } from '@repo/line/cells';
@@ -83,7 +84,10 @@ export const runClean = async (
     }
     // Run summaries are the PR evidence: drop them last so a retry still sees it.
     for (const orderId of runsToRemove) {
-      await deps.fs.removeDir(join(root, orderRunsDirOf(orderId)));
+      rmSync(join(root, orderRunsDirOf(orderId)), {
+        recursive: true,
+        force: true,
+      });
     }
   }
 

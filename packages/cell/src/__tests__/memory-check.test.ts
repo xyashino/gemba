@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNodeFs } from '@repo/host/fs/node-fs';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { memoryProblemsOf } from '../domain/memory.ts';
 
 const tempDirs: string[] = [];

@@ -30,7 +30,7 @@ const dispatch = async (argv: string[]): Promise<number> => {
     case '__daemon': {
       const [{ startFactory }, { selfCommand }] = await Promise.all([
         import('@repo/factory/start'),
-        import('@repo/host/process/self'),
+        import('@repo/os-kit/process/self'),
       ]);
       return startFactory({
         repoRoot: process.cwd(),

@@ -1,4 +1,4 @@
-import type { ProcessPort } from '@repo/host/ports/process.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import type { HerdrCoreRpcClient } from './herdr-core-rpc.ts';
 import { isRecord, sanitizeName, splitCommand } from './herdr-core-protocol.ts';
 

@@ -1,16 +1,24 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ForgePort } from '@repo/cell/ports/forge.port';
 import type { GitPort } from '@repo/cell/ports/git.port';
-import type { FsPort } from '@repo/host/ports/fs.port';
+import { MANIFEST_PATH } from '@repo/line/runtime-paths';
 import { EXIT } from '#domain/exit-codes.ts';
 import { runTestPr } from '../cli/commands/test.ts';
 import type { CliDeps } from '../cli/context.ts';
 
-const REPO = '/repo';
 const PR_URL = 'https://example.invalid/pr/7';
 const ISSUE_URL = 'https://example.invalid/issues/9';
+const tempDirs: string[] = [];
 
 const makeDeps = (config: Record<string, unknown>) => {
+  const repo = mkdtempSync(join(tmpdir(), 'genba-test-pr-'));
+  tempDirs.push(repo);
+  const manifestPath = join(repo, MANIFEST_PATH);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, JSON.stringify({ project: 'demo', ...config }));
   const stdout: string[] = [];
   const stderr: string[] = [];
   const publishPr = vi.fn(async () => ({
@@ -23,14 +31,10 @@ const makeDeps = (config: Record<string, unknown>) => {
     number: 9,
     warnings: [],
   }));
-  const fs: Partial<FsPort> = {
-    exists: async () => true,
-    readText: async () => JSON.stringify({ project: 'demo', ...config }),
-  };
   const process: Partial<CliDeps['process']> = {
     run: async () => ({
       exitCode: 0,
-      stdout: `${REPO}/.git\n`,
+      stdout: `${repo}/.git\n`,
       stderr: '',
     }),
   };
@@ -48,8 +52,7 @@ const makeDeps = (config: Record<string, unknown>) => {
   };
   const forge: Partial<ForgePort> = { publishPr, upsertAndonIssue };
   const deps: Partial<CliDeps> = {
-    cwd: REPO,
-    fs: fs as FsPort,
+    cwd: repo,
     process: process as CliDeps['process'],
     git: git as GitPort,
     forgeOf: () => forge as ForgePort,
@@ -66,6 +69,11 @@ const makeDeps = (config: Record<string, unknown>) => {
 };
 
 describe('genba test pr', () => {
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('skips Andon issue checks when git.issues is false in json mode', async () => {
     const ctx = makeDeps({ git: { issues: false } });
 

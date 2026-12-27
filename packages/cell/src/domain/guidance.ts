@@ -1,5 +1,5 @@
 import { join, relative } from 'node:path';
-import type { FsPort } from '@repo/host/ports/fs.port';
+import type { FsPort } from '@repo/os-kit/ports/fs.port';
 import { parseMemoryPage } from '@repo/line/memory';
 import type { MemoryPage } from '@repo/line/memory';
 import { KNOWLEDGE_DIR, NOTES_DIR } from '@repo/line/runtime-paths';

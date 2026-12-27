@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
-import { createNodeFs } from '@repo/host/fs/node-fs';
+import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { parseRepoManifest } from '@repo/line/manifest';
 import type { LineDefinition } from '@repo/line/line';
 import { knowledgeIndexOf, notesIndexOf } from '../domain/guidance.ts';
