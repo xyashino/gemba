@@ -1,2 +1,3 @@
 bun run ci:format
+bun run audit:check
 bun run turbo run lint check-types test --filter="...[HEAD]" --ui=stream
