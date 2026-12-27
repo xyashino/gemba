@@ -1519,6 +1519,255 @@ describe('herdr-core runner', () => {
     expect(second.id).toBe('hc-2');
   });
 
+  it('retries transient no space and no tab errors until herdr-app adopts them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-rename-retry-'));
+    const appCalls: string[][] = [];
+    const attempts = new Map<string, number>();
+    const base = fakeHc([], (specPath) => {
+      void runPaneSpec(specPath);
+    });
+    const runner = createHerdrCoreRunner({
+      process: {
+        ...base,
+        run: async (command, args, cwd) => {
+          if (command === 'herdr-app') {
+            appCalls.push([command, ...args]);
+            const target = args[3] ?? '';
+            const count = (attempts.get(target) ?? 0) + 1;
+            attempts.set(target, count);
+            if (target === 'ws-adopt' && count === 1) {
+              return {
+                exitCode: 1,
+                stdout: '{"error":"no space \\"ws-adopt\\""}',
+                stderr: '',
+              };
+            }
+            if (target === 'build:adopt' && count === 1) {
+              return {
+                exitCode: 1,
+                stdout: '',
+                stderr: 'No Tab "build:adopt"',
+              };
+            }
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+          return base.run(command, args, cwd);
+        },
+      },
+      repoRoot: dir,
+      execCommand: ['genba', '__exec'],
+      eventStream: () => createFakeEventStream().stream,
+    });
+
+    const first = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step1.log'),
+      pane: {
+        workspace: 'ws-adopt',
+        tab: 'build:adopt',
+        logsCommand: 'genba logs',
+      },
+    });
+    const second = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'review', 'step2.log'),
+      pane: {
+        workspace: 'ws-adopt',
+        tab: 'review:adopt',
+        logsCommand: 'genba logs',
+      },
+    });
+
+    await runner.abort(first);
+    await runner.abort(second);
+
+    expect(
+      appCalls.filter((entry) => entry[2] === 'space.rename'),
+    ).toHaveLength(2);
+    expect(appCalls.filter((entry) => entry[4] === 'build:adopt')).toHaveLength(
+      2,
+    );
+  });
+
+  it('does not memoize failed space renames and retries on the next start', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-rename-memo-'));
+    const spaceCalls: string[][] = [];
+    let spaceAttempts = 0;
+    const base = fakeHc([], (specPath) => {
+      void runPaneSpec(specPath);
+    });
+    const runner = createHerdrCoreRunner({
+      process: {
+        ...base,
+        run: async (command, args, cwd) => {
+          if (command === 'herdr-app') {
+            if (args[1] === 'space.rename') {
+              spaceAttempts += 1;
+              spaceCalls.push([command, ...args]);
+              if (spaceAttempts === 1) {
+                return { exitCode: 1, stdout: '', stderr: 'no window' };
+              }
+            }
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+          return base.run(command, args, cwd);
+        },
+      },
+      repoRoot: dir,
+      execCommand: ['genba', '__exec'],
+      eventStream: () => createFakeEventStream().stream,
+    });
+
+    const first = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step1.log'),
+      pane: {
+        workspace: 'ws-memo',
+        tab: 'build:memo',
+        logsCommand: 'genba logs',
+      },
+    });
+    const second = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'review', 'step2.log'),
+      pane: {
+        workspace: 'ws-memo',
+        tab: 'review:memo',
+        logsCommand: 'genba logs',
+      },
+    });
+
+    await runner.abort(first);
+    await runner.abort(second);
+
+    expect(spaceCalls).toHaveLength(2);
+  });
+
+  it('does not retry when herdr-app throws ENOENT or returns a non-adoption error', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-rename-noretry-'));
+    const appCalls: string[][] = [];
+    const base = fakeHc([], (specPath) => {
+      void runPaneSpec(specPath);
+    });
+    let mode: 'enoent' | 'other' = 'enoent';
+    const runner = createHerdrCoreRunner({
+      process: {
+        ...base,
+        run: async (command, args, cwd) => {
+          if (command === 'herdr-app') {
+            appCalls.push([command, ...args]);
+            if (mode === 'enoent') {
+              throw new Error('ENOENT: herdr-app not found');
+            }
+            return { exitCode: 1, stdout: '', stderr: 'no window' };
+          }
+          return base.run(command, args, cwd);
+        },
+      },
+      repoRoot: dir,
+      execCommand: ['genba', '__exec'],
+      eventStream: () => createFakeEventStream().stream,
+    });
+
+    const first = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step1.log'),
+      pane: {
+        workspace: 'ws-enoent',
+        tab: 'build:enoent',
+        logsCommand: 'genba logs',
+      },
+    });
+    mode = 'other';
+    const second = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step2.log'),
+      pane: {
+        workspace: 'ws-other',
+        tab: 'build:other',
+        logsCommand: 'genba logs',
+      },
+    });
+
+    await runner.abort(first);
+    await runner.abort(second);
+
+    expect(
+      appCalls.filter((entry) => entry[4] === 'build:enoent'),
+    ).toHaveLength(1);
+    expect(appCalls.filter((entry) => entry[4] === 'build:other')).toHaveLength(
+      1,
+    );
+  });
+
+  it('stops retrying rename when signal aborts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-rename-abort-'));
+    const controller = new AbortController();
+    const spaceCalls: string[][] = [];
+    const base = fakeHc([], (specPath) => {
+      void runPaneSpec(specPath);
+    });
+    const runner = createHerdrCoreRunner({
+      process: {
+        ...base,
+        run: async (command, args, cwd) => {
+          if (command === 'herdr-app') {
+            if (args[1] === 'space.rename') {
+              spaceCalls.push([command, ...args]);
+              controller.abort();
+              return {
+                exitCode: 1,
+                stdout: '{"error":"no space \\"ws-abort\\""}',
+                stderr: '',
+              };
+            }
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+          return base.run(command, args, cwd);
+        },
+      },
+      repoRoot: dir,
+      execCommand: ['genba', '__exec'],
+      signal: controller.signal,
+      eventStream: () => createFakeEventStream().stream,
+    });
+
+    const handle = await runner.start({
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step1.log'),
+      pane: {
+        workspace: 'ws-abort',
+        tab: 'build:abort',
+        logsCommand: 'genba logs',
+      },
+    });
+
+    await runner.abort(handle);
+
+    expect(spaceCalls).toHaveLength(1);
+  });
+
   it('forwards closeFinished through the routing runner', async () => {
     const closeHeadless = vi.fn(async () => undefined);
     const closeCore = vi.fn(async () => undefined);

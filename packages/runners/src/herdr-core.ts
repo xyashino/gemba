@@ -27,6 +27,8 @@ const PID_WAIT_MS = 10_000;
 const KILL_AFTER_MS = 5_000;
 const LOG_LINES = '500';
 const LOGS_TAB = 'logs';
+const RENAME_RETRY_DELAYS_MS = [100, 200, 400, 800] as const;
+const RENAME_RETRY_PATTERN = /no (?:space|tab)\b/i;
 const LOST_EXIT = -1;
 const MAX_NAME_LEN = 32;
 const MAX_LABEL_LEN = 64;
@@ -131,8 +133,23 @@ type CoreRun = {
 const defaultCreateId = (): string => crypto.randomUUID();
 const defaultNow = (): number => Date.now();
 
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> => {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+};
+
+const isAdoptionRace = (stdout: string, stderr: string): boolean =>
+  RENAME_RETRY_PATTERN.test(`${stdout}\n${stderr}`);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -803,30 +820,47 @@ export const createHerdrCoreRunner = (deps: HerdrCoreDeps): RunnerPort => {
     );
   };
 
+  const renameEntity = async (args: string[]): Promise<boolean> => {
+    for (let attempt = 0; ; attempt += 1) {
+      if (deps.signal?.aborted) return false;
+      let result: { exitCode: number; stdout: string; stderr: string };
+      try {
+        result = await processes.run(HERDR_APP, args, deps.repoRoot);
+      } catch {
+        // Best-effort: herdr-app is optional and absent on headless hosts.
+        return false;
+      }
+      if (result.exitCode === 0) return true;
+      const delay = RENAME_RETRY_DELAYS_MS[attempt];
+      if (
+        delay === undefined ||
+        deps.signal?.aborted ||
+        !isAdoptionRace(result.stdout, result.stderr)
+      ) {
+        return false;
+      }
+      await sleep(delay, deps.signal);
+    }
+  };
+
   const renameSpace = async (workspace: string): Promise<void> => {
     if (renamedSpaces.has(workspace)) return;
-    renamedSpaces.add(workspace);
-    try {
-      await processes.run(
-        HERDR_APP,
-        ['do', 'space.rename', '--id', workspace, '--name', workspace],
-        deps.repoRoot,
-      );
-    } catch {
-      // Best-effort: herdr-app is optional and absent on headless hosts.
+    if (
+      await renameEntity([
+        'do',
+        'space.rename',
+        '--id',
+        workspace,
+        '--name',
+        workspace,
+      ])
+    ) {
+      renamedSpaces.add(workspace);
     }
   };
 
   const renameTab = async (tab: string): Promise<void> => {
-    try {
-      await processes.run(
-        HERDR_APP,
-        ['do', 'tab.rename', '--id', tab, '--name', tab],
-        deps.repoRoot,
-      );
-    } catch {
-      // Best-effort: herdr-app is optional and absent on headless hosts.
-    }
+    await renameEntity(['do', 'tab.rename', '--id', tab, '--name', tab]);
   };
 
   const ensureLogsTerminal = async (
