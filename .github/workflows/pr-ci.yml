@@ -40,6 +40,9 @@ jobs:
       - name: Install deps
         run: bun install --frozen-lockfile
 
+      - name: Audit (any vulnerability fails)
+        run: bun run audit:check
+
       - name: Run verification gate (PR affected)
         if: github.event_name == 'pull_request'
         env:

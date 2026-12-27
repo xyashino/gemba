@@ -13,7 +13,7 @@
       "@vitest/coverage-v8": "5.1.0",
       "drizzle-orm": "0.45.4",
       "handlebars": "4.7.10",
-      "hono": "4.13.14",
+      "hono": "4.13.28",
       "husky": "9.1.7",
       "lint-staged": "17.6.0",
       "oxlint": "1.99.0",
@@ -43,6 +43,12 @@
     "nitpick": "bun packages/nitpick/dist/cli.js",
     "nitpick:check": "bun packages/nitpick/dist/cli.js --check",
     "nitpick:sync": "bun packages/nitpick/dist/cli.js --sync",
+    "audit:check": "bun scripts/audit.mjs",
+    "check-deps": "bun outdated --recursive",
+    "clean:modules": "bash scripts/clean-modules.sh",
+    "clean:turbo": "bash scripts/clean-turbo.sh",
+    "clean:all": "bash scripts/clean-all.sh",
+    "clean:install": "bash scripts/clean-install.sh",
     "prepare": "bun scripts/prepare.mjs"
   },
   "devDependencies": {
