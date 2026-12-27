@@ -1,12 +1,18 @@
 import { join } from 'node:path';
 import { memoryProblemsOf } from '../domain/memory.ts';
-import { decisionsDirOf } from '@repo/line/runtime-paths';
+import {
+  decisionsDirOf,
+  knowledgeDirOf,
+  notesDirOf,
+  toPosixPath,
+} from '@repo/line/runtime-paths';
 import { validateRoleGuards } from '../domain/role.ts';
 import type { RoleDefinition, RoleGuardSnapshot } from '../domain/role.ts';
 import type { JobContext, Workspace } from './context.ts';
 import { readIfPresent, runTracked, tailOf } from './context.ts';
 
 const GUARD_LOG_FILE = 'guard.log';
+const MEMORY_STATION_ID = 'memory';
 
 export type GuardTarget = {
   role: RoleDefinition;
@@ -15,12 +21,39 @@ export type GuardTarget = {
   permission: 'read' | 'write';
   /** HEAD when the station started: changes are measured from here */
   startSha: string;
+  stationId?: string;
+  existingPaths?: ReadonlySet<string>;
+};
+
+const memoryStationPathViolations = (
+  memoryDir: string,
+  changedPaths: readonly string[],
+): string[] => {
+  const knowledgePrefix = `${knowledgeDirOf(memoryDir)}/`;
+  const notesPrefix = `${notesDirOf(memoryDir)}/`;
+  const decisionsPrefix = `${decisionsDirOf(memoryDir)}/`;
+  const violations: string[] = [];
+  for (const rawPath of changedPaths) {
+    const path = toPosixPath(rawPath);
+    if (path.startsWith(knowledgePrefix)) {
+      violations.push(`memory station cannot modify knowledge path "${path}"`);
+    } else if (
+      !path.startsWith(notesPrefix) &&
+      !path.startsWith(decisionsPrefix)
+    ) {
+      violations.push(
+        `path "${path}" is outside allowed memory paths (${notesPrefix}**, ${decisionsPrefix}**)`,
+      );
+    }
+  }
+  return violations;
 };
 
 const memoryViolations = async (
   job: JobContext,
   workspace: Workspace,
   changedPaths: readonly string[],
+  existingPaths?: ReadonlySet<string>,
 ): Promise<string[]> => {
   const { memory } = job.manifest;
   if (!memory.enabled) return [];
@@ -29,12 +62,21 @@ const memoryViolations = async (
   );
   if (changed.length === 0) return [];
   const problems = await memoryProblemsOf(job.fs, workspace.path, memory.dir);
-  // A station adding only a decision cannot fix other pages, so it answers for its own files.
+  const decisionsPrefix = `${decisionsDirOf(memory.dir)}/`;
+  const notesPrefix = `${notesDirOf(memory.dir)}/`;
+  // A station adding only decisions or new notes cannot fix other pages, so it answers for its own files.
   const decisionsOnly = changed.every((path) =>
-    path.startsWith(`${decisionsDirOf(memory.dir)}/`),
+    path.startsWith(decisionsPrefix),
   );
+  const newAppendOnlyOnly =
+    existingPaths !== undefined &&
+    changed.every(
+      (path) =>
+        (path.startsWith(decisionsPrefix) || path.startsWith(notesPrefix)) &&
+        !existingPaths.has(toPosixPath(path)),
+    );
   // Otherwise every page is checked: a removed file can break pages nobody edited.
-  return decisionsOnly
+  return decisionsOnly || newAppendOnlyOnly
     ? problems.filter((problem) =>
         changed.some((path) => problem.endsWith(`in ${path}`)),
       )
@@ -77,13 +119,22 @@ export const guardViolations = async (
           workspace.path,
           workspace.baseSha,
         ),
+        existingPaths: target.existingPaths,
         outputs: await readOutputs(job, target),
         rebaseInProgress,
         isClean,
       },
       target.permission,
     ),
-    ...(await memoryViolations(job, workspace, changedPaths)),
+    ...(target.stationId === MEMORY_STATION_ID
+      ? memoryStationPathViolations(job.manifest.memory.dir, changedPaths)
+      : []),
+    ...(await memoryViolations(
+      job,
+      workspace,
+      changedPaths,
+      target.existingPaths,
+    )),
   ];
   return branch === workspace.branch
     ? violations

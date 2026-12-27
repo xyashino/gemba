@@ -31,6 +31,12 @@ export const isAssetName = (name: string): boolean =>
 
 export const linePathOf = (name: string): string => `${LINES_DIR}/${name}.yml`;
 
+export const knowledgeDirOf = (memoryDir: string): string =>
+  `${memoryDir}/${KNOWLEDGE_DIR}`;
+
+export const notesDirOf = (memoryDir: string): string =>
+  `${memoryDir}/${NOTES_DIR}`;
+
 export const decisionsDirOf = (memoryDir: string): string =>
   `${memoryDir}/${DECISIONS_DIR}`;
 

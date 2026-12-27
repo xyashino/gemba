@@ -171,6 +171,7 @@ const jobWith = ({
   deliver,
   deliverTo = 'new-pr',
   onRunnerStart,
+  beforeDone,
 }: {
   memory: Partial<MemoryConfig>;
   git?: GitPort;
@@ -180,6 +181,7 @@ const jobWith = ({
   deliver?: boolean;
   deliverTo?: 'new-pr' | 'branch';
   onRunnerStart?: () => void;
+  beforeDone?: (fs: FsPort) => Promise<void>;
 }): JobContext => {
   let handler: OperatorHandler | undefined;
   const operator: OperatorEndpointPort = {
@@ -197,6 +199,7 @@ const jobWith = ({
     abort: async () => true,
     wait: async () => {
       if (verb === 'done') {
+        await beforeDone?.(fs);
         await fs.writeText(`${WORKTREE}/.cell/memory/report.md`, '- Updated\n');
         await handler?.({ verb: 'done' });
       } else {
@@ -258,12 +261,20 @@ describe('pre-deliver memory auto-update', () => {
     });
     const fs = fakeFs({
       [`${WORKTREE}/src/login.ts`]: 'export const login = () => true;\n',
-      [`${WORKTREE}/.genba/memory/notes/auth/login.md`]:
-        '---\ntitle: Login\nsummary: Login flow\nsources: [src/login.ts]\npaths: [src/login.ts]\n---\n# Login\n',
     });
 
     const warning = await runMemoryAutoUpdate(
-      jobWith({ memory: { enabled: true, autoUpdate: true }, git, fs }),
+      jobWith({
+        memory: { enabled: true, autoUpdate: true },
+        git,
+        fs,
+        beforeDone: async (store) => {
+          await store.writeText(
+            `${WORKTREE}/.genba/memory/notes/auth/login.md`,
+            '---\ntitle: Login\nsummary: Login flow\nsources: [src/login.ts]\npaths: [src/login.ts]\n---\n# Login\n',
+          );
+        },
+      }),
       workspace,
     );
 
@@ -485,8 +496,6 @@ describe('deliver kaizen ordering', () => {
     };
     const fs = fakeFs({
       [`${WORKTREE}/src/login.ts`]: 'export const login = () => true;\n',
-      [`${WORKTREE}/.genba/memory/notes/auth.md`]:
-        '---\ntitle: Auth\nsummary: Auth flow\nsources: [src/login.ts]\npaths: [src/login.ts]\n---\n# Auth\n',
     });
     const forge = fakeForge({
       publishPr: vi.fn(async () => {
@@ -523,6 +532,12 @@ describe('deliver kaizen ordering', () => {
         git,
         forge,
         onRunnerStart: () => order.push('kaizen'),
+        beforeDone: async (store) => {
+          await store.writeText(
+            `${WORKTREE}/.genba/memory/notes/auth.md`,
+            '---\ntitle: Auth\nsummary: Auth flow\nsources: [src/login.ts]\npaths: [src/login.ts]\n---\n# Auth\n',
+          );
+        },
       }),
       workspace,
     );

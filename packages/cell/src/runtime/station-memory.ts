@@ -57,7 +57,7 @@ const briefOf = (
       : []),
     ...(touchedPages.length > 0
       ? [
-          `## Potentially Stale Memory Pages\n\n${touchedPages.map((page) => `- \`${page.path}\`${page.verifiedAt ? ` (verifiedAt ${page.verifiedAt})` : ''}`).join('\n')}`,
+          `## Existing Memory Covering Touched Paths\n\nRead these only to avoid duplicating facts. Do not edit or delete them.\n\n${touchedPages.map((page) => `- \`${page.path}\`${page.verifiedAt ? ` (verifiedAt ${page.verifiedAt})` : ''}`).join('\n')}`,
         ]
       : []),
   ];

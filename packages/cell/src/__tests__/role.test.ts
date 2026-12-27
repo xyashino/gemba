@@ -361,4 +361,42 @@ describe('Role contracts and live guards', () => {
     );
     expect(cleared.config.guards.checks).toEqual([]);
   });
+
+  it('enforces appendOnly against existing paths, allows new files, and inherits via extends', () => {
+    const base = [
+      '---',
+      'id: logger',
+      'stage: runtime',
+      'guards:',
+      '  appendOnly: true',
+      '---',
+      'body',
+    ].join('\n');
+    const logger = parseRole(base);
+    const inherited = parseRole(
+      '---\nid: logger\nstage: runtime\nextends: builtin:logger\n---\n',
+      { logger: base },
+    );
+    const overridden = parseRole(
+      '---\nid: logger\nstage: runtime\nextends: builtin:logger\nguards:\n  appendOnly: false\n---\n',
+      { logger: base },
+    );
+
+    expect(inherited.config.guards.appendOnly).toBe(true);
+    expect(overridden.config.guards.appendOnly).toBe(false);
+
+    const violations = validateRoleGuards(
+      logger,
+      {
+        changedPaths: ['notes/existing.md', 'notes/new.md'],
+        orderPaths: ['notes/existing.md', 'notes/new.md'],
+        existingPaths: new Set(['notes/existing.md']),
+        outputs: {},
+      },
+      'write',
+    );
+    expect(violations).toEqual([
+      'path "notes/existing.md" cannot be modified or deleted (append-only role "logger")',
+    ]);
+  });
 });

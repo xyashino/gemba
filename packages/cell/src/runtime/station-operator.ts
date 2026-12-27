@@ -7,11 +7,12 @@ import {
   resolveGuidance,
   skillIndexOf,
   knowledgeIndexOf,
+  notesIndexOf,
 } from '../domain/guidance.ts';
 import { guidanceOf, renderRole } from '../domain/role.ts';
 import { logsCommandOf, workspaceLabelOf } from '@repo/line/cells';
 import { decisionsDirOf, toPosixPath } from '@repo/line/runtime-paths';
-import { rankMemoryPages } from '@repo/line/memory';
+import { rankMemoryPages, relevantMemoryNotes } from '@repo/line/memory';
 import { redactSecrets } from '@repo/line/secrets';
 import type {
   OperatorHandler,
@@ -411,6 +412,21 @@ const checkpoint = async (
   await job.fs.writeText(marker, `${await job.git.headSha(workspace.path)}\n`);
 };
 
+const existingPathsOf = async (
+  job: JobContext,
+  workspace: Workspace,
+  stationId: string,
+): Promise<ReadonlySet<string>> => {
+  const base =
+    stationId === 'memory'
+      ? join(workspace.path, job.manifest.memory.dir)
+      : workspace.path;
+  const files = await job.fs.filesAt(base);
+  return new Set(
+    files.map((file) => toPosixPath(relative(workspace.path, file))),
+  );
+};
+
 export const runAgent = async (
   job: JobContext,
   task: AgentTask,
@@ -460,6 +476,7 @@ export const runAgent = async (
     };
   }
   const { order } = job.assignment;
+  const orderText = `${order.title}\n${order.body}`;
   const memory = job.manifest.memory.enabled
     ? {
         dir: job.manifest.memory.dir,
@@ -469,7 +486,11 @@ export const runAgent = async (
             workspace.path,
             job.manifest.memory.dir,
           ),
-          `${order.title}\n${order.body}`,
+          orderText,
+        ),
+        notes: relevantMemoryNotes(
+          await notesIndexOf(job.fs, workspace.path, job.manifest.memory.dir),
+          orderText,
         ),
       }
     : undefined;
@@ -507,6 +528,10 @@ export const runAgent = async (
     stationDir,
     permission,
     startSha: await job.git.headSha(workspace.path),
+    stationId,
+    ...(role.config.guards.appendOnly
+      ? { existingPaths: await existingPathsOf(job, workspace, stationId) }
+      : {}),
   };
   const reported = Promise.withResolvers<JobOutcome>();
   let accepted: JobOutcome | undefined;

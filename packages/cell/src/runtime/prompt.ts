@@ -19,6 +19,7 @@ export type StationInput = { name: string; content: string };
 export type MemoryGuidance = {
   dir: string;
   pages: readonly MemoryPage[];
+  notes?: readonly MemoryPage[];
 };
 
 export type Guidance = {
@@ -83,13 +84,23 @@ const memoryLineOf = ({ path, title, summary, paths }: MemoryPage): string => {
   return `- \`${path}\`${scope}`;
 };
 
-const memorySection = (memory: MemoryGuidance | undefined): string[] =>
-  memory === undefined || memory.pages.length === 0
-    ? []
-    : [
-        '## Memory',
-        `Repo memory in \`${memory.dir}/\`. Read relevant knowledge pages on demand and follow their links. Search \`${memory.dir}/${NOTES_DIR}/\` for single facts and \`${memory.dir}/${DECISIONS_DIR}/\` for why a choice was made. Open \`${memory.dir}/${SESSIONS_DIR}/\` and cited sources to verify a claim.\n\n${memory.pages.map(memoryLineOf).join('\n')}`,
-      ];
+const memorySection = (memory: MemoryGuidance | undefined): string[] => {
+  if (memory === undefined) return [];
+  const notes = memory.notes ?? [];
+  if (memory.pages.length === 0 && notes.length === 0) return [];
+  const pagesBlock =
+    memory.pages.length > 0
+      ? `\n\n${memory.pages.map(memoryLineOf).join('\n')}`
+      : '';
+  const notesBlock =
+    notes.length > 0
+      ? `\n\nRecent matching notes:\n\n${notes.map(memoryLineOf).join('\n')}`
+      : '';
+  return [
+    '## Memory',
+    `Repo memory in \`${memory.dir}/\`. Read relevant knowledge pages on demand and follow their links. Search \`${memory.dir}/${NOTES_DIR}/\` for single facts and \`${memory.dir}/${DECISIONS_DIR}/\` for why a choice was made. Open \`${memory.dir}/${SESSIONS_DIR}/\` and cited sources to verify a claim.${pagesBlock}${notesBlock}`,
+  ];
+};
 
 export const operatorCommandOf = (
   selfCommand: readonly string[],
