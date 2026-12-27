@@ -226,6 +226,77 @@ describe('local delivery', () => {
     expect(forge.upsertAndonIssue).not.toHaveBeenCalled();
   });
 
+  it('skips Andon issue creation during escalation when git.issues is false', async () => {
+    const forge = fakeForge();
+    const pushed = vi.fn(async () => undefined);
+    const job = jobOf(ESCALATE_STATION, {
+      manifest: {
+        ...manifest,
+        git: { ...manifest.git, issues: false },
+      } as RepoManifest,
+      forgeOf: () => forge.port,
+      git: fakeGit({ push: pushed }),
+    });
+
+    const run = await runEscalation(job);
+
+    expect(run.outcome).toEqual({
+      kind: 'escalated',
+      issueUrl: null,
+      draftPrUrl: 'https://example.invalid/pr/1',
+      warning: null,
+    });
+    expect(pushed).toHaveBeenCalledTimes(1);
+    expect(forge.publishPr).toHaveBeenCalledTimes(1);
+    expect(forge.upsertAndonIssue).not.toHaveBeenCalled();
+  });
+
+  it('creates an Andon issue during escalation when git.issues is true', async () => {
+    const forge = fakeForge();
+    const pushed = vi.fn(async () => undefined);
+    const job = jobOf(ESCALATE_STATION, {
+      manifest: {
+        ...manifest,
+        git: { ...manifest.git, issues: true },
+      } as RepoManifest,
+      forgeOf: () => forge.port,
+      git: fakeGit({ push: pushed }),
+    });
+
+    const run = await runEscalation(job);
+
+    expect(run.outcome).toEqual({
+      kind: 'escalated',
+      issueUrl: 'https://example.invalid/issues/1',
+      draftPrUrl: 'https://example.invalid/pr/1',
+      warning: null,
+    });
+    expect(pushed).toHaveBeenCalledTimes(1);
+    expect(forge.publishPr).toHaveBeenCalledTimes(1);
+    expect(forge.upsertAndonIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps escalation warning when Andon issue creation fails with git.issues enabled', async () => {
+    const forge = fakeForge();
+    forge.upsertAndonIssue.mockRejectedValueOnce(new Error('issues disabled'));
+    const job = jobOf(ESCALATE_STATION, {
+      manifest: {
+        ...manifest,
+        git: { ...manifest.git, issues: true },
+      } as RepoManifest,
+      forgeOf: () => forge.port,
+    });
+
+    const run = await runEscalation(job);
+
+    expect(run.outcome).toEqual({
+      kind: 'escalated',
+      issueUrl: null,
+      draftPrUrl: 'https://example.invalid/pr/1',
+      warning: 'andon issue failed: issues disabled',
+    });
+  });
+
   it('starts the order worktree from the given ref instead of the base branch', async () => {
     const worktreeAdd = vi.fn(async () => undefined);
     const job = jobOf(DELIVER_STATION, {

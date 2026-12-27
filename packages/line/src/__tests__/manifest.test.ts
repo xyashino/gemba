@@ -18,7 +18,11 @@ describe('Repo manifest parser', () => {
     const manifest = parseRepoManifest({ project: 'payments-api' });
 
     expect(manifest.project).toBe('payments-api');
-    expect(manifest.git).toEqual({ provider: 'github', baseBranch: 'main' });
+    expect(manifest.git).toEqual({
+      provider: 'github',
+      baseBranch: 'main',
+      issues: true,
+    });
     expect(manifest.defaults).toEqual({
       line: 'standard',
       cells: 1,
@@ -38,8 +42,25 @@ describe('Repo manifest parser', () => {
       provider: 'gitlab',
       host: 'gitlab.company.com',
       baseBranch: 'main',
+      issues: true,
     });
     expect(manifest.defaults.cells).toBe(3);
+  });
+
+  it('defaults git.issues to true, accepts booleans, and rejects non-booleans', () => {
+    expect(parseRepoManifest({ project: 'demo' }).git.issues).toBe(true);
+    expect(
+      parseRepoManifest({ project: 'demo', git: { issues: false } }).git.issues,
+    ).toBe(false);
+    expect(
+      parseRepoManifest({ project: 'demo', git: { issues: true } }).git.issues,
+    ).toBe(true);
+    expectTypeOf<RepoManifest['git']['issues']>().toEqualTypeOf<boolean>();
+    for (const issues of ['false', 0, null]) {
+      expect(() =>
+        parseRepoManifest({ project: 'demo', git: { issues } }),
+      ).toThrow();
+    }
   });
 
   it('reads rule and skill folders from inside the repo only', () => {

@@ -183,7 +183,7 @@ const manifestFields: Partial<RepoManifest> = {
   herdr: 'core',
   envAllowlist: [],
   memory: { enabled: false, dir: '.genba/memory', autoUpdate: false },
-  git: { provider: 'github', baseBranch: 'main' },
+  git: { provider: 'github', baseBranch: 'main', issues: true },
   defaults: { line: 'standard', cells: 1, minRemainingUsagePct: 10 },
 };
 const manifest = manifestFields as RepoManifest;

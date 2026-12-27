@@ -477,7 +477,7 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
     warnings.push(`draft PR failed: ${messageOf(error)}`);
   }
   let issueUrl: string | null = null;
-  if (deliversOf(job)) {
+  if (deliversOf(job) && job.manifest.git.issues !== false) {
     try {
       const issue = await forge.upsertAndonIssue({
         cwd: job.repoRoot,
