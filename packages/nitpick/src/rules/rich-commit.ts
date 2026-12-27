@@ -79,6 +79,13 @@ export const richCommit: RuleUnit = {
     file: fileURLToPath(new URL('rich-commit.md', import.meta.url)),
     inputs: { types: TYPES_TEXT },
   },
+  refs: {
+    'rich-commit-template': {
+      file: fileURLToPath(new URL('rich-commit-template.md', import.meta.url)),
+      listed: false,
+      inputs: { types: TYPES_TEXT },
+    },
+  },
   run: ({ git, report }) => {
     for (const message of git.commitMessages)
       for (const problem of validateRichCommit(message, {

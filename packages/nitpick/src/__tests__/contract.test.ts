@@ -25,7 +25,9 @@ describe('Config contract types work when', () => {
             doc: ({ ref, file }) => {
               expectTypeOf(ref)
                 .parameter(0)
-                .toEqualTypeOf<'kb' | 'wcag' | 'style' | 'repo' | 'claude'>();
+                .toEqualTypeOf<
+                  'a11y' | 'ui' | 'kb' | 'wcag' | 'style' | 'repo' | 'claude'
+                >();
               expectTypeOf(file).parameter(0).toEqualTypeOf<'guide'>();
               return `${ref('kb')} ${ref('repo')} ${file('guide')}`;
             },
@@ -48,7 +50,9 @@ describe('Config contract types work when', () => {
           r: {
             importance: 'A',
             doc: ({ ref }) => {
-              expectTypeOf(ref).parameter(0).toEqualTypeOf<'r' | 'a' | 'b'>();
+              expectTypeOf(ref)
+                .parameter(0)
+                .toEqualTypeOf<'g' | 'r' | 'a' | 'b'>();
               return ref('a');
             },
           },
@@ -159,7 +163,7 @@ describe('Config contract types work when', () => {
     });
   });
 
-  it('rejects missing fields', () => {
+  it('rejects missing fields and allows optional importance and group refs', () => {
     config({
       rules: {
         // @ts-expect-error doc is required
@@ -167,9 +171,14 @@ describe('Config contract types work when', () => {
       },
     });
     config({
+      entry: { doc: ({ ref }) => `Read ${ref('a')} and ${ref('x')}` },
       rules: {
-        // @ts-expect-error importance is required
-        a: { x: { doc: 'x' } },
+        a: {
+          x: {
+            doc: 'x',
+            refs: { tmpl: { file: './tmpl.md', listed: false } },
+          },
+        },
       },
     });
   });
