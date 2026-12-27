@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { memoryProblemsOf } from '../domain/memory.ts';
 import {
+  MEMORY_DIR,
   decisionsDirOf,
   knowledgeDirOf,
   notesDirOf,
@@ -13,6 +14,7 @@ import { readIfPresent, runTracked, tailOf } from './context.ts';
 
 const GUARD_LOG_FILE = 'guard.log';
 const MEMORY_STATION_ID = 'memory';
+const CONSOLIDATOR_ROLE_ID = 'consolidator';
 
 export type GuardTarget = {
   role: RoleDefinition;
@@ -23,6 +25,29 @@ export type GuardTarget = {
   startSha: string;
   stationId?: string;
   existingPaths?: ReadonlySet<string>;
+};
+
+const effectiveRoleOf = (
+  role: RoleDefinition,
+  memoryDir: string,
+): RoleDefinition => {
+  if (role.prompt.id !== CONSOLIDATOR_ROLE_ID || memoryDir === MEMORY_DIR) {
+    return role;
+  }
+  return {
+    ...role,
+    config: {
+      ...role.config,
+      guards: {
+        ...role.config.guards,
+        allowPaths: role.config.guards.allowPaths.map((pattern) =>
+          pattern.startsWith(`${MEMORY_DIR}/`)
+            ? `${memoryDir}/${pattern.slice(MEMORY_DIR.length + 1)}`
+            : pattern,
+        ),
+      },
+    },
+  };
 };
 
 const memoryStationPathViolations = (
@@ -112,7 +137,7 @@ export const guardViolations = async (
     : [undefined, undefined];
   const violations = [
     ...validateRoleGuards(
-      role,
+      effectiveRoleOf(role, job.manifest.memory.dir),
       {
         changedPaths,
         orderPaths: await job.git.changedPaths(

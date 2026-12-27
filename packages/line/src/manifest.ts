@@ -60,6 +60,13 @@ export const DEFAULT_OPERATORS: Record<string, AgentInput> = {
     timeout: '30m',
     permission: 'write',
   },
+  consolidator: {
+    profile: 'consolidator',
+    runner: 'claude',
+    model: 'sonnet',
+    timeout: '30m',
+    permission: 'write',
+  },
   rebaser: {
     profile: 'rebaser',
     runner: 'claude',
