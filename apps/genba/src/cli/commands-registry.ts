@@ -5,6 +5,7 @@ import { runClean } from './commands/clean.ts';
 import { runConfigMigrate } from './commands/config.ts';
 import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
 import { runDoctor } from './commands/doctor.ts';
+import { runHerdrInstallMod } from './commands/herdr.ts';
 import { runIncidentList, runIncidentResolve } from './commands/incidents.ts';
 import { runInit } from './commands/init.ts';
 import {
@@ -30,6 +31,8 @@ export const USAGE = `usage: genba <command>
   config migrate [--dry-run] [--json]
                                migrate .genba/config.json to the latest configVersion
   doctor [--json]              check config, runners, forge login, daemon
+  herdr install-mod [--home <dir>] [--layout <name>] [--dry-run] [--json]
+                               install or update the genba-auto-rename herdr-app mod
   test pr [--json]             open and update a real PR and issue (skips git hooks)
   start [cells]                start the daemon with N cells
   scale <cells>                change the number of cells
@@ -123,6 +126,24 @@ const commandsList = (): readonly CommandEntry[] => [
     (deps, { values, positionals }) =>
       positionals.length === 0
         ? runDoctor(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['herdr', 'install-mod'],
+    {
+      home: { type: 'string' },
+      layout: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runHerdrInstallMod(deps, {
+            home: stringOpt(values.home),
+            layout: stringOpt(values.layout),
+            dryRun: Boolean(values['dry-run']),
+            json: Boolean(values.json),
+          })
         : null,
   ),
   defineCommand(
