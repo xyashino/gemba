@@ -8,6 +8,11 @@ export const CYCLE_TOKEN_ENV = 'GENBA_CYCLE_TOKEN';
 
 export const operatorVerdictSchema = z.enum(['pass', 'fail']);
 
+export const operatorSessionSchema = z.object({
+  id: z.string().min(1),
+  appDataDir: z.string().min(1).optional(),
+});
+
 export const operatorDoneContract = {
   in: {
     body: z.object({
@@ -63,15 +68,31 @@ export const operatorIncidentContract = {
   },
 } satisfies ZodContract;
 
-export type OperatorVerdict = z.infer<typeof operatorVerdictSchema>;
+const sessionField = { session: operatorSessionSchema.optional() };
 
 export const operatorRequestSchema = z.discriminatedUnion('verb', [
-  operatorDoneContract.in.body.extend({ verb: z.literal('done') }),
-  operatorVerdictContract.in.body.extend({ verb: z.literal('verdict') }),
-  operatorBlockContract.in.body.extend({ verb: z.literal('block') }),
-  operatorIncidentContract.in.body.extend({ verb: z.literal('incident') }),
-  z.object({ verb: z.literal('context') }),
-  z.object({ verb: z.literal('read') }),
+  operatorDoneContract.in.body.extend({
+    verb: z.literal('done'),
+    ...sessionField,
+  }),
+  operatorVerdictContract.in.body.extend({
+    verb: z.literal('verdict'),
+    ...sessionField,
+  }),
+  operatorBlockContract.in.body.extend({
+    verb: z.literal('block'),
+    ...sessionField,
+  }),
+  operatorIncidentContract.in.body.extend({
+    verb: z.literal('incident'),
+    ...sessionField,
+  }),
+  z.object({ verb: z.literal('context'), ...sessionField }),
+  z.object({ verb: z.literal('read'), ...sessionField }),
 ]);
+
+export type OperatorVerdict = z.infer<typeof operatorVerdictSchema>;
+
+export type OperatorSession = z.infer<typeof operatorSessionSchema>;
 
 export type OperatorRequest = z.infer<typeof operatorRequestSchema>;

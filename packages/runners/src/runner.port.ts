@@ -78,6 +78,12 @@ export type SessionRef = {
   command?: string;
 };
 
+export type ParseOutputContext = {
+  sessionId?: string;
+  appDataDir?: string;
+  sinceIso?: string;
+};
+
 export type RunnerReport = {
   usage?: TokenUsage;
   costUsd?: number;
@@ -149,5 +155,9 @@ export type RunnerCatalogPort = {
     promptFile: string,
     options?: CommandOptions,
   ): CommandLine | undefined;
-  parseOutput(name: string, log: string): RunnerReport | undefined;
+  parseOutput(
+    name: string,
+    log: string,
+    context?: ParseOutputContext,
+  ): RunnerReport | undefined;
 };
