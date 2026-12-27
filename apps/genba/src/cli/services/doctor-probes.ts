@@ -5,33 +5,17 @@ import { BUILTIN_ROLES } from '@repo/cell/builtin/registry';
 import { guidanceKeyOf, resolveGuidance } from '@repo/cell/domain/guidance';
 import type { GuidanceEntry } from '@repo/cell/domain/guidance';
 import { memoryProblemsOf } from '@repo/cell/domain/memory';
-import { templateProblemsOf } from '@repo/cell/domain/pr-template';
 import { guidanceOf, parseRole } from '@repo/cell/domain/role';
 import { agentsOf, checksOfLine, parseLine } from '@repo/line/line';
 import type { AgentDefinition, LineDefinition } from '@repo/line/line';
 import type { RepoManifest } from '@repo/line/manifest';
 import { parseMemoryPage } from '@repo/line/memory';
-import {
-  LINES_DIR,
-  PR_TEMPLATE_PATH,
-  rolePathOf,
-  toPosixPath,
-} from '@repo/line/runtime-paths';
+import { LINES_DIR, rolePathOf, toPosixPath } from '@repo/line/runtime-paths';
 import type { CliDeps } from '../context.ts';
 import { filesAt, listSorted } from '../fs.ts';
 import { mapLimit } from './concurrency.ts';
 
-const SHORT_SHA = 7;
-const GENBA_ENTRY = 'apps/genba/src/bin.ts';
 const GIT_DIFF_CONCURRENCY = 4;
-// What the binary is compiled from. Commits elsewhere do not make it stale.
-const BINARY_SOURCES = [
-  'bun.lock',
-  ':(glob)apps/genba/src/**',
-  ':(glob)packages/*/src/**',
-  ':(exclude,glob)packages/nitpick/**',
-  ':(exclude,glob)**/__tests__/**',
-];
 // A verifiedAt starting with "--" would be read by git as an option, e.g. --output=<file>.
 const COMMIT_ID = /^[0-9a-f]{4,40}$/i;
 
@@ -211,104 +195,4 @@ export const memoryCheck = async (
     name: 'memory',
     detail: [`${files.length} pages`, ...problems].join('; '),
   };
-};
-
-export const herdrCheck = async (
-  deps: CliDeps,
-  root: string,
-): Promise<DoctorCheck> => {
-  const status = await deps.process.run(
-    'hc',
-    ['server', 'status', '--json'],
-    root,
-  );
-  let running = false;
-  let lingerOff = false;
-  let lingerUser: string | null = null;
-  if (status.exitCode === 0) {
-    try {
-      const parsed = JSON.parse(status.stdout) as {
-        core?: { id?: unknown };
-        pid?: unknown;
-        keeps_running_after_logout?: unknown;
-        logout_linger_user?: unknown;
-      };
-      running =
-        typeof parsed.core?.id === 'string' &&
-        parsed.core.id.length > 0 &&
-        typeof parsed.pid === 'number';
-      lingerOff = parsed.keeps_running_after_logout === false;
-      lingerUser =
-        typeof parsed.logout_linger_user === 'string' &&
-        parsed.logout_linger_user.length > 0
-          ? parsed.logout_linger_user
-          : null;
-    } catch {
-      running = false;
-    }
-  }
-  if (!running) {
-    return {
-      level: 'fail',
-      name: 'herdr',
-      detail: 'herdr-core server is not running (run `hc server start`)',
-    };
-  }
-  if (lingerOff) {
-    const user = lingerUser ?? '<user>';
-    return {
-      level: 'warn',
-      name: 'herdr',
-      detail: `server running, but stops on logout (run \`sudo loginctl enable-linger -- ${user}\`)`,
-    };
-  }
-  return {
-    level: 'ok',
-    name: 'herdr',
-    detail: 'server running',
-  };
-};
-
-export const templateCheck = async (
-  _deps: CliDeps,
-  root: string,
-): Promise<DoctorCheck> => {
-  const path = join(root, PR_TEMPLATE_PATH);
-  if (!existsSync(path)) {
-    return { level: 'ok', name: 'pr template', detail: 'built-in default' };
-  }
-  const problems = templateProblemsOf(readFileSync(path, 'utf8'));
-  return problems.length === 0
-    ? { level: 'ok', name: 'pr template', detail: 'valid' }
-    : { level: 'fail', name: 'pr template', detail: problems.join('; ') };
-};
-
-export const buildChecks = async (
-  deps: CliDeps,
-  root: string,
-): Promise<DoctorCheck[]> => {
-  const { buildCommit } = deps;
-  if (buildCommit === null || !existsSync(join(root, GENBA_ENTRY))) {
-    return [];
-  }
-  const { exitCode } = await deps.process.run(
-    'git',
-    ['diff', '--quiet', buildCommit, 'HEAD', '--', ...BINARY_SOURCES],
-    root,
-  );
-  const built = `built from ${buildCommit.slice(0, SHORT_SHA)}`;
-  const rebuild =
-    'run `bun run build` and `node scripts/install.mjs`, then restart the daemon';
-  return [
-    {
-      level: exitCode === 0 ? 'ok' : 'warn',
-      name: 'binary',
-      detail:
-        exitCode === 0
-          ? `${built}, matches the checkout`
-          : exitCode === 1
-            ? `${built}, sources differ from HEAD: ${rebuild}`
-            : `${built}, unknown in this checkout: ${rebuild}`,
-    },
-  ];
 };

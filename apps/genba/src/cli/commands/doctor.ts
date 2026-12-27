@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { CONFIG_VERSION } from '@repo/line/manifest';
 import type { RepoManifest } from '@repo/line/manifest';
 import { MANIFEST_PATH } from '@repo/line/runtime-paths';
@@ -10,13 +11,15 @@ import { findDaemon } from '../daemon-link.ts';
 import {
   buildChecks,
   herdrCheck,
-  lineChecks,
-  memoryCheck,
   templateCheck,
-} from '../services/doctor-probes.ts';
+} from '../services/doctor-env-probes.ts';
+import { lineChecks, memoryCheck } from '../services/doctor-probes.ts';
 import type { DoctorCheck } from '../services/doctor-probes.ts';
 
 const SHORT_SHA = 7;
+const rawConfigSchema = z
+  .object({ configVersion: z.unknown().optional() })
+  .passthrough();
 
 const versionCheck = (deps: CliDeps): DoctorCheck => {
   const version = deps.version ?? 'dev';
@@ -32,15 +35,11 @@ const rawConfigVersionOf = (root: string): number | null => {
   const path = join(root, MANIFEST_PATH);
   if (!existsSync(path)) return null;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      Array.isArray(parsed)
-    ) {
-      return null;
-    }
-    const version = (parsed as Record<string, unknown>)['configVersion'];
+    const parsed = rawConfigSchema.safeParse(
+      JSON.parse(readFileSync(path, 'utf8')),
+    );
+    if (!parsed.success) return null;
+    const version = parsed.data.configVersion;
     return typeof version === 'number' && Number.isInteger(version)
       ? version
       : 0;

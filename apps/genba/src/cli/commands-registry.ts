@@ -1,0 +1,373 @@
+import { parseArgs } from 'node:util';
+import { INCIDENT_RESOLUTIONS } from '@repo/contracts/enums';
+import { runChecks } from './commands/checks.ts';
+import { runClean } from './commands/clean.ts';
+import { runConfigMigrate } from './commands/config.ts';
+import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
+import { runDoctor } from './commands/doctor.ts';
+import { runIncidentList, runIncidentResolve } from './commands/incidents.ts';
+import { runInit } from './commands/init.ts';
+import {
+  runCancel,
+  runImport,
+  runOrder,
+  runQueue,
+  runRun,
+} from './commands/orders.ts';
+import { runStats } from './commands/stats.ts';
+import { runSync } from './commands/sync.ts';
+import { runTestPr } from './commands/test.ts';
+import { REPO_ENV, runUpdate } from './commands/update.ts';
+import { runWatchFull } from './commands/watch-full.ts';
+import { runOnce } from '../standalone/main.ts';
+import { runRebase } from '../standalone/rebase.ts';
+import type { CliDeps } from './context.ts';
+import { CliError } from './context.ts';
+
+export const USAGE = `usage: genba <command>
+  --version, -v                print the CLI version and build commit
+  init [--force]               detect the repo and write .genba/config.json
+  config migrate [--dry-run] [--json]
+                               migrate .genba/config.json to the latest configVersion
+  doctor [--json]              check config, runners, forge login, daemon
+  test pr [--json]             open and update a real PR and issue (skips git hooks)
+  start [cells]                start the daemon with N cells
+  scale <cells>                change the number of cells
+  stop                         stop cells and the daemon
+  orders import [<path>...]    queue orders/*.md, or the given files and folders
+  run <order.md>               queue one order and follow it to the end
+  run <order.md> --once [--no-deliver] [--slug <name>] [--line <name>] [--base <ref>]
+                               run it here: no daemon, no queue; --no-deliver keeps it local
+  queue [--json]               list orders
+  sync [--json]                record merged or closed PRs of delivered orders
+  rebase [slug|pr] [--line <name>] [--dry-run] [--json]
+                               rebase conflicting or behind delivered PRs
+  checks [--json]              CI result of each delivered PR
+  stats [--json] [--line <name>] [--since <iso|duration>]
+                               aggregate job cost, token, duration, and retry stats
+  order <slug> [--json]        show one order
+  order cancel <slug>          cancel an order
+  incident [--all] [--json]    list open incidents
+  incident resolve <id> <resolution> [--step <station>] [--diagnosis <text>]
+                               resolution: ${INCIDENT_RESOLUTIONS.join('|')}
+  watch [--json]               stream daemon events
+  watch --full [--clear] [--cell <name>] [--order <slug>]
+                               Cell history in detail, then live
+  clean [--dry-run] [--json]   remove closed runs and worktrees and branches of
+                               closed or merged orders
+  update [--repo <path>] [--force] [--no-restart]
+                               pull the Genba checkout, rebuild and replace this binary,
+                               restart an idle daemon (--force: also a busy one)
+  operator <verb>              used by agents inside a station`;
+
+type ParseConfig = NonNullable<Parameters<typeof parseArgs>[0]>;
+type OptionSpec = NonNullable<ParseConfig['options']>;
+
+type ParsedFor<TOptions extends OptionSpec> = ReturnType<
+  typeof parseArgs<{ options: TOptions; allowPositionals: true }>
+>;
+
+export type CommandEntry = {
+  prefix: readonly string[];
+  run: (deps: CliDeps, rest: readonly string[]) => Promise<number> | null;
+};
+
+const defineCommand = <const TOptions extends OptionSpec>(
+  prefix: readonly string[],
+  options: TOptions,
+  handler: (
+    deps: CliDeps,
+    parsed: ParsedFor<TOptions>,
+  ) => Promise<number> | null,
+): CommandEntry => ({
+  prefix,
+  run: (deps, rest) => {
+    const parsed = parseArgs({
+      args: [...rest],
+      allowPositionals: true,
+      options,
+    }) as ParsedFor<TOptions>;
+    return handler(deps, parsed);
+  },
+});
+
+const stringOpt = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value : undefined;
+
+const commandsList = (): readonly CommandEntry[] => [
+  defineCommand(
+    ['init'],
+    { force: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runInit(deps, { force: Boolean(values.force) })
+        : null,
+  ),
+  defineCommand(
+    ['config', 'migrate'],
+    {
+      'dry-run': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runConfigMigrate(deps, {
+            dryRun: Boolean(values['dry-run']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['doctor'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runDoctor(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['test', 'pr'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runTestPr(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(['start'], {}, (deps, { positionals }) =>
+    positionals.length <= 1 ? runStart(deps, positionals[0]) : null,
+  ),
+  defineCommand(['scale'], {}, (deps, { positionals }) => {
+    const [count] = positionals;
+    return positionals.length === 1 && count !== undefined
+      ? runScale(deps, count)
+      : null;
+  }),
+  defineCommand(['stop'], {}, (deps, { positionals }) =>
+    positionals.length === 0 ? runStop(deps) : null,
+  ),
+  defineCommand(['orders', 'import'], {}, (deps, { positionals }) =>
+    runImport(deps, positionals),
+  ),
+  defineCommand(
+    ['run'],
+    {
+      once: { type: 'boolean', default: false },
+      'no-deliver': { type: 'boolean', default: false },
+      slug: { type: 'string' },
+      line: { type: 'string' },
+      base: { type: 'string' },
+    },
+    (deps, { values, positionals }) => {
+      const [file] = positionals;
+      if (positionals.length !== 1 || file === undefined) return null;
+      if (values.once) {
+        return runOnce(deps, file, {
+          noDeliver: Boolean(values['no-deliver']),
+          slug: stringOpt(values.slug),
+          line: stringOpt(values.line),
+          base: stringOpt(values.base),
+        });
+      }
+      if (
+        values['no-deliver'] ||
+        values.slug !== undefined ||
+        values.line !== undefined ||
+        values.base !== undefined
+      ) {
+        throw new CliError(
+          '--no-deliver, --slug, --line and --base need --once',
+        );
+      }
+      return runRun(deps, file);
+    },
+  ),
+  defineCommand(
+    ['queue'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runQueue(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['sync'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runSync(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['rebase'],
+    {
+      line: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length <= 1
+        ? runRebase(deps, positionals[0], {
+            line: stringOpt(values.line),
+            dryRun: Boolean(values['dry-run']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['checks'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runChecks(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['stats'],
+    {
+      json: { type: 'boolean', default: false },
+      line: { type: 'string' },
+      since: { type: 'string' },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runStats(deps, {
+            json: Boolean(values.json),
+            line: stringOpt(values.line),
+            since: stringOpt(values.since),
+          })
+        : null,
+  ),
+  defineCommand(['order', 'cancel'], {}, (deps, { positionals }) => {
+    const [slug] = positionals;
+    return positionals.length === 1 && slug !== undefined
+      ? runCancel(deps, slug)
+      : null;
+  }),
+  defineCommand(
+    ['order'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) => {
+      const [slug] = positionals;
+      return positionals.length === 1 && slug !== undefined
+        ? runOrder(deps, slug, { json: Boolean(values.json) })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['incident', 'resolve'],
+    {
+      step: { type: 'string' },
+      diagnosis: { type: 'string' },
+    },
+    (deps, { values, positionals }) => {
+      const [id, resolution] = positionals;
+      return positionals.length === 2 &&
+        id !== undefined &&
+        resolution !== undefined
+        ? runIncidentResolve(deps, id, resolution, {
+            step: stringOpt(values.step),
+            diagnosis: stringOpt(values.diagnosis),
+          })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['incident', 'list'],
+    {
+      all: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runIncidentList(deps, {
+            all: Boolean(values.all),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['incident'],
+    {
+      all: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runIncidentList(deps, {
+            all: Boolean(values.all),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['clean'],
+    {
+      'dry-run': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runClean(deps, {
+            dryRun: Boolean(values['dry-run']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['watch'],
+    {
+      json: { type: 'boolean', default: false },
+      full: { type: 'boolean', default: false },
+      clear: { type: 'boolean', default: false },
+      cell: { type: 'string' },
+      order: { type: 'string' },
+    },
+    (deps, { values, positionals }) => {
+      if (positionals.length !== 0) return null;
+      if (values.full) {
+        return values.json
+          ? null
+          : runWatchFull(
+              deps,
+              {
+                cell: stringOpt(values.cell),
+                order: stringOpt(values.order),
+              },
+              { clear: Boolean(values.clear) },
+            );
+      }
+      return values.cell === undefined &&
+        values.order === undefined &&
+        !values.clear
+        ? runWatch(deps, { json: Boolean(values.json) })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['update'],
+    {
+      repo: { type: 'string' },
+      force: { type: 'boolean', default: false },
+      'no-restart': { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runUpdate(deps, {
+            repo: stringOpt(values.repo) || process.env[REPO_ENV] || undefined,
+            force: Boolean(values.force),
+            noRestart: Boolean(values['no-restart']),
+          })
+        : null,
+  ),
+];
+
+export const matchCommand = (
+  argv: readonly string[],
+): { entry: CommandEntry; rest: readonly string[] } | null => {
+  for (const entry of commandsList()) {
+    if (entry.prefix.every((part, index) => argv[index] === part)) {
+      return { entry, rest: argv.slice(entry.prefix.length) };
+    }
+  }
+  return null;
+};
