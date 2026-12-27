@@ -30,7 +30,7 @@ const CONTRACT_EVENT_KINDS = new Set<string>([
   'lost',
   'restarted',
 ]);
-const TERMINAL_EVENT_KINDS = new Set<string>(['finished', 'lost']);
+const TERMINAL_EVENT_KINDS = new Set<string>(['finished']);
 
 export type CellWiring = Pick<
   LoopDeps,

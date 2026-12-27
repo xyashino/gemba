@@ -203,6 +203,7 @@ describe('herdr-core runner', () => {
     expect(params['cwd']).toBe(dir);
     expect(params['no_parent']).toBe(true);
     expect(params['no_notify']).toBe(true);
+    expect(params['keep']).toBe(true);
     expect(params['size']).toEqual({ cols: 200, rows: 120 });
     expect(String(params['name'])).toMatch(/^[a-z0-9_-]{1,32}$/);
     expect(labels).toEqual({
@@ -492,7 +493,7 @@ describe('herdr-core runner', () => {
     await runner.abort(handle);
   });
 
-  it('resolves wait from finished, removed, and lost events without polling terminal.get', async () => {
+  it('resolves wait from finished and removed events without polling terminal.get', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'herdr-core-ev-finish-'));
     const rpc = createFakeRpc();
     const emitted: HerdrCoreFactEvent[] = [];
@@ -542,23 +543,211 @@ describe('herdr-core runner', () => {
       },
     ]);
 
-    for (const [index, endKind] of (['removed', 'lost'] as const).entries()) {
-      const endHandle = await runner.start({
-        command: 'claude',
-        args: [],
-        cwd: dir,
-        env: {},
-        logPath: join(dir, 'build', `step-${endKind}.log`),
-        pane: { workspace: 'ws', tab: 'build', logsCommand: 'logs' },
-      });
-      const endWait = runner.wait(endHandle);
-      rpc.emitEvent(endKind, 't7', 13 + index, {});
-      expect(await endWait).toEqual({ exitCode: -1 });
-      await runner.abort(endHandle);
-    }
+    const endHandle = await runner.start({
+      command: 'claude',
+      args: [],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step-removed.log'),
+      pane: { workspace: 'ws', tab: 'build', logsCommand: 'logs' },
+    });
+    const endWait = runner.wait(endHandle);
+    rpc.emitEvent('removed', 't7', 13, {});
+    expect(await endWait).toEqual({ exitCode: -1 });
+    await runner.abort(endHandle);
     expect(rpc.calls.some((call) => call.method === 'terminal.get')).toBe(
       false,
     );
+  });
+
+  it('keeps wait alive across lost and restarted events and resolves on later finish', async () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-recover-'));
+    const rpc = createFakeRpc();
+    const emitted: HerdrCoreFactEvent[] = [];
+    const runner = createHerdrCoreRunner({
+      process: noHcProcess(),
+      repoRoot: dir,
+      rpc: rpc.client,
+      recoveryGraceMs: 500,
+      onEvent: (event) => emitted.push(event),
+    });
+
+    const handle = await runner.start({
+      command: 'claude',
+      args: [],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step.log'),
+      pane: { workspace: 'ws', tab: 'build', logsCommand: 'logs' },
+    });
+    let resolved = false;
+    const waitPromise = runner.wait(handle).then((outcome) => {
+      resolved = true;
+      return outcome;
+    });
+
+    rpc.emitEvent('lost', 't7', 1, { reason: 'holder_lost' });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolved).toBe(false);
+    expect(await runner.send?.(handle, 'ping')).toBe(false);
+    expect(await runner.interrupt?.(handle)).toBe(false);
+    expect(rpc.calls.some((c) => c.method === 'terminal.send')).toBe(false);
+    expect(rpc.calls.some((c) => c.method === 'terminal.interrupt')).toBe(
+      false,
+    );
+
+    rpc.emitEvent('restarted', 't7', 2, { state: 'live' });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(resolved).toBe(false);
+    expect(await runner.send?.(handle, 'resume')).toBe(true);
+    expect(await runner.interrupt?.(handle)).toBe(true);
+
+    rpc.emitEvent('finished', 't7', 3, { exit_code: 0, reason: 'exited' });
+    expect(await waitPromise).toEqual({ exitCode: 0 });
+    expect(emitted.map((e) => e.type)).toEqual([
+      '[FACT]_HERDR_LOST',
+      '[FACT]_HERDR_RESTARTED',
+      '[FACT]_HERDR_FINISHED',
+    ]);
+    await runner.abort(handle);
+  });
+
+  it('resolves wait with lost exit when recovery grace timer expires', async () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-recover-timeout-'));
+    const rpc = createFakeRpc();
+    const emitted: HerdrCoreFactEvent[] = [];
+    const runner = createHerdrCoreRunner({
+      process: noHcProcess(),
+      repoRoot: dir,
+      rpc: rpc.client,
+      recoveryGraceMs: 250,
+      onEvent: (event) => emitted.push(event),
+    });
+
+    const handle = await runner.start({
+      command: 'claude',
+      args: [],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step.log'),
+      pane: { workspace: 'ws', tab: 'build', logsCommand: 'logs' },
+    });
+    let resolved = false;
+    const waitPromise = runner.wait(handle).then((outcome) => {
+      resolved = true;
+      return outcome;
+    });
+
+    rpc.emitEvent('lost', 't7', 1, { reason: 'holder_lost' });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolved).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(60);
+    expect(await waitPromise).toEqual({ exitCode: -1 });
+    expect(emitted.map((e) => e.type)).toEqual(['[FACT]_HERDR_LOST']);
+    await runner.abort(handle);
+  });
+
+  it('recovers when a missed snapshot reports the lost terminal live again', async () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-recover-snapshot-'));
+    let snapshotState: 'missing' | 'live' = 'missing';
+    const rpc = createFakeRpc((method, params) => {
+      if (method === 'terminal.list' && params?.['all'] === true) {
+        return {
+          terminals:
+            snapshotState === 'live' ? [{ address: 't7', state: 'live' }] : [],
+          hidden_finished: 0,
+          machines: [],
+        };
+      }
+      return undefined;
+    });
+    const emitted: HerdrCoreFactEvent[] = [];
+    const runner = createHerdrCoreRunner({
+      process: noHcProcess(),
+      repoRoot: dir,
+      rpc: rpc.client,
+      recoveryGraceMs: 200,
+      onEvent: (event) => emitted.push(event),
+    });
+
+    const handle = await runner.start({
+      command: 'claude',
+      args: [],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step.log'),
+      pane: { workspace: 'ws', tab: 'build', logsCommand: 'logs' },
+    });
+    let resolved = false;
+    const waitPromise = runner.wait(handle).then((outcome) => {
+      resolved = true;
+      return outcome;
+    });
+
+    rpc.emitNotification('missed');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(resolved).toBe(false);
+    expect(await runner.send?.(handle, 'wait')).toBe(false);
+
+    snapshotState = 'live';
+    rpc.emitNotification('missed');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(false);
+    expect(await runner.send?.(handle, 'go')).toBe(true);
+    expect(emitted.map((e) => e.type)).toEqual([
+      '[FACT]_HERDR_LOST',
+      '[FACT]_HERDR_RESTARTED',
+    ]);
+
+    rpc.emitEvent('finished', 't7', 10, { exit_code: 0 });
+    expect(await waitPromise).toEqual({ exitCode: 0 });
+    await runner.abort(handle);
+  });
+
+  it('cancels recovery timer, disables keep, and kills terminal when aborted while recovering', async () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'herdr-core-abort-recover-'));
+    const order: string[] = [];
+    const rpc = createFakeRpc((method, params) => {
+      if (method === 'terminal.keep') {
+        order.push(`keep:${String(params?.['keep'])}`);
+        return { address: params?.['terminal'], keep: params?.['keep'] };
+      }
+      if (method === 'terminal.kill') {
+        order.push('kill');
+        return { address: params?.['terminal'], state: 'finished' };
+      }
+      return undefined;
+    });
+    const runner = createHerdrCoreRunner({
+      process: noHcProcess(),
+      repoRoot: dir,
+      rpc: rpc.client,
+      recoveryGraceMs: 200,
+    });
+
+    const handle = await runner.start({
+      command: 'claude',
+      args: [],
+      cwd: dir,
+      env: {},
+      logPath: join(dir, 'build', 'step.log'),
+      pane: { workspace: 'ws', tab: 'build', logsCommand: 'logs' },
+    });
+    const waitPromise = runner.wait(handle);
+    rpc.emitEvent('lost', 't7', 1, { reason: 'holder_lost' });
+
+    const stopped = await runner.abort(handle);
+    await vi.advanceTimersByTimeAsync(500);
+    const outcome = await waitPromise;
+
+    expect(stopped).toBe(true);
+    expect(outcome).toEqual({ exitCode: -1 });
+    expect(order).toEqual(['keep:false', 'kill']);
   });
 
   it('emits normalized UTC fact events without leaking env, secrets, prompts, or argv', async () => {
@@ -701,7 +890,8 @@ describe('herdr-core runner', () => {
     expect(emitted[0]?.payload.seq).toBe(6);
   });
 
-  it('ends wait as lost when missed snapshot omits the active terminal', async () => {
+  it('ends wait as lost after recovery grace when missed snapshot omits the active terminal', async () => {
+    vi.useFakeTimers();
     const dir = mkdtempSync(join(tmpdir(), 'herdr-core-ev-missing-'));
     const rpc = createFakeRpc((method, params) => {
       if (method === 'terminal.list' && params?.['all'] === true) {
@@ -713,10 +903,13 @@ describe('herdr-core runner', () => {
       }
       return undefined;
     });
+    const emitted: HerdrCoreFactEvent[] = [];
     const runner = createHerdrCoreRunner({
       process: noHcProcess(),
       repoRoot: dir,
       rpc: rpc.client,
+      recoveryGraceMs: 100,
+      onEvent: (event) => emitted.push(event),
     });
 
     const handle = await runner.start({
@@ -729,10 +922,12 @@ describe('herdr-core runner', () => {
     });
     const waitPromise = runner.wait(handle);
     rpc.emitNotification('missed');
+    await vi.advanceTimersByTimeAsync(150);
     const outcome = await waitPromise;
     await runner.abort(handle);
 
     expect(outcome).toEqual({ exitCode: -1 });
+    expect(emitted.map((e) => e.type)).toEqual(['[FACT]_HERDR_LOST']);
   });
 
   it('falls back to bounded terminal.get when event stream disconnects', async () => {
@@ -840,6 +1035,7 @@ describe('herdr-core runner', () => {
     await runner.closeFinished?.();
 
     expect(logsRuns).toHaveLength(1);
+    expect(logsRuns[0]?.['keep']).not.toBe(true);
     expect(logsRuns[0]?.['argv']).toEqual([
       "/tmp/it's genba",
       'watch',
