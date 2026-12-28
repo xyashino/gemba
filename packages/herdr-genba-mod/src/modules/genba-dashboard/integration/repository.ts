@@ -19,6 +19,7 @@ export type DashboardRepository = {
   getInbox: () => Promise<ExecResult | null>;
   getIncidents: () => Promise<ExecResult | null>;
   getStats: (range: StatsRange) => Promise<ExecResult | null>;
+  getDoctor: () => Promise<ExecResult>;
   getChecks: () => Promise<ExecResult | null>;
   getOrderDetail: (slug: string) => Promise<ExecResult>;
   getPrView: (slug: string) => Promise<ExecResult>;
@@ -47,6 +48,7 @@ export const createDashboardRepository = (
           ? ['stats', '--json']
           : ['stats', '--json', '--since', range],
       ).catch(() => null),
+    getDoctor: () => runGenba(['doctor', '--json']),
     getChecks: () =>
       runGenba(['checks', '--json'], CHECKS_TIMEOUT_MS).catch(() => null),
     getOrderDetail: (slug) => runGenba(['order', slug, '--json']),

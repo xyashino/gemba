@@ -5,6 +5,7 @@ import { TABS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import { partitionOrdersForBoard } from '../domain/board.ts';
+import { runAsync } from './primitives.ts';
 
 export const renderTabs = (
   facade: DashboardFacade,
@@ -18,6 +19,7 @@ export const renderTabs = (
     (f) => f.state === 'ready',
   ).length;
   const incCount = state.incidents.length;
+  const doctorFailCount = state.doctor?.failCount ?? 0;
 
   return h_flex()
     .w_full()
@@ -39,9 +41,13 @@ export const renderTabs = (
                 ? readyCount
                 : item.id === 'incidents'
                   ? incCount
-                  : null;
+                  : item.id === 'doctor' && doctorFailCount > 0
+                    ? doctorFailCount
+                    : null;
         const active = state.tab === item.id;
-        const alert = item.id === 'incidents' && incCount > 0;
+        const alert =
+          (item.id === 'incidents' && incCount > 0) ||
+          (item.id === 'doctor' && doctorFailCount > 0);
         const lineColor = active ? (alert ? p.shu : p.kin) : '#00000000';
         return h_flex()
           .id(`tab-${item.id}`)
@@ -56,6 +62,9 @@ export const renderTabs = (
           .hover((s) => s.text_color(alert ? p.shu : p.ink))
           .on_click((_e, cx) => {
             facade.selectTab(item.id);
+            if (item.id === 'doctor' && !state.doctor && !state.loadingDoctor) {
+              runAsync(cx, (notify) => facade.refreshDoctor(notify));
+            }
             cx.notify();
           })
           .child(div().font_medium().child(item.label))

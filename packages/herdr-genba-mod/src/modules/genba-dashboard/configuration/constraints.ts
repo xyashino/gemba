@@ -47,6 +47,7 @@ export const TABS = [
   { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },
+  { id: 'doctor', label: 'Doctor' },
 ] as const;
 
 export const INBOX_STATE_ORDER = [

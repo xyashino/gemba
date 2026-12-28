@@ -3,6 +3,7 @@ import {
   errorOutputOf,
   parseChecksMap,
   parseCreatedSlug,
+  parseDoctorReport,
   parseFirstRebaseEntry,
   parseIncidents,
   parsePrView,
@@ -51,5 +52,39 @@ describe('dashboard integration mappers', () => {
         JSON.stringify({ entries: [{ status: 'failed', reason: 'conflict' }] }),
       ),
     ).toEqual({ status: 'failed', reason: 'conflict' });
+  });
+
+  it('parses doctor report checks with ok, warn, and fail counts', () => {
+    const report = parseDoctorReport(
+      JSON.stringify([
+        { level: 'ok', name: 'config', detail: 'genba (configVersion 1)' },
+        { level: 'warn', name: 'memory', detail: 'stale index' },
+        { level: 'fail', name: 'github login', detail: 'not authenticated' },
+      ]),
+    );
+
+    expect(report).toEqual({
+      checks: [
+        { level: 'ok', name: 'config', detail: 'genba (configVersion 1)' },
+        { level: 'warn', name: 'memory', detail: 'stale index' },
+        { level: 'fail', name: 'github login', detail: 'not authenticated' },
+      ],
+      okCount: 1,
+      warnCount: 1,
+      failCount: 1,
+    });
+  });
+
+  it('rejects malformed doctor report payloads', () => {
+    expect(parseDoctorReport('not-json')).toBeNull();
+    expect(parseDoctorReport(JSON.stringify({ checks: [] }))).toBeNull();
+    expect(
+      parseDoctorReport(
+        JSON.stringify([{ level: 'pass', name: 'config', detail: 'ok' }]),
+      ),
+    ).toBeNull();
+    expect(
+      parseDoctorReport(JSON.stringify([{ level: 'ok', name: 'config' }])),
+    ).toBeNull();
   });
 });

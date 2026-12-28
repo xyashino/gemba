@@ -113,6 +113,21 @@ export type CheckRow = {
   state: string;
 };
 
+export type DoctorCheckLevel = 'ok' | 'warn' | 'fail';
+
+export type DoctorCheck = {
+  level: DoctorCheckLevel;
+  name: string;
+  detail: string;
+};
+
+export type DoctorReport = {
+  checks: DoctorCheck[];
+  okCount: number;
+  warnCount: number;
+  failCount: number;
+};
+
 export type PrChangedFile = {
   path: string;
   additions?: number;
@@ -200,6 +215,8 @@ export type DashboardState = {
   inbox: InboxData | null;
   incidents: IncidentItem[];
   stats: StatsData | null;
+  doctor: DoctorReport | null;
+  loadingDoctor: boolean;
   version: string | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;

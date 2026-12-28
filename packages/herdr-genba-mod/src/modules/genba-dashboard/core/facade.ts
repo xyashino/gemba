@@ -30,13 +30,18 @@ import {
   triggerPreviewMerge,
   triggerPreviewRebase,
 } from './actions/pr-preview.ts';
-import { loadOrderDetail, refreshDashboard } from './actions/refresh.ts';
+import {
+  loadOrderDetail,
+  refreshDashboard,
+  refreshDoctor,
+} from './actions/refresh.ts';
 import type { DashboardStore } from './store.ts';
 
 export type DashboardFacade = {
   readonly state: DashboardState;
   readonly target: () => DashboardTarget;
   refresh: (notify: () => void) => Promise<void>;
+  refreshDoctor: (notify: () => void) => Promise<void>;
   loadOrderDetail: (slug: string, notify: () => void) => Promise<void>;
   act: (
     label: string,
@@ -86,6 +91,7 @@ export const createDashboardFacade = (
   },
   target: resolveTarget,
   refresh: (notify) => refreshDashboard(store, repo, notify),
+  refreshDoctor: (notify) => refreshDoctor(store, repo, notify),
   loadOrderDetail: (slug, notify) => loadOrderDetail(store, repo, slug, notify),
   act: (label, args, notify, opts) =>
     runCliAction(store, repo, label, args, notify, opts),

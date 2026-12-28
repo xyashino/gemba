@@ -1,6 +1,7 @@
 import {
   errorOutputOf,
   parseChecksMap,
+  parseDoctorReport,
   parseInbox,
   parseIncidents,
   parseOrderDetail,
@@ -31,6 +32,40 @@ export const loadOrderDetail = async (
     if (store.state.loadingDetailSlug === slug) {
       store.state.loadingDetailSlug = null;
     }
+    notify();
+  }
+};
+
+export const refreshDoctor = async (
+  store: DashboardStore,
+  repo: DashboardRepository,
+  notify: () => void,
+): Promise<void> => {
+  if (store.state.loadingDoctor) return;
+  store.state.loadingDoctor = true;
+  store.state.error = null;
+  notify();
+  try {
+    const res = await repo.getDoctor();
+    // genba doctor exits 1 when any check fails while still printing valid JSON.
+    if (res.code !== 0 && res.code !== 1) {
+      throw new Error(
+        errorOutputOf(
+          res.stdout,
+          res.stderr,
+          `genba doctor exited ${res.code}`,
+        ),
+      );
+    }
+    const parsed = parseDoctorReport(res.stdout);
+    if (!parsed) {
+      throw new Error('Failed to parse genba doctor --json output');
+    }
+    store.state.doctor = parsed;
+  } catch (err) {
+    store.state.error = err instanceof Error ? err.message : String(err);
+  } finally {
+    store.state.loadingDoctor = false;
     notify();
   }
 };

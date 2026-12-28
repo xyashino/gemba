@@ -45,6 +45,9 @@ const createMockRepo = (
   ),
   getIncidents: vi.fn(async () => ok([])),
   getStats: vi.fn(async () => ok({ totals: { orders: 1, jobs: 2 } })),
+  getDoctor: vi.fn(async () =>
+    ok([{ level: 'ok', name: 'config', detail: 'genba (configVersion 1)' }]),
+  ),
   getChecks: vi.fn(async () => ok([{ slug: 'add-feature', state: 'passing' }])),
   getOrderDetail: vi.fn(async () =>
     ok({ steps: [{ stationId: 'build', status: 'passed' }] }),
@@ -171,5 +174,69 @@ describe('dashboard facade', () => {
     await facade.triggerPreviewMerge(() => {});
     expect(facade.state.prPreview).toBeNull();
     expect(facade.state.notice).toBe('Merged add-feature (squash)');
+  });
+
+  it('parses failing doctor checks when genba doctor exits with code 1', async () => {
+    const store = createDashboardStore();
+    const getDoctor = vi.fn<DashboardRepository['getDoctor']>(async () => ({
+      code: 1,
+      stdout: JSON.stringify([
+        { level: 'ok', name: 'config', detail: 'genba (configVersion 1)' },
+        { level: 'warn', name: 'memory', detail: 'stale index' },
+        { level: 'fail', name: 'github login', detail: 'not authenticated' },
+      ]),
+      stderr: '',
+    }));
+    const repo = createMockRepo({ getDoctor });
+    const notify = vi.fn();
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refreshDoctor(notify);
+
+    expect(facade.state.loadingDoctor).toBe(false);
+    expect(facade.state.error).toBeNull();
+    expect(facade.state.doctor).toEqual({
+      checks: [
+        { level: 'ok', name: 'config', detail: 'genba (configVersion 1)' },
+        { level: 'warn', name: 'memory', detail: 'stale index' },
+        { level: 'fail', name: 'github login', detail: 'not authenticated' },
+      ],
+      okCount: 1,
+      warnCount: 1,
+      failCount: 1,
+    });
+    expect(notify).toHaveBeenCalled();
+  });
+
+  it('reports error when doctor exits unexpectedly or returns invalid JSON', async () => {
+    const store = createDashboardStore();
+    const getDoctor = vi
+      .fn<DashboardRepository['getDoctor']>()
+      .mockResolvedValueOnce(fail('command crashed', 2))
+      .mockResolvedValueOnce({ code: 1, stdout: 'invalid-json', stderr: '' })
+      .mockResolvedValueOnce(
+        ok([{ level: 'ok', name: 'version', detail: '0.1.1' }]),
+      );
+    const repo = createMockRepo({ getDoctor });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refreshDoctor(() => {});
+    expect(facade.state.error).toBe('command crashed');
+    expect(facade.state.doctor).toBeNull();
+
+    await facade.refreshDoctor(() => {});
+    expect(facade.state.error).toBe(
+      'Failed to parse genba doctor --json output',
+    );
+
+    await facade.refreshDoctor(() => {});
+    expect(facade.state.error).toBeNull();
+    expect(facade.state.doctor?.okCount).toBe(1);
   });
 });
