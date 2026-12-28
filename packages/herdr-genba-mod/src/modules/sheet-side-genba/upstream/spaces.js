@@ -22,6 +22,13 @@ import {
   layoutOptions,
 } from 'herdr';
 import { findNode } from './sidebar.js';
+import { createGenbaProbeController } from '../core/genba-probe.ts';
+import {
+  dashboardSpaceNameFor,
+  isDashboardSpace,
+  parseGenbaSpace,
+  partitionMachineRows,
+} from '../domain/genba-spaces.ts';
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -136,19 +143,7 @@ const colorFill = (t, color) =>
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
 // selector, modifier or joiner can signal that we matched only part of a glyph.
 
-const GENBA_SPACE_RE = /^genba:([^:]+):(.+)$/;
 const STATUS_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-
-function parseGenbaSpace(name) {
-  const match = GENBA_SPACE_RE.exec(name ?? '');
-  if (!match) return null;
-  const repo = match[1].replace(/-[0-9a-f]{6}$/i, '');
-  return { repo, cell: match[2], raw: name };
-}
-
-function isDashboardSpace(name) {
-  return parseGenbaSpace(name)?.cell === 'dashboard';
-}
 
 function urgentStatus(rows) {
   let best = null;
@@ -231,8 +226,7 @@ export class SpaceList {
     } catch {
       this.genbaFolded = new Set();
     }
-    this.genbaAvailable = new Map();
-    this.genbaProbing = new Set();
+    this.genbaProbe = createGenbaProbeController(exec);
     if (checking()) return;
     this.refreshMachines(cx);
     this.probeGenba(null, cx);
@@ -362,10 +356,7 @@ export class SpaceList {
       }
       return;
     }
-    const prefix = genbaSpace
-      ? genbaSpace.w.name.slice(0, genbaSpace.w.name.lastIndexOf(':'))
-      : `genba:${m ?? 'local'}`;
-    const dashboardName = `${prefix}:dashboard`;
+    const dashboardName = dashboardSpaceNameFor(genbaSpace?.w.name, m);
     const beforeIds = new Set(spaces().map((s) => s.id));
     run('space.new', {
       name: dashboardName,
@@ -390,29 +381,11 @@ export class SpaceList {
   }
 
   hasGenba(machine, mine) {
-    if (mine.some((r) => Boolean(parseGenbaSpace(r.w.name)))) return true;
-    return this.genbaAvailable.get(machine ?? 'local') === true;
+    return this.genbaProbe.hasGenba(machine, mine);
   }
 
   probeGenba(machine, cx) {
-    const key = machine ?? 'local';
-    if (this.genbaAvailable.get(key) === true || this.genbaProbing.has(key))
-      return;
-    this.genbaProbing.add(key);
-    cx.spawn(async (taskCx) => {
-      try {
-        const opts = machine
-          ? { on: machine, timeout: 5000 }
-          : { timeout: 5000 };
-        const res = await exec('genba', ['--version'], opts);
-        this.genbaAvailable.set(key, res.code === 0);
-      } catch {
-        this.genbaAvailable.set(key, false);
-      } finally {
-        this.genbaProbing.delete(key);
-        taskCx.notify();
-      }
-    });
+    cx.spawn((taskCx) => this.genbaProbe.probe(machine, () => taskCx.notify()));
   }
 
   refreshMachines(cx) {
@@ -729,15 +702,9 @@ export class SpaceList {
         .child(collapsed ? '…' : 'Loading…');
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
-      const soloRows = rows.filter((r) => !parseGenbaSpace(r.w.name));
-      const genbaRows = rows.filter(
-        (r) =>
-          Boolean(parseGenbaSpace(r.w.name)) && !isDashboardSpace(r.w.name),
-      );
+      const { soloRows, genbaRows, dashboardActive } =
+        partitionMachineRows(rows);
       const showLocalHead = this.hasGenba(null, rows);
-      const dashboardActive = rows.some(
-        (r) => r.w.active && isDashboardSpace(r.w.name),
-      );
       const localHead = collapsed
         ? railCell(this.genbaTrigger(null, rows, dashboardActive))
         : h_flex()

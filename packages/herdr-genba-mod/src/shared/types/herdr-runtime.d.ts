@@ -119,11 +119,30 @@ declare module 'herdr' {
     stderr: string;
   }
 
+  export interface HerdrTab {
+    id: string;
+    name?: string;
+    named?: boolean;
+  }
+
   export interface HerdrSpace {
     id: string;
     name?: string;
+    named?: boolean;
+    active?: boolean;
     machine?: string | null;
     folder?: string | null;
+    tabs?: HerdrTab[];
+  }
+
+  export interface HerdrPane {
+    tab: string;
+    terminal?: string;
+  }
+
+  export interface HerdrTerminal {
+    address?: string;
+    labels?: Record<string, string | undefined>;
   }
 
   export interface HerdrTheme {
@@ -141,9 +160,11 @@ declare module 'herdr' {
     args: readonly string[],
     opts?: ExecOptions,
   ): Promise<ExecResult>;
+  export function panes(): HerdrPane[];
   export function props(): Record<string, unknown> | null | undefined;
   export function run(command: string, args?: Record<string, unknown>): void;
   export function spaces(): HerdrSpace[];
+  export function terminals(): HerdrTerminal[];
   export function theme(): HerdrTheme | null | undefined;
   export function window(): HerdrWindow | null | undefined;
 }

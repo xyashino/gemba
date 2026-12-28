@@ -247,7 +247,7 @@ describe('herdr install-mod', () => {
     ) as { children: Array<Record<string, unknown>> };
     expect(code).toBe(EXIT.ok);
     expect(readFileSync(join(modDir, 'main.js'), 'utf8')).toContain(
-      'export default class GenbaAutoRename',
+      'class GenbaAutoRename',
     );
     expect(layout.children).toHaveLength(1);
     expect(JSON.parse(out[0] ?? '{}')).toMatchObject({
@@ -504,8 +504,7 @@ describe('herdr install-mod', () => {
 
     expect(code).toBe(EXIT.ok);
     expect(existsSync(join(sidebarDir, 'mod.json'))).toBe(true);
-    expect(existsSync(join(sidebarDir, 'spaces.js'))).toBe(true);
-    expect(existsSync(join(sidebarDir, 'agents.js'))).toBe(true);
+    expect(existsSync(join(sidebarDir, 'main.js'))).toBe(true);
     expect(existsSync(join(tabsDir, 'mod.json'))).toBe(true);
     expect(existsSync(join(tabsDir, 'main.js'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'mod.json'))).toBe(true);
@@ -514,9 +513,7 @@ describe('herdr install-mod', () => {
       true,
     );
     expect(existsSync(join(dashboardDir, 'art', 'torii-mon.svg'))).toBe(true);
-    expect(readFileSync(join(sidebarDir, 'spaces.js'), 'utf8')).toContain(
-      '現場',
-    );
+    expect(readFileSync(join(sidebarDir, 'main.js'), 'utf8')).toContain('現場');
     expect(layout.children[0]).toEqual({
       id: 'sidebar',
       type: 'block',

@@ -8,9 +8,24 @@ const TEXT_ASSET_DTS = 'declare const text: string;\nexport default text;\n';
 
 const MOD_BUNDLES = [
   {
+    name: 'genba-auto-rename',
+    entry: join(PKG_DIR, 'src/modules/genba-auto-rename/presentation/main.ts'),
+    staticDir: join(PKG_DIR, 'mods/genba-auto-rename'),
+  },
+  {
     name: 'genba-dashboard',
     entry: join(PKG_DIR, 'src/modules/genba-dashboard/presentation/main.ts'),
     staticDir: join(PKG_DIR, 'mods/genba-dashboard'),
+  },
+  {
+    name: 'sheet-side-genba',
+    entry: join(PKG_DIR, 'src/modules/sheet-side-genba/upstream/main.js'),
+    staticDir: join(PKG_DIR, 'mods/sheet-side-genba'),
+  },
+  {
+    name: 'sheet-tabs-genba',
+    entry: join(PKG_DIR, 'src/modules/sheet-tabs-genba/upstream/main.js'),
+    staticDir: join(PKG_DIR, 'mods/sheet-tabs-genba'),
   },
 ];
 
