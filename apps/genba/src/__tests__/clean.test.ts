@@ -157,6 +157,7 @@ const depsOf = (
     forgeOf: () => ({
       publishPr: vi.fn(),
       upsertAndonIssue: vi.fn(),
+      ensurePrStack: async () => ({ warnings: [] }),
       checkAuth: async () => true,
       getPrStatus: async (_cwd, prNumber) => prStates[prNumber] ?? 'open',
       getPrInfo: async () => {

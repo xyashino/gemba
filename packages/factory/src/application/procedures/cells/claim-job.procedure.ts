@@ -40,15 +40,20 @@ const runnableOf = (
 };
 
 // A child stacks on its parent's branch until the parent is merged.
-const parentBranchOf = (
+const parentStackOf = (
   context: FactoryContext,
   order: StoredOrder,
-): string | null => {
-  if (order.parentSlug === null) return null;
+): { parentBranch: string | null; parentPrNumber: number | null } => {
+  if (order.parentSlug === null) {
+    return { parentBranch: null, parentPrNumber: null };
+  }
   const parent = context.store.findOrder(order.parentSlug);
   return parent?.status === 'delivered'
-    ? orderBranchOf(parent.slug, parent.type)
-    : null;
+    ? {
+        parentBranch: orderBranchOf(parent.slug, parent.type),
+        parentPrNumber: parent.prNumber,
+      }
+    : { parentBranch: null, parentPrNumber: null };
 };
 
 const incidentOf = (
@@ -121,12 +126,14 @@ const claimJob = (
       stationId === MECHANIC_STATION || isSideStation(stationId)
         ? incidentOf(context, order.id)
         : null;
+    const { parentBranch, parentPrNumber } = parentStackOf(context, order);
     return {
       job,
       order: context.store.findOrder(order.id)!,
       steps: context.store.stepsOf(order.id),
       jobs: context.store.jobsOf(order.id),
-      parentBranch: parentBranchOf(context, order),
+      parentBranch,
+      parentPrNumber,
       freshWorktree: fresh,
       feedback: step.feedback,
       incident,

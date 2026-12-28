@@ -22,6 +22,7 @@ describe('Repo manifest parser', () => {
       provider: 'github',
       baseBranch: 'main',
       issues: true,
+      stacks: true,
     });
     expect(manifest.defaults).toEqual({
       line: 'standard',
@@ -43,6 +44,7 @@ describe('Repo manifest parser', () => {
       host: 'gitlab.company.com',
       baseBranch: 'main',
       issues: true,
+      stacks: true,
     });
     expect(manifest.defaults.cells).toBe(3);
   });
@@ -59,6 +61,22 @@ describe('Repo manifest parser', () => {
     for (const issues of ['false', 0, null]) {
       expect(() =>
         parseRepoManifest({ project: 'demo', git: { issues } }),
+      ).toThrow();
+    }
+  });
+
+  it('defaults git.stacks to true, accepts booleans, and rejects non-booleans', () => {
+    expect(parseRepoManifest({ project: 'demo' }).git.stacks).toBe(true);
+    expect(
+      parseRepoManifest({ project: 'demo', git: { stacks: false } }).git.stacks,
+    ).toBe(false);
+    expect(
+      parseRepoManifest({ project: 'demo', git: { stacks: true } }).git.stacks,
+    ).toBe(true);
+    expectTypeOf<RepoManifest['git']['stacks']>().toEqualTypeOf<boolean>();
+    for (const stacks of ['false', 0, null]) {
+      expect(() =>
+        parseRepoManifest({ project: 'demo', git: { stacks } }),
       ).toThrow();
     }
   });

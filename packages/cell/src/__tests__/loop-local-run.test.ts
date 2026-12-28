@@ -90,6 +90,7 @@ const assignmentOf = (stationId: string): JobAssignment => ({
   steps: [],
   jobs: [],
   parentBranch: null,
+  parentPrNumber: null,
   freshWorktree: false,
   feedback: null,
   incident: null,

@@ -604,6 +604,23 @@ describe('glab client', () => {
     });
   });
 
+  describe('ensurePrStack', () => {
+    it('is a silent no-op without calling glab', async () => {
+      const { port, calls } = scriptedProcess(() => {
+        throw new Error('should not invoke glab');
+      });
+
+      const result = await createGlabClient(port).ensurePrStack({
+        cwd: '/work/a',
+        parentPrNumber: 10,
+        childPrNumber: 11,
+      });
+
+      expect(result).toEqual({ warnings: [] });
+      expect(calls).toEqual([]);
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when glab accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

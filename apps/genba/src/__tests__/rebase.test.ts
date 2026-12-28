@@ -267,6 +267,7 @@ const stubForge = (prs: Record<number, PrInfo>): ForgePort => ({
   upsertAndonIssue: async () => {
     throw new Error('unused');
   },
+  ensurePrStack: async () => ({ warnings: [] }),
   getPrStatus: async (_cwd, prNumber) => prs[prNumber]!.state,
   getPrInfo: async (_cwd, prNumber) => prs[prNumber]!,
   getPrDetails: async () => {

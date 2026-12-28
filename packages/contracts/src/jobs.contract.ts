@@ -79,6 +79,8 @@ export const jobAssignmentSchema = z.object({
   jobs: z.array(jobSchema).default([]),
   /** parent order branch to stack on; null means the repo base branch */
   parentBranch: z.string().min(1).nullable(),
+  /** parent order PR number to stack on; null means no open parent PR */
+  parentPrNumber: z.number().int().positive().nullable().default(null),
   /** drop the existing worktree and branch before starting */
   freshWorktree: z.boolean(),
   /** why the previous attempt failed */

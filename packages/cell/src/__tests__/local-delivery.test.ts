@@ -63,6 +63,7 @@ const assignmentOf = (stationId: string): JobAssignment => ({
   steps: [],
   jobs: [],
   parentBranch: null,
+  parentPrNumber: null,
   freshWorktree: false,
   feedback: null,
   incident: null,
@@ -111,10 +112,19 @@ const fakeForge = () => {
     number: 2,
     warnings: [],
   }));
-  const forgePort: Partial<ForgePort> = { publishPr, upsertAndonIssue };
+  const ensurePrStack = vi.fn<ForgePort['ensurePrStack']>(async () => ({
+    stackNumber: 5,
+    warnings: [],
+  }));
+  const forgePort: Partial<ForgePort> = {
+    publishPr,
+    upsertAndonIssue,
+    ensurePrStack,
+  };
   return {
     publishPr,
     upsertAndonIssue,
+    ensurePrStack,
     port: forgePort as ForgePort,
   };
 };
@@ -315,6 +325,119 @@ describe('local delivery', () => {
     expect(workspace).toMatchObject({
       baseBranch: 'a1b2c3d',
       baseSha: BASE_SHA,
+    });
+  });
+
+  it('calls ensurePrStack when child PR targets the delivered parent branch', async () => {
+    const forge = fakeForge();
+    const job = jobOf(DELIVER_STATION, {
+      assignment: {
+        ...assignmentOf(DELIVER_STATION),
+        parentBranch: 'feat/parent',
+        parentPrNumber: 10,
+      },
+      forgeOf: () => forge.port,
+    });
+
+    const run = await runDeliverStation(job, {
+      path: worktreePathOf(REPO, SLUG),
+      branch: `genba/${SLUG}`,
+      baseBranch: 'feat/parent',
+      baseSha: BASE_SHA,
+    });
+
+    expect(run.outcome).toEqual({
+      kind: 'passed',
+      prUrl: 'https://example.invalid/pr/1',
+      prNumber: 1,
+    });
+    expect(forge.ensurePrStack).toHaveBeenCalledWith({
+      cwd: worktreePathOf(REPO, SLUG),
+      parentPrNumber: 10,
+      childPrNumber: 1,
+    });
+  });
+
+  it('skips ensurePrStack when child fell back to repo base branch or git.stacks is false', async () => {
+    const forge = fakeForge();
+    const fallbackJob = jobOf(DELIVER_STATION, {
+      assignment: {
+        ...assignmentOf(DELIVER_STATION),
+        parentBranch: 'feat/parent',
+        parentPrNumber: 10,
+      },
+      forgeOf: () => forge.port,
+    });
+    await runDeliverStation(fallbackJob, {
+      path: worktreePathOf(REPO, SLUG),
+      branch: `genba/${SLUG}`,
+      baseBranch: 'main',
+      baseSha: BASE_SHA,
+    });
+
+    const disabledJob = jobOf(DELIVER_STATION, {
+      manifest: {
+        ...manifest,
+        git: { ...manifest.git, stacks: false },
+      } as RepoManifest,
+      assignment: {
+        ...assignmentOf(DELIVER_STATION),
+        parentBranch: 'feat/parent',
+        parentPrNumber: 10,
+      },
+      forgeOf: () => forge.port,
+    });
+    await runDeliverStation(disabledJob, {
+      path: worktreePathOf(REPO, SLUG),
+      branch: `genba/${SLUG}`,
+      baseBranch: 'feat/parent',
+      baseSha: BASE_SHA,
+    });
+
+    expect(forge.ensurePrStack).not.toHaveBeenCalled();
+  });
+
+  it('records stack warnings without failing delivery when ensurePrStack fails', async () => {
+    const forge = fakeForge();
+    forge.ensurePrStack.mockResolvedValueOnce({
+      warnings: ['PR stack not updated: HTTP 403'],
+    });
+    const job = jobOf(DELIVER_STATION, {
+      assignment: {
+        ...assignmentOf(DELIVER_STATION),
+        parentBranch: 'feat/parent',
+        parentPrNumber: 10,
+      },
+      forgeOf: () => forge.port,
+    });
+
+    const warned = await runDeliverStation(job, {
+      path: worktreePathOf(REPO, SLUG),
+      branch: `genba/${SLUG}`,
+      baseBranch: 'feat/parent',
+      baseSha: BASE_SHA,
+    });
+
+    expect(warned.outcome).toEqual({
+      kind: 'passed',
+      prUrl: 'https://example.invalid/pr/1',
+      prNumber: 1,
+      warning: 'PR stack not updated: HTTP 403',
+    });
+
+    forge.ensurePrStack.mockRejectedValueOnce(new Error('network down'));
+    const rejected = await runDeliverStation(job, {
+      path: worktreePathOf(REPO, SLUG),
+      branch: `genba/${SLUG}`,
+      baseBranch: 'feat/parent',
+      baseSha: BASE_SHA,
+    });
+
+    expect(rejected.outcome).toEqual({
+      kind: 'passed',
+      prUrl: 'https://example.invalid/pr/1',
+      prNumber: 1,
+      warning: 'PR stack not updated: network down',
     });
   });
 });

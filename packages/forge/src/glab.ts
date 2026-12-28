@@ -411,6 +411,7 @@ export const createGlabClient = (
           return createdRefOf(created, ISSUE_URL, 'glab issue create');
         },
       }),
+    ensurePrStack: async () => ({ warnings: [] }),
     getPrStatus: async (cwd, prNumber) => {
       const stdout = await glab(
         ['mr', 'view', String(prNumber), '--output', 'json'],

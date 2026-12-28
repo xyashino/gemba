@@ -673,6 +673,167 @@ describe('gh client', () => {
     });
   });
 
+  describe('ensurePrStack', () => {
+    it('creates a new stack when no open stack contains the parent PR', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          api: (call) =>
+            call.args.includes('POST')
+              ? json({
+                  number: 42,
+                  open: true,
+                  pull_requests: [{ number: 10 }, { number: 11 }],
+                })
+              : json([
+                  {
+                    number: 9,
+                    open: false,
+                    pull_requests: [{ number: 10 }],
+                  },
+                ]),
+        }),
+      );
+
+      const result = await createGhClient(port).ensurePrStack({
+        cwd: '/work/a',
+        parentPrNumber: 10,
+        childPrNumber: 11,
+      });
+
+      expect(result).toEqual({ stackNumber: 42, warnings: [] });
+      const createCall = calls.find((call) => call.args.includes('POST'))!;
+      expect(createCall.args).toEqual([
+        'api',
+        'repos/{owner}/{repo}/stacks',
+        '--method',
+        'POST',
+        '-F',
+        'pull_requests[]=10',
+        '-F',
+        'pull_requests[]=11',
+      ]);
+    });
+
+    it('appends the child PR when an open stack already contains the parent PR', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          api: (call) =>
+            call.args.includes('POST')
+              ? json({
+                  number: 7,
+                  open: true,
+                  pull_requests: [
+                    { number: 10 },
+                    { number: 11 },
+                    { number: 12 },
+                  ],
+                })
+              : json([
+                  {
+                    number: 7,
+                    open: true,
+                    pull_requests: [{ number: 10 }, { number: 11 }],
+                  },
+                ]),
+        }),
+      );
+
+      const result = await createGhClient(port).ensurePrStack({
+        cwd: '/work/a',
+        parentPrNumber: 11,
+        childPrNumber: 12,
+      });
+
+      expect(result).toEqual({ stackNumber: 7, warnings: [] });
+      const addCall = calls.find((call) => call.args.includes('POST'))!;
+      expect(addCall.args).toEqual([
+        'api',
+        'repos/{owner}/{repo}/stacks/7/add',
+        '--method',
+        'POST',
+        '-F',
+        'pull_requests[]=12',
+      ]);
+    });
+
+    it('returns without mutating when both PRs are already in the same open stack', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          api: json([
+            {
+              number: 7,
+              open: true,
+              pull_requests: [{ number: 10 }, { number: 11 }],
+            },
+          ]),
+        }),
+      );
+
+      const result = await createGhClient(port).ensurePrStack({
+        cwd: '/work/a',
+        parentPrNumber: 10,
+        childPrNumber: 11,
+      });
+
+      expect(result).toEqual({ stackNumber: 7, warnings: [] });
+      expect(calls).toHaveLength(1);
+    });
+
+    it('finds an existing open stack on a later page of results', async () => {
+      const firstPage = Array.from({ length: 100 }, (_, index) => ({
+        number: index + 1,
+        open: false,
+        pull_requests: [{ number: 1000 + index }],
+      }));
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          api: (call) => {
+            if (call.args.includes('POST')) {
+              return json({ number: 205, open: true, pull_requests: [] });
+            }
+            return call.args[1]!.endsWith('page=1')
+              ? json(firstPage)
+              : json([
+                  {
+                    number: 205,
+                    open: true,
+                    pull_requests: [{ number: 10 }],
+                  },
+                ]);
+          },
+        }),
+      );
+
+      const result = await createGhClient(port).ensurePrStack({
+        cwd: '/work/a',
+        parentPrNumber: 10,
+        childPrNumber: 11,
+      });
+
+      expect(result).toEqual({ stackNumber: 205, warnings: [] });
+      expect(calls[1]!.args[1]).toContain('page=2');
+      expect(calls[2]!.args[1]).toBe('repos/{owner}/{repo}/stacks/205/add');
+    });
+
+    it('returns a warning instead of throwing when the stacks API fails', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({
+          api: failed('HTTP 403: Resource not accessible'),
+        }),
+      );
+
+      const result = await createGhClient(port).ensurePrStack({
+        cwd: '/work/a',
+        parentPrNumber: 10,
+        childPrNumber: 11,
+      });
+
+      expect(result.stackNumber).toBeUndefined();
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toContain('PR stack not updated');
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when gh accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

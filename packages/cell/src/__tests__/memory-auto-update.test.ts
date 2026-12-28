@@ -73,6 +73,7 @@ const assignment: JobAssignment = {
   steps: [],
   jobs: [],
   parentBranch: null,
+  parentPrNumber: null,
   freshWorktree: false,
   feedback: null,
   incident: null,

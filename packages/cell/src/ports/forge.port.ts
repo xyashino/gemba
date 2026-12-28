@@ -1,5 +1,7 @@
 import { ForgeError } from '@repo/forge/types';
 import type {
+  EnsurePrStackResult,
+  EnsurePrStackSpec,
   IssueLabel,
   PrDetails,
   PrFileStat,
@@ -48,6 +50,7 @@ export type ForgeResult = ForgeRef & {
 export type ForgePort = {
   publishPr(spec: PublishPrSpec): Promise<ForgeResult>;
   upsertAndonIssue(spec: AndonIssueSpec): Promise<ForgeResult>;
+  ensurePrStack(spec: EnsurePrStackSpec): Promise<EnsurePrStackResult>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
   getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;
@@ -62,6 +65,8 @@ export type ForgePort = {
 
 export { ForgeError };
 export type {
+  EnsurePrStackResult,
+  EnsurePrStackSpec,
   PrDetails,
   PrFileStat,
   PrInfo,

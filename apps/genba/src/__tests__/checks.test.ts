@@ -80,6 +80,7 @@ const forgeWith = (checks: Record<number, PrCheck[] | Error>): ForgePort => ({
   upsertAndonIssue: async () => {
     throw new Error('not used');
   },
+  ensurePrStack: async () => ({ warnings: [] }),
   getPrStatus: async () => 'open',
   getPrInfo: async () => {
     throw new Error('not used');

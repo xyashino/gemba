@@ -131,6 +131,7 @@ const forgeWith = (
 ) => ({
   publishPr: vi.fn(),
   upsertAndonIssue: vi.fn(),
+  ensurePrStack: async () => ({ warnings: [] }),
   checkAuth: async () => true,
   getPrStatus: async () => {
     throw new Error('not used by sync');

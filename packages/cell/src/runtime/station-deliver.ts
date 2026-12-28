@@ -192,6 +192,7 @@ export const runDeliverStation = async (
   }
   let memoryWarning: string | undefined;
   let published: ForgeResult | undefined;
+  const stackWarnings: string[] = [];
   if (deliversOf(job)) {
     const updatesMemory =
       job.line.deliver.to === 'new-pr' && !job.skipMemoryAutoUpdate;
@@ -242,12 +243,31 @@ export const runDeliverStation = async (
       await rollbackMemory();
       throw error;
     }
+    if (
+      publishesPr &&
+      published !== undefined &&
+      job.manifest.git.stacks !== false &&
+      job.assignment.parentPrNumber !== null &&
+      workspace.baseBranch === job.assignment.parentBranch
+    ) {
+      try {
+        const stacked = await job.forgeOf(job.manifest).ensurePrStack({
+          cwd: workspace.path,
+          parentPrNumber: job.assignment.parentPrNumber,
+          childPrNumber: published.number,
+        });
+        stackWarnings.push(...stacked.warnings);
+      } catch (error) {
+        stackWarnings.push(`PR stack not updated: ${messageOf(error)}`);
+      }
+    }
   }
   // The branch is pushed, so a leftover directory must not fail the delivery.
   await removeWorktree(job, workspace).catch(() => undefined);
   const warnings = [
     ...(memoryWarning ? [memoryWarning] : []),
     ...(published?.warnings ?? []),
+    ...stackWarnings,
   ];
   const warning = warnings.join('; ');
   return {

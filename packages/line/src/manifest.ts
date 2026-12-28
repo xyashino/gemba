@@ -149,8 +149,14 @@ export const repoManifestSchema = z
         host: nonEmptyTrimmed.optional(),
         baseBranch: nonEmptyTrimmed.default('main'),
         issues: z.boolean().default(true),
+        stacks: z.boolean().default(true),
       })
-      .default({ provider: 'github', baseBranch: 'main', issues: true }),
+      .default({
+        provider: 'github',
+        baseBranch: 'main',
+        issues: true,
+        stacks: true,
+      }),
     defaults: z
       .object({
         line: nonEmptyTrimmed.default('standard'),

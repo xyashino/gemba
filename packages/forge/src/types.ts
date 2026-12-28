@@ -106,6 +106,17 @@ export type UpsertIssueSpec = {
   labels?: IssueLabel[];
 };
 
+export type EnsurePrStackSpec = {
+  cwd: string;
+  parentPrNumber: number;
+  childPrNumber: number;
+};
+
+export type EnsurePrStackResult = {
+  stackNumber?: number;
+  warnings: string[];
+};
+
 export type MarkerConfig = {
   prefix?: string;
   issueLabel?: string;
@@ -182,6 +193,7 @@ export type GitClient = {
 export type RemoteForgeClient = {
   publishPr(spec: PublishPrSpec): Promise<ForgeResult>;
   upsertIssue(spec: UpsertIssueSpec): Promise<ForgeResult>;
+  ensurePrStack(spec: EnsurePrStackSpec): Promise<EnsurePrStackResult>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
   getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;

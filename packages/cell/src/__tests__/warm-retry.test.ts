@@ -171,6 +171,7 @@ const assignmentOf = (
   steps: [],
   jobs: [],
   parentBranch: null,
+  parentPrNumber: null,
   freshWorktree: false,
   feedback,
   incident: null,

@@ -67,6 +67,8 @@ export const createForge = ({
       await config.beforePublish?.(spec);
       return (await remoteAt(spec.cwd)).upsertIssue(spec);
     },
+    ensurePrStack: async (spec) =>
+      (await remoteAt(spec.cwd)).ensurePrStack(spec),
     getPrStatus: async (cwd, prNumber) =>
       (await remoteAt(cwd)).getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>

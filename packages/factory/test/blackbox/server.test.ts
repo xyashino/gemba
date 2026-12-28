@@ -823,6 +823,7 @@ describe('factory server', () => {
       assignment: {
         order: { slug: 'add-child', type: null },
         parentBranch: 'fix/fix-parent',
+        parentPrNumber: 11,
       },
     });
   });
@@ -846,6 +847,36 @@ describe('factory server', () => {
       assignment: {
         order: { slug: 'plain-child', type: null },
         parentBranch: 'genba/plain-parent',
+        parentPrNumber: 12,
+      },
+    });
+  });
+
+  it('sets parentPrNumber to null when delivered parent has no PR number', async () => {
+    const { call } = createTestApp();
+    await call('POST', '/orders/import', {
+      body: {
+        orders: [
+          { ...ORDER, slug: 'no-pr-parent' },
+          child('no-pr-child', 'no-pr-parent'),
+        ],
+      },
+    });
+    await runJobs(call, [
+      { kind: 'passed', summary: 'built' },
+      GATE_OUTCOME,
+      { kind: 'passed', summary: 'audited' },
+      { kind: 'passed', summary: 'delivered' },
+    ]);
+
+    const next = await claim(call);
+
+    expect(next.body).toMatchObject({
+      code: 200,
+      assignment: {
+        order: { slug: 'no-pr-child', type: null },
+        parentBranch: 'genba/no-pr-parent',
+        parentPrNumber: null,
       },
     });
   });

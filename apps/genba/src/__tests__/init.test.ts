@@ -58,6 +58,7 @@ const depsOf = (repo: string, installed: string[], hasHc = false): CliDeps => {
       upsertAndonIssue: async () => {
         throw new Error('not used by init');
       },
+      ensurePrStack: async () => ({ warnings: [] }),
       getPrStatus: async () => {
         throw new Error('not used by init');
       },

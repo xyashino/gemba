@@ -116,6 +116,8 @@ export const createForgeRouter = ({
         ),
       };
     },
+    ensurePrStack: async (spec) =>
+      (await resolveAt(spec.cwd)).forge.ensurePrStack(spec),
     getPrStatus: async (cwd, prNumber) =>
       (await resolveAt(cwd)).forge.getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>

@@ -33,6 +33,7 @@ const GH = 'gh';
 const PR_URL = /https:\/\/\S+\/pull\/(\d+)/;
 const ISSUE_URL = /https:\/\/\S+\/issues\/(\d+)/;
 const ISSUE_SCAN_LIMIT = '1000';
+const STACKS_PER_PAGE = 100;
 const BODY_LIMIT = Math.min(65_536, ARG_BYTES_LIMIT);
 const PASSING_CONCLUSIONS = ['SUCCESS', 'NEUTRAL', 'SKIPPED'];
 const PENDING_STATES = ['PENDING', 'EXPECTED'];
@@ -95,6 +96,16 @@ const prDetailsSchema = z.object({
     }),
   ),
 });
+const stackSchema = z.object({
+  number: z.number().int().positive(),
+  open: z.boolean(),
+  pull_requests: z.array(
+    z.object({
+      number: z.number().int().positive(),
+    }),
+  ),
+});
+const stacksSchema = z.array(stackSchema);
 const rollupSchema = z.object({
   statusCheckRollup: z.array(
     z.discriminatedUnion('__typename', [
@@ -249,6 +260,22 @@ export const createGhClient = (
     }
     return warnings;
   };
+  const listOpenStacks = async (cwd: string) => {
+    const openStacks: z.infer<typeof stacksSchema> = [];
+    for (let page = 1; ; page += 1) {
+      const stdout = await gh(
+        [
+          'api',
+          `repos/{owner}/{repo}/stacks?per_page=${STACKS_PER_PAGE}&page=${page}`,
+          ...(host ? ['--hostname', host] : []),
+        ],
+        cwd,
+      );
+      const batch = parseForgeJson(stacksSchema, stdout, 'gh api');
+      openStacks.push(...batch.filter((stack) => stack.open));
+      if (batch.length < STACKS_PER_PAGE) return openStacks;
+    }
+  };
   return {
     publishPr: async (spec) => {
       const {
@@ -370,6 +397,53 @@ export const createGhClient = (
           return createdRefOf(created, ISSUE_URL, 'gh issue create');
         },
       }),
+    ensurePrStack: async ({ cwd, parentPrNumber, childPrNumber }) => {
+      try {
+        const stacks = await listOpenStacks(cwd);
+        const existing = stacks.find((stack) =>
+          stack.pull_requests.some((pr) => pr.number === parentPrNumber),
+        );
+        if (existing !== undefined) {
+          if (
+            existing.pull_requests.some((pr) => pr.number === childPrNumber)
+          ) {
+            return { stackNumber: existing.number, warnings: [] };
+          }
+          await gh(
+            [
+              'api',
+              `repos/{owner}/{repo}/stacks/${existing.number}/add`,
+              '--method',
+              'POST',
+              ...(host ? ['--hostname', host] : []),
+              '-F',
+              `pull_requests[]=${childPrNumber}`,
+            ],
+            cwd,
+          );
+          return { stackNumber: existing.number, warnings: [] };
+        }
+        const stdout = await gh(
+          [
+            'api',
+            'repos/{owner}/{repo}/stacks',
+            '--method',
+            'POST',
+            ...(host ? ['--hostname', host] : []),
+            '-F',
+            `pull_requests[]=${parentPrNumber}`,
+            '-F',
+            `pull_requests[]=${childPrNumber}`,
+          ],
+          cwd,
+        );
+        const created = parseForgeJson(stackSchema, stdout, 'gh api');
+        return { stackNumber: created.number, warnings: [] };
+      } catch (error) {
+        if (!(error instanceof ForgeError)) throw error;
+        return { warnings: [`PR stack not updated: ${error.message}`] };
+      }
+    },
     getPrStatus: async (cwd, prNumber): Promise<PrOutcome> => {
       const stdout = await gh(
         ['pr', 'view', String(prNumber), '--json', 'state'],

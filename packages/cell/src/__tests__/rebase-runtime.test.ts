@@ -94,6 +94,7 @@ const assignmentOf = (stationId: string): JobAssignment => ({
   steps: [],
   jobs: [],
   parentBranch: null,
+  parentPrNumber: null,
   freshWorktree: false,
   feedback: null,
   incident: null,
@@ -183,7 +184,7 @@ const manifestFields: Partial<RepoManifest> = {
   herdr: 'core',
   envAllowlist: [],
   memory: { enabled: false, dir: '.genba/memory', autoUpdate: false },
-  git: { provider: 'github', baseBranch: 'main', issues: true },
+  git: { provider: 'github', baseBranch: 'main', issues: true, stacks: true },
   defaults: { line: 'standard', cells: 1, minRemainingUsagePct: 10 },
 };
 const manifest = manifestFields as RepoManifest;

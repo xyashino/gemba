@@ -187,6 +187,7 @@ const forgeWith = (
   upsertAndonIssue: async () => {
     throw new Error('not used');
   },
+  ensurePrStack: async () => ({ warnings: [] }),
   getPrStatus: async () => 'open',
   getPrInfo: async () => {
     throw new Error('not used');

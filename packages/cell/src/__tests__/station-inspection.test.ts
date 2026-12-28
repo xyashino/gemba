@@ -181,6 +181,7 @@ const createFixture = (options: FixtureOptions) => {
       steps: [],
       jobs: [],
       parentBranch: null,
+      parentPrNumber: null,
       freshWorktree: false,
       feedback: null,
       incident: null,
