@@ -23,6 +23,7 @@ export type CliDeps = {
   isTTY?: boolean;
   onSignal?: (signal: NodeJS.Signals, handler: () => void) => () => void;
   readStdin?: () => Promise<string>;
+  fetch?: typeof globalThis.fetch;
   installBinary?: (builtPath: string, targetPath: string) => Promise<void>;
 };
 
