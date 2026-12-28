@@ -28,6 +28,7 @@ import {
   isDashboardSpace,
   parseGenbaSpace,
   partitionMachineRows,
+  resolveGenbaDashboardTarget,
 } from '../domain/genba-spaces.ts';
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -324,10 +325,24 @@ export class SpaceList {
     ];
   }
 
-  openGenbaDashboard(m, mine, cx) {
+  openDashboard(cx) {
+    const allSpaces = spaces();
+    const target = resolveGenbaDashboardTarget(allSpaces, this.machines, (m) =>
+      this.hasGenba(
+        m,
+        allSpaces.filter((s) => (s.machine ?? null) === m).map((w) => ({ w })),
+      ),
+    );
+    const mine = allSpaces
+      .filter((s) => (s.machine ?? null) === target.machine)
+      .map((w) => ({ w }));
+    this.openGenbaDashboard(target.machine, mine, cx, target.folder);
+  }
+
+  openGenbaDashboard(m, mine, cx, preferredFolder = null) {
     const genbaSpace = mine.find((r) => Boolean(parseGenbaSpace(r.w.name)));
     const target = genbaSpace?.w ?? mine[0]?.w;
-    const folder = target?.folder ?? null;
+    const folder = preferredFolder ?? target?.folder ?? null;
     const attachTab = (space) => {
       const initialTabId = space.tabs?.[0]?.id;
       run('tab.new', {
