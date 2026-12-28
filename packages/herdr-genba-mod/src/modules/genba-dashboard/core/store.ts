@@ -9,6 +9,8 @@ export const createDashboardStore = (): DashboardStore => ({
   state: {
     tab: 'queue',
     filter: 'all',
+    historyFilter: 'all',
+    historyPage: 0,
     statsRange: 'all',
     page: 0,
     selectedSlug: null,

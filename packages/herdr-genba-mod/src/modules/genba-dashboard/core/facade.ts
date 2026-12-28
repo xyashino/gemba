@@ -2,6 +2,7 @@ import type {
   DashboardState,
   DashboardTab,
   DashboardTarget,
+  HistoryFilter,
   KeyInput,
   MergeMethod,
   ModalField,
@@ -48,6 +49,8 @@ export type DashboardFacade = {
   selectTab: (tab: DashboardTab) => void;
   selectFilter: (filter: StatusFilter) => void;
   selectPage: (page: number) => void;
+  selectHistoryFilter: (filter: HistoryFilter) => void;
+  selectHistoryPage: (page: number) => void;
   selectStatsRange: (range: StatsRange, notify: () => void) => Promise<void>;
   toggleOrder: (slug: string, notify: () => void) => Promise<void>;
   selectInboxPath: (path: string) => void;
@@ -102,6 +105,15 @@ export const createDashboardFacade = (
   },
   selectPage: (page) => {
     store.state.page = page;
+    store.state.selectedSlug = null;
+  },
+  selectHistoryFilter: (filter) => {
+    store.state.historyFilter = filter;
+    store.state.historyPage = 0;
+    store.state.selectedSlug = null;
+  },
+  selectHistoryPage: (page) => {
+    store.state.historyPage = page;
     store.state.selectedSlug = null;
   },
   selectStatsRange: (range, notify) => {

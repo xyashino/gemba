@@ -4,13 +4,16 @@ import { h_flex } from 'gpui-base';
 import { TABS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
+import { partitionOrdersForBoard } from '../domain/board.ts';
 
 export const renderTabs = (
   facade: DashboardFacade,
   p: Palette,
 ): ElementBuilder => {
   const { state } = facade;
-  const orderCount = state.queue?.orders?.length ?? 0;
+  const { activeCount, history } = partitionOrdersForBoard(
+    state.queue?.orders ?? [],
+  );
   const readyCount = (state.inbox?.files ?? []).filter(
     (f) => f.state === 'ready',
   ).length;
@@ -29,12 +32,14 @@ export const renderTabs = (
       TABS.map((item) => {
         const count =
           item.id === 'queue'
-            ? orderCount
-            : item.id === 'inbox'
-              ? readyCount
-              : item.id === 'incidents'
-                ? incCount
-                : null;
+            ? activeCount
+            : item.id === 'history'
+              ? history.length
+              : item.id === 'inbox'
+                ? readyCount
+                : item.id === 'incidents'
+                  ? incCount
+                  : null;
         const active = state.tab === item.id;
         const alert = item.id === 'incidents' && incCount > 0;
         const lineColor = active ? (alert ? p.shu : p.kin) : '#00000000';
