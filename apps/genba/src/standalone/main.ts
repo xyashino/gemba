@@ -47,6 +47,7 @@ type RunOptions = {
   branch?: string;
   replacesSha?: string;
   skipOrderRemoval?: boolean;
+  skipMemoryAutoUpdate?: boolean;
   allowExistingBranch?: boolean;
   fallbackLine?: { name: string; text: string };
 };
@@ -239,6 +240,7 @@ export const runOrderOnce = async (
           branch: options?.branch,
           replacesSha: options?.replacesSha,
           skipOrderRemoval: options?.skipOrderRemoval,
+          skipMemoryAutoUpdate: options?.skipMemoryAutoUpdate,
           fallbackLine: options?.fallbackLine,
           api: untilSettled(
             apiOf(factory.cellToken),

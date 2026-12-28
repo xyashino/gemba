@@ -87,6 +87,7 @@ export type CellDeps = {
   baseRef?: string;
   branch?: string;
   skipOrderRemoval?: boolean;
+  skipMemoryAutoUpdate?: boolean;
   replacesSha?: string;
   fallbackLine?: { name: string; text: string };
   warmSession?: WarmSessionHolder;

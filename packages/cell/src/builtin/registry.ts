@@ -1,4 +1,5 @@
 import builderRole from './roles/suggest/builder/ROLE.md' with { type: 'text' };
+import consolidatorRole from './roles/builtin/consolidator/ROLE.md' with { type: 'text' };
 import doctorRole from './roles/suggest/doctor/ROLE.md' with { type: 'text' };
 import kaizenRole from './roles/builtin/kaizen/ROLE.md' with { type: 'text' };
 import mechanicRole from './roles/builtin/mechanic/ROLE.md' with { type: 'text' };
@@ -9,6 +10,7 @@ export const BUILTIN_ROLES = {
   planner: plannerRole,
   builder: builderRole,
   doctor: doctorRole,
+  consolidator: consolidatorRole,
   kaizen: kaizenRole,
   mechanic: mechanicRole,
   rebaser: rebaserRole,

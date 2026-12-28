@@ -1,5 +1,6 @@
 import { basename, join, relative } from 'node:path';
 import type { FsPort } from '@repo/os-kit/ports/fs.port';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { brokenMemoryLinks, parseMemoryPage } from '@repo/line/memory';
 import type { MemoryPage } from '@repo/line/memory';
 import {
@@ -8,10 +9,32 @@ import {
   NOTES_DIR,
   decisionsDirOf,
   isEscapingPath,
+  knowledgeDirOf,
+  notesDirOf,
   toPosixPath,
 } from '@repo/line/runtime-paths';
 
 const SOURCED_DIRS = [KNOWLEDGE_DIR, NOTES_DIR];
+// A verifiedAt starting with "--" would be read by git as an option.
+const COMMIT_ID = /^[0-9a-f]{4,40}$/i;
+
+export type ConsolidationPlan = {
+  baseRef: string;
+  baseShortSha: string;
+  staleKnowledge: string[];
+  unconsolidatedNotes: string[];
+  unconsolidatedDecisions: string[];
+  problems: string[];
+  needsConsolidation: boolean;
+};
+
+export type ConsolidationPlanInput = {
+  fs: MemoryFs;
+  process: Pick<ProcessPort, 'run'>;
+  root: string;
+  memoryDir: string;
+  baseRef: string;
+};
 
 type MemoryFs = Pick<FsPort, 'filesAt' | 'readText'>;
 
@@ -93,6 +116,50 @@ const replacementProblemsOf = (
   return problems;
 };
 
+const linesOf = (stdout: string): string[] =>
+  stdout
+    .split('\n')
+    .map((line) => toPosixPath(line.trim()))
+    .filter((line) => line.length > 0);
+
+const findOldestAncestor = async (
+  process: Pick<ProcessPort, 'run'>,
+  root: string,
+  candidates: readonly string[],
+): Promise<string | undefined> => {
+  const unique = [...new Set(candidates)];
+  if (unique.length === 0) return undefined;
+  if (unique.length === 1) return unique[0];
+  let oldest = unique[0]!;
+  for (const candidate of unique.slice(1)) {
+    const ancestor = await process.run(
+      'git',
+      ['merge-base', '--is-ancestor', candidate, oldest],
+      root,
+    );
+    if (ancestor.exitCode === 0) {
+      oldest = candidate;
+      continue;
+    }
+    const reverse = await process.run(
+      'git',
+      ['merge-base', '--is-ancestor', oldest, candidate],
+      root,
+    );
+    if (reverse.exitCode !== 0) {
+      const common = await process.run(
+        'git',
+        ['merge-base', oldest, candidate],
+        root,
+      );
+      if (common.exitCode === 0 && common.stdout.trim().length > 0) {
+        oldest = common.stdout.trim();
+      }
+    }
+  }
+  return oldest;
+};
+
 /** Broken links, missing frontmatter, sources that are no repo file or were replaced. */
 export const memoryProblemsOf = async (
   fs: MemoryFs,
@@ -116,4 +183,131 @@ export const memoryProblemsOf = async (
     );
   }
   return [...problems, ...replacementProblemsOf(memoryDir, pages)];
+};
+
+/** Compute stale knowledge pages, unconsolidated notes/decisions, and memory problems against baseRef. */
+export const consolidationPlanOf = async ({
+  fs,
+  process,
+  root,
+  memoryDir,
+  baseRef,
+}: ConsolidationPlanInput): Promise<ConsolidationPlan> => {
+  const shortOut = await process.run(
+    'git',
+    ['rev-parse', '--short=7', baseRef],
+    root,
+  );
+  const baseShortSha =
+    shortOut.exitCode === 0 ? shortOut.stdout.trim() : baseRef;
+  const files = await fs.filesAt(join(root, memoryDir));
+  const knowledgePrefix = `${knowledgeDirOf(memoryDir)}/`;
+  const notesPrefix = `${notesDirOf(memoryDir)}/`;
+  const decisionsPrefix = `${decisionsDirOf(memoryDir)}/`;
+
+  const knowledgePages: MemoryPage[] = [];
+  const allNotes: string[] = [];
+  const allDecisions: string[] = [];
+
+  for (const file of files) {
+    const path = toPosixPath(relative(root, file));
+    if (!path.endsWith('.md')) continue;
+    if (path.startsWith(knowledgePrefix)) {
+      const markdown = await fs.readText(file);
+      knowledgePages.push(parseMemoryPage(path, markdown));
+    } else if (path.startsWith(notesPrefix)) {
+      allNotes.push(path);
+    } else if (path.startsWith(decisionsPrefix)) {
+      allDecisions.push(path);
+    }
+  }
+
+  const staleKnowledge: string[] = [];
+  const validAncestors: string[] = [];
+
+  for (const page of [...knowledgePages].sort((a, b) =>
+    a.path.localeCompare(b.path),
+  )) {
+    if (!page.verifiedAt || !COMMIT_ID.test(page.verifiedAt)) {
+      staleKnowledge.push(page.path);
+      continue;
+    }
+    const ancestor = await process.run(
+      'git',
+      ['merge-base', '--is-ancestor', page.verifiedAt, baseRef],
+      root,
+    );
+    if (ancestor.exitCode !== 0) {
+      staleKnowledge.push(page.path);
+      continue;
+    }
+    validAncestors.push(page.verifiedAt);
+    if (page.paths.length > 0) {
+      const diff = await process.run(
+        'git',
+        [
+          'diff',
+          '--stat',
+          `${page.verifiedAt}..${baseRef}`,
+          '--',
+          ...page.paths,
+        ],
+        root,
+      );
+      if (diff.exitCode === 0 && diff.stdout.trim().length > 0) {
+        staleKnowledge.push(page.path);
+      }
+    }
+  }
+
+  const oldestVerifiedAt = await findOldestAncestor(
+    process,
+    root,
+    validAncestors,
+  );
+  let unconsolidatedNotes: string[];
+  let unconsolidatedDecisions: string[];
+
+  if (oldestVerifiedAt === undefined) {
+    unconsolidatedNotes = [...allNotes].sort();
+    unconsolidatedDecisions = [...allDecisions].sort();
+  } else {
+    const changed = async (dir: string): Promise<string[]> => {
+      const diff = await process.run(
+        'git',
+        [
+          'diff',
+          '--name-only',
+          '--diff-filter=AM',
+          `${oldestVerifiedAt}..${baseRef}`,
+          '--',
+          dir,
+        ],
+        root,
+      );
+      if (diff.exitCode !== 0) return [];
+      return linesOf(diff.stdout)
+        .filter((path) => path.endsWith('.md'))
+        .sort();
+    };
+    unconsolidatedNotes = await changed(notesDirOf(memoryDir));
+    unconsolidatedDecisions = await changed(decisionsDirOf(memoryDir));
+  }
+
+  const problems = await memoryProblemsOf(fs, root, memoryDir);
+  const needsConsolidation =
+    staleKnowledge.length > 0 ||
+    unconsolidatedNotes.length > 0 ||
+    unconsolidatedDecisions.length > 0 ||
+    problems.length > 0;
+
+  return {
+    baseRef,
+    baseShortSha,
+    staleKnowledge,
+    unconsolidatedNotes,
+    unconsolidatedDecisions,
+    problems,
+    needsConsolidation,
+  };
 };

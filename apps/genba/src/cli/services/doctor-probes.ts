@@ -186,7 +186,9 @@ export const memoryCheck = async (
   const problems = [
     ...invalid,
     ...(stale.length > 0
-      ? [`paths changed since verifiedAt: ${stale.join(', ')}`]
+      ? [
+          `paths changed since verifiedAt: ${stale.join(', ')} (run \`genba memory consolidate\`)`,
+        ]
       : []),
   ];
   return {
