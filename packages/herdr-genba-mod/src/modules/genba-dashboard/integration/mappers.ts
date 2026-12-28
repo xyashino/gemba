@@ -6,6 +6,7 @@ import type {
   PrViewData,
   QueueData,
   StatsData,
+  UpdateInfo,
 } from '../domain/models.ts';
 
 export type RebaseEntry = {
@@ -74,4 +75,30 @@ export const parseCreatedSlug = (stdout: string): string | null => {
   return typeof parsed?.slug === 'string' && parsed.slug.length > 0
     ? parsed.slug
     : null;
+};
+
+export const parseUpdateCheck = (stdout: string): UpdateInfo | null => {
+  const parsed = parseJson<{
+    current?: unknown;
+    latest?: unknown;
+    updateAvailable?: unknown;
+    url?: unknown;
+  }>(stdout);
+  if (
+    !parsed ||
+    parsed.updateAvailable !== true ||
+    typeof parsed.latest !== 'string' ||
+    parsed.latest.length === 0
+  ) {
+    return null;
+  }
+  const current =
+    typeof parsed.current === 'string' && parsed.current.length > 0
+      ? parsed.current
+      : null;
+  const info: UpdateInfo = { current, latest: parsed.latest };
+  if (typeof parsed.url === 'string' && parsed.url.length > 0) {
+    info.url = parsed.url;
+  }
+  return info;
 };

@@ -6,6 +6,7 @@ import {
   parseFirstRebaseEntry,
   parseIncidents,
   parsePrView,
+  parseUpdateCheck,
 } from '../integration/mappers.ts';
 
 describe('dashboard integration mappers', () => {
@@ -51,5 +52,35 @@ describe('dashboard integration mappers', () => {
         JSON.stringify({ entries: [{ status: 'failed', reason: 'conflict' }] }),
       ),
     ).toEqual({ status: 'failed', reason: 'conflict' });
+  });
+
+  it('parses update check payload only when a newer release is available', () => {
+    expect(
+      parseUpdateCheck(
+        JSON.stringify({
+          current: '0.1.1',
+          latest: 'v0.2.0',
+          updateAvailable: true,
+          url: 'https://github.com/xyashino/genba/releases/tag/v0.2.0',
+        }),
+      ),
+    ).toEqual({
+      current: '0.1.1',
+      latest: 'v0.2.0',
+      url: 'https://github.com/xyashino/genba/releases/tag/v0.2.0',
+    });
+    expect(
+      parseUpdateCheck(
+        JSON.stringify({
+          current: '0.2.0',
+          latest: 'v0.2.0',
+          updateAvailable: false,
+        }),
+      ),
+    ).toBeNull();
+    expect(parseUpdateCheck('not-json')).toBeNull();
+    expect(
+      parseUpdateCheck(JSON.stringify({ updateAvailable: true, latest: '' })),
+    ).toBeNull();
   });
 });

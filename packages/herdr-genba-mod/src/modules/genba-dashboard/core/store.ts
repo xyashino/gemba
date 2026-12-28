@@ -3,9 +3,11 @@ import type { DashboardState } from '../domain/models.ts';
 
 export type DashboardStore = {
   state: DashboardState;
+  lastUpdateCheckAt: number | null;
 };
 
 export const createDashboardStore = (): DashboardStore => ({
+  lastUpdateCheckAt: null,
   state: {
     tab: 'queue',
     filter: 'all',
@@ -26,6 +28,7 @@ export const createDashboardStore = (): DashboardStore => ({
     incidents: [],
     stats: null,
     version: null,
+    updateInfo: null,
     prPreview: null,
     newOrderOpen: false,
     newOrderField: 'title',

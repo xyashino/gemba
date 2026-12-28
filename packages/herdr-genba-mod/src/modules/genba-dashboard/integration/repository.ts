@@ -15,6 +15,7 @@ import type { MergeMethod, StatsRange } from '../domain/models.ts';
 export type DashboardRepository = {
   runGenba: (args: readonly string[], timeout?: number) => Promise<ExecResult>;
   getVersion: () => Promise<ExecResult | null>;
+  checkUpdate: () => Promise<ExecResult | null>;
   getQueue: () => Promise<ExecResult>;
   getInbox: () => Promise<ExecResult | null>;
   getIncidents: () => Promise<ExecResult | null>;
@@ -38,6 +39,8 @@ export const createDashboardRepository = (
   return {
     runGenba,
     getVersion: () => runGenba(['--version']).catch(() => null),
+    checkUpdate: () =>
+      runGenba(['update', '--check', '--json']).catch(() => null),
     getQueue: () => runGenba(['queue', '--all', '--json']),
     getInbox: () => runGenba(['orders', 'inbox', '--json']).catch(() => null),
     getIncidents: () => runGenba(['incident', '--json']).catch(() => null),

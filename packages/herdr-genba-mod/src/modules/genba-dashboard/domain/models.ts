@@ -175,6 +175,12 @@ export type KeyInput = {
   };
 };
 
+export type UpdateInfo = {
+  current: string | null;
+  latest: string;
+  url?: string;
+};
+
 export type DashboardState = {
   tab: DashboardTab;
   filter: StatusFilter;
@@ -195,6 +201,7 @@ export type DashboardState = {
   incidents: IncidentItem[];
   stats: StatsData | null;
   version: string | null;
+  updateInfo: UpdateInfo | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;
   newOrderField: ModalField;

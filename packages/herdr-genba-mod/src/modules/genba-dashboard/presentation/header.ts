@@ -1,7 +1,10 @@
 import { div, svg } from 'gpui-kit';
 import type { ElementBuilder, ViewContext } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { REBASE_TIMEOUT_MS } from '../configuration/constraints.ts';
+import {
+  REBASE_TIMEOUT_MS,
+  UPDATE_TIMEOUT_MS,
+} from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import { summarizeRebase } from '../domain/format.ts';
@@ -75,6 +78,28 @@ export const renderHeader = (
             ),
         )
         .child(div().flex_1())
+        .when(Boolean(state.updateInfo), (el) => {
+          const latest = state.updateInfo?.latest ?? '';
+          const tag = latest.startsWith('v') ? latest : `v${latest}`;
+          return el.child(
+            confirmButton(
+              facade,
+              'genba-update',
+              'update',
+              `Update ${tag}`,
+              'Confirm update?',
+              p,
+              (cx) =>
+                runAsync(cx, (notify) =>
+                  facade.act('Update', ['update'], notify, {
+                    timeout: UPDATE_TIMEOUT_MS,
+                    onSuccess: () => facade.clearUpdateInfo(),
+                  }),
+                ),
+              { disabled: Boolean(state.busy) },
+            ),
+          );
+        })
         .child(
           h_flex()
             .px(8)

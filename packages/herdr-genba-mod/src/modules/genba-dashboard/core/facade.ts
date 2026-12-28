@@ -52,6 +52,7 @@ export type DashboardFacade = {
   toggleOrder: (slug: string, notify: () => void) => Promise<void>;
   selectInboxPath: (path: string) => void;
   armConfirm: (key: string | null) => void;
+  clearUpdateInfo: () => void;
   openNewOrder: () => void;
   closeNewOrder: () => void;
   setNewOrderField: (field: ModalField) => void;
@@ -123,6 +124,9 @@ export const createDashboardFacade = (
   },
   armConfirm: (key) => {
     store.state.confirmKey = key;
+  },
+  clearUpdateInfo: () => {
+    store.state.updateInfo = null;
   },
   openNewOrder: () => openNewOrder(store),
   closeNewOrder: () => closeNewOrder(store),
