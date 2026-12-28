@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -25,6 +26,7 @@ import type { Health } from '../cli/daemon-link.ts';
 import { runCli } from '../cli/main.ts';
 
 const REPO_ENV = 'GENBA_REPO';
+const RELEASE_API_ENV = 'GENBA_RELEASE_API_URL';
 const API = '/api/v1';
 const ENTRY = join('apps/genba/src/bin.ts');
 const BUILT = join('apps/genba/dist/genba');
@@ -32,8 +34,21 @@ const OLD_COMMIT = 'aaaaaaa1111111111111111111111111111111aa';
 const NEW_COMMIT = 'bbbbbbb2222222222222222222222222222222bb';
 const OLD_BINARY = 'old build';
 const NEW_BINARY = 'new build';
+const RELEASE_BINARY = 'release binary bytes';
+const OLD_VERSION = '0.1.1';
+const NEW_VERSION = '0.2.0';
 const OLD_PID = 4242;
 const NEW_PID = 5151;
+const RELEASE_URL = `https://github.com/xyashino/genba/releases/tag/v${NEW_VERSION}`;
+const PLATFORM_ASSET: Record<string, string> = {
+  'linux-x64': 'genba-linux-x64',
+  'linux-arm64': 'genba-linux-arm64',
+  'darwin-arm64': 'genba-darwin-arm64',
+  'darwin-x64': 'genba-darwin-x64',
+  'win32-x64': 'genba-windows-x64.exe',
+};
+const CURRENT_ASSET =
+  PLATFORM_ASSET[`${process.platform}-${process.arch}`] ?? 'genba-linux-x64';
 
 const work = tempDir('update');
 const servers: Server[] = [];
@@ -53,6 +68,8 @@ type FakeDaemon = {
   scaleFails: boolean;
 };
 
+type ReleaseFetch = NonNullable<CliDeps['fetch']>;
+
 type Script = {
   status?: string;
   branch?: string;
@@ -60,8 +77,10 @@ type Script = {
   pullFails?: boolean;
   installFails?: boolean;
   buildFails?: boolean;
+  version?: string | null;
   buildCommit?: string | null;
   sourceDir?: string | null;
+  fetch?: ReleaseFetch;
   daemon?: {
     cells: Cell[];
     desired?: number;
@@ -70,6 +89,81 @@ type Script = {
     startFails?: boolean;
     scaleFails?: boolean;
   };
+};
+
+const sha256Of = (content: string): string =>
+  createHash('sha256').update(content).digest('hex');
+
+const releaseFetcher = (
+  options: {
+    tag?: string;
+    url?: string;
+    assetName?: string;
+    binary?: string;
+    checksums?: string;
+    includeChecksums?: boolean;
+    apiStatus?: number;
+    binaryStatus?: number;
+    checksumsStatus?: number;
+    onRequest?: (url: string) => void;
+  } = {},
+): ReleaseFetch => {
+  const tag = options.tag ?? `v${NEW_VERSION}`;
+  const assetName = options.assetName ?? CURRENT_ASSET;
+  const binary = options.binary ?? RELEASE_BINARY;
+  const checksums = options.checksums ?? `${sha256Of(binary)}  ${assetName}\n`;
+  const includeChecksums = options.includeChecksums ?? true;
+  const binaryUrl = `https://example.test/download/${tag}/${assetName}`;
+  const checksumsUrl = `https://example.test/download/${tag}/SHA256SUMS`;
+  const assets = [
+    { name: assetName, browser_download_url: binaryUrl },
+    ...(includeChecksums
+      ? [{ name: 'SHA256SUMS', browser_download_url: checksumsUrl }]
+      : []),
+  ];
+  return (async (input: string | URL | Request) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    options.onRequest?.(url);
+    if (url === binaryUrl) {
+      if (options.binaryStatus && options.binaryStatus >= 400) {
+        return new Response('download failed', {
+          status: options.binaryStatus,
+          statusText: 'Error',
+        });
+      }
+      return new Response(binary, { status: 200 });
+    }
+    if (url === checksumsUrl) {
+      if (options.checksumsStatus && options.checksumsStatus >= 400) {
+        return new Response('checksums failed', {
+          status: options.checksumsStatus,
+          statusText: 'Error',
+        });
+      }
+      return new Response(checksums, { status: 200 });
+    }
+    if (options.apiStatus && options.apiStatus >= 400) {
+      return new Response('api error', {
+        status: options.apiStatus,
+        statusText: 'Error',
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        tag_name: tag,
+        html_url:
+          options.url ??
+          `https://github.com/xyashino/genba/releases/tag/${tag}`,
+        assets,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as ReleaseFetch;
 };
 
 const idle = (cellId: string): Cell => ({
@@ -244,6 +338,7 @@ const setup = async (script: Script = {}) => {
     cwd: source,
     port,
     selfCommand: ['genba'],
+    version: script.version === undefined ? OLD_VERSION : script.version,
     buildCommit:
       script.buildCommit === undefined ? OLD_COMMIT : script.buildCommit,
     sourceDir: script.sourceDir === undefined ? source : script.sourceDir,
@@ -256,6 +351,7 @@ const setup = async (script: Script = {}) => {
     },
     out: (text) => console.log(text),
     err: (text) => console.error(text),
+    fetch: script.fetch,
   };
   return {
     binaryPath,
@@ -277,12 +373,15 @@ const closeServer = (server: Server): Promise<void> =>
 describe('genba update', () => {
   const globals = { outs: [] as string[], errs: [] as string[] };
   let savedRepo: string | undefined;
+  let savedReleaseApi: string | undefined;
 
   beforeEach(() => {
     globals.outs = [];
     globals.errs = [];
     savedRepo = process.env[REPO_ENV];
+    savedReleaseApi = process.env[RELEASE_API_ENV];
     delete process.env[REPO_ENV];
+    delete process.env[RELEASE_API_ENV];
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
       globals.outs.push(args.map(String).join(' '));
     });
@@ -295,6 +394,8 @@ describe('genba update', () => {
     vi.restoreAllMocks();
     if (savedRepo === undefined) delete process.env[REPO_ENV];
     else process.env[REPO_ENV] = savedRepo;
+    if (savedReleaseApi === undefined) delete process.env[RELEASE_API_ENV];
+    else process.env[RELEASE_API_ENV] = savedReleaseApi;
     await Promise.all(servers.splice(0).map(closeServer));
   });
 
@@ -309,13 +410,23 @@ describe('genba update', () => {
     expect(readBinary(binaryPath)).toBe(OLD_BINARY);
   });
 
-  it('asks for --repo when no checkout is known', async () => {
-    const { run } = await setup({ sourceDir: null });
+  it('updates from GitHub Releases when no checkout is known', async () => {
+    const { run, binaryPath, calls } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher(),
+    });
 
-    const code = await run();
+    const code = await run('--no-restart');
 
-    expect(code).toBe(EXIT.refused);
-    expect(globals.errs.join('\n')).toContain('--repo');
+    expect(code).toBe(EXIT.ok);
+    expect(readBinary(binaryPath)).toBe(RELEASE_BINARY);
+    expect(statSync(binaryPath).mode & 0o777).toBe(0o755);
+    expect(existsSync(`${binaryPath}.new`)).toBe(false);
+    expect(calls).toEqual([]);
+    expect(globals.outs.join('\n')).toContain(
+      `genba updated to ${NEW_VERSION}: ${binaryPath}`,
+    );
   });
 
   it('rejects a path that is not a Genba checkout', async () => {
@@ -622,7 +733,217 @@ describe('genba update', () => {
 
     expect(code).toBe(EXIT.ok);
     expect(globals.outs.join('\n')).toContain(
-      'update [--repo <path>] [--force] [--no-restart]',
+      'update [--check] [--json] [--repo <path>] [--force] [--no-restart]',
     );
+  });
+
+  it('reports available update as json with --check --json', async () => {
+    const requested: string[] = [];
+    process.env[RELEASE_API_ENV] = 'https://releases.example.test/latest';
+    const { run } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({
+        tag: `v${NEW_VERSION}`,
+        url: RELEASE_URL,
+        onRequest: (url) => requested.push(url),
+      }),
+    });
+
+    const code = await run('--check', '--json');
+
+    expect(code).toBe(EXIT.ok);
+    expect(requested).toEqual(['https://releases.example.test/latest']);
+    expect(JSON.parse(globals.outs.join('\n'))).toEqual({
+      current: OLD_VERSION,
+      latest: NEW_VERSION,
+      updateAvailable: true,
+      url: RELEASE_URL,
+    });
+  });
+
+  it('reports up to date with --check --json when current matches latest', async () => {
+    const { run } = await setup({
+      sourceDir: null,
+      version: NEW_VERSION,
+      fetch: releaseFetcher({ tag: `v${NEW_VERSION}`, url: RELEASE_URL }),
+    });
+
+    const code = await run('--check', '--json');
+
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(globals.outs.join('\n'))).toEqual({
+      current: NEW_VERSION,
+      latest: NEW_VERSION,
+      updateAvailable: false,
+      url: RELEASE_URL,
+    });
+  });
+
+  it('prints human-readable update status with --check', async () => {
+    const { run } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({ tag: `v${NEW_VERSION}`, url: RELEASE_URL }),
+    });
+
+    const code = await run('--check');
+
+    expect(code).toBe(EXIT.ok);
+    expect(globals.outs.join('\n')).toContain(
+      `update available: ${OLD_VERSION} -> ${NEW_VERSION} (${RELEASE_URL})`,
+    );
+  });
+
+  it('treats release update as a no-op when already on the latest version', async () => {
+    const requested: string[] = [];
+    const { run, binaryPath } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({
+        tag: `v${OLD_VERSION}`,
+        onRequest: (url) => requested.push(url),
+      }),
+    });
+
+    const code = await run('--no-restart');
+
+    expect(code).toBe(EXIT.ok);
+    expect(globals.outs).toEqual([
+      `genba is already up to date (${OLD_VERSION})`,
+    ]);
+    expect(requested).toHaveLength(1);
+    expect(readBinary(binaryPath)).toBe(OLD_BINARY);
+  });
+
+  it('reinstalls the current release version when --force is passed', async () => {
+    const { run, binaryPath } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({ tag: `v${OLD_VERSION}` }),
+    });
+
+    const code = await run('--force', '--no-restart');
+
+    expect(code).toBe(EXIT.ok);
+    expect(readBinary(binaryPath)).toBe(RELEASE_BINARY);
+  });
+
+  it('refuses to replace the binary when SHA256SUMS does not match', async () => {
+    const { run, binaryPath } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({
+        checksums: `${'0'.repeat(64)}  ${CURRENT_ASSET}\n`,
+      }),
+    });
+
+    const code = await run('--no-restart');
+
+    expect(code).toBe(EXIT.refused);
+    expect(globals.errs.join('\n')).toContain('checksum mismatch');
+    expect(readBinary(binaryPath)).toBe(OLD_BINARY);
+    expect(existsSync(`${binaryPath}.new`)).toBe(false);
+  });
+
+  it('refuses to replace the binary when SHA256SUMS asset is missing', async () => {
+    const { run, binaryPath } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({ includeChecksums: false }),
+    });
+
+    const code = await run('--no-restart');
+
+    expect(code).toBe(EXIT.refused);
+    expect(globals.errs.join('\n')).toContain('SHA256SUMS');
+    expect(readBinary(binaryPath)).toBe(OLD_BINARY);
+  });
+
+  it('keeps the old binary when downloading SHA256SUMS fails after binary download', async () => {
+    const { run, binaryPath } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({ checksumsStatus: 502 }),
+    });
+
+    const code = await run('--no-restart');
+
+    expect(code).toBe(EXIT.refused);
+    expect(globals.errs.join('\n')).toContain('failed to download SHA256SUMS');
+    expect(readBinary(binaryPath)).toBe(OLD_BINARY);
+  });
+
+  it('fails on unsupported platforms during release update', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      process,
+      'platform',
+    );
+    Object.defineProperty(process, 'platform', {
+      value: 'freebsd',
+      configurable: true,
+    });
+    try {
+      const { run, binaryPath } = await setup({
+        sourceDir: null,
+        version: OLD_VERSION,
+        fetch: releaseFetcher(),
+      });
+
+      const code = await run('--no-restart');
+
+      expect(code).toBe(EXIT.refused);
+      expect(globals.errs.join('\n')).toContain('unsupported platform');
+      expect(readBinary(binaryPath)).toBe(OLD_BINARY);
+    } finally {
+      if (originalDescriptor !== undefined) {
+        Object.defineProperty(process, 'platform', originalDescriptor);
+      }
+    }
+  });
+
+  it('reloads an idle daemon with the same cell count after release update', async () => {
+    const { run, binaryPath, fake } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher(),
+      daemon: { cells: [idle('cell_1')], desired: 2 },
+    });
+
+    const code = await run();
+
+    expect(code).toBe(EXIT.ok);
+    expect(readBinary(binaryPath)).toBe(RELEASE_BINARY);
+    expect(fake.requests).toContain('POST /shutdown null');
+    expect(fake.requests).toContain('POST /cells/scale {"count":2}');
+    expect(globals.outs.join('\n')).toContain('genba restarted with 2 cell(s)');
+  }, 20_000);
+
+  it('reports recovery command when daemon scale fails after release update', async () => {
+    const { run, binaryPath } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher(),
+      daemon: { cells: [idle('cell_1')], desired: 2, scaleFails: true },
+    });
+
+    const code = await run();
+
+    expect(code).toBe(EXIT.refused);
+    expect(globals.errs.join('\n')).toContain('genba scale 2');
+    expect(readBinary(binaryPath)).toBe(RELEASE_BINARY);
+  });
+
+  it('reports an error when the release API returns HTTP failure', async () => {
+    const { run } = await setup({
+      sourceDir: null,
+      version: OLD_VERSION,
+      fetch: releaseFetcher({ apiStatus: 503 }),
+    });
+
+    const code = await run('--check');
+
+    expect(code).toBe(EXIT.refused);
+    expect(globals.errs.join('\n')).toContain('HTTP 503');
   });
 });

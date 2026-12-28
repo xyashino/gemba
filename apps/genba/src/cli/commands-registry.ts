@@ -68,8 +68,8 @@ export const USAGE = `usage: genba <command>
                                Cell history in detail, then live
   clean [--dry-run] [--json]   remove closed runs and worktrees and branches of
                                closed or merged orders
-  update [--repo <path>] [--force] [--no-restart]
-                               pull the Genba checkout, rebuild and replace this binary,
+  update [--check] [--json] [--repo <path>] [--force] [--no-restart]
+                               update from GitHub Releases or a local Genba checkout,
                                restart an idle daemon (--force: also a busy one)
   operator <verb>              used by agents inside a station`;
 
@@ -464,6 +464,8 @@ const commandsList = (): readonly CommandEntry[] => [
       repo: { type: 'string' },
       force: { type: 'boolean', default: false },
       'no-restart': { type: 'boolean', default: false },
+      check: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
     },
     (deps, { values, positionals }) =>
       positionals.length === 0
@@ -471,6 +473,8 @@ const commandsList = (): readonly CommandEntry[] => [
             repo: stringOpt(values.repo) || process.env[REPO_ENV] || undefined,
             force: Boolean(values.force),
             noRestart: Boolean(values['no-restart']),
+            check: Boolean(values.check),
+            json: Boolean(values.json),
           })
         : null,
   ),
