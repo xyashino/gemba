@@ -1,17 +1,63 @@
 import type {
   ActivityEvent,
   CheckRow,
+  EventsWaitResult,
   InboxData,
   IncidentItem,
   OrderDetail,
   PrViewData,
   QueueData,
+  SnapshotResult,
   StatsData,
+  WaitedEvent,
 } from '../domain/models.ts';
+
+const UNKNOWN_CMD_RE =
+  /unknown command|unrecognized command|no such command|usage:\s*genba/i;
 
 export type RebaseEntry = {
   status?: string;
   reason?: string;
+};
+
+const normalizeActivityEvents = (parsed: unknown): ActivityEvent[] => {
+  if (!Array.isArray(parsed)) return [];
+  const events: ActivityEvent[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    if (
+      typeof raw.timestamp !== 'string' ||
+      typeof raw.kind !== 'string' ||
+      typeof raw.cellId !== 'string'
+    ) {
+      continue;
+    }
+    events.push({
+      timestamp: raw.timestamp,
+      kind: raw.kind,
+      ...(typeof raw.orderSlug === 'string'
+        ? { orderSlug: raw.orderSlug }
+        : {}),
+      cellId: raw.cellId,
+      ...(typeof raw.stationId === 'string'
+        ? { stationId: raw.stationId }
+        : {}),
+      summary: typeof raw.summary === 'string' ? raw.summary : raw.kind,
+    });
+  }
+  return events;
+};
+
+export const isSnapshotUnsupported = (
+  code: number,
+  stdout: string,
+  stderr: string,
+): boolean => {
+  if (code === 0) return false;
+  const output = `${stderr}${stdout}`;
+  if (UNKNOWN_CMD_RE.test(output)) return true;
+  return code === 2;
 };
 
 export const parseJson = <T = unknown>(text: string): T | null => {
@@ -77,32 +123,75 @@ export const parseCreatedSlug = (stdout: string): string | null => {
     : null;
 };
 
-export const parseActivityEvents = (stdout: string): ActivityEvent[] => {
+export const parseActivityEvents = (stdout: string): ActivityEvent[] =>
+  normalizeActivityEvents(parseJson<unknown>(stdout));
+
+export const parseSnapshot = (stdout: string): SnapshotResult | null => {
   const parsed = parseJson<unknown>(stdout);
-  if (!Array.isArray(parsed)) return [];
-  const events: ActivityEvent[] = [];
-  for (const item of parsed) {
-    if (!item || typeof item !== 'object') continue;
-    const raw = item as Record<string, unknown>;
-    if (
-      typeof raw.timestamp !== 'string' ||
-      typeof raw.kind !== 'string' ||
-      typeof raw.cellId !== 'string'
-    ) {
-      continue;
-    }
-    events.push({
-      timestamp: raw.timestamp,
-      kind: raw.kind,
-      ...(typeof raw.orderSlug === 'string'
-        ? { orderSlug: raw.orderSlug }
-        : {}),
-      cellId: raw.cellId,
-      ...(typeof raw.stationId === 'string'
-        ? { stationId: raw.stationId }
-        : {}),
-      summary: typeof raw.summary === 'string' ? raw.summary : raw.kind,
-    });
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
   }
-  return events;
+  const raw = parsed as Record<string, unknown>;
+  if (typeof raw.seq !== 'number' || !Number.isFinite(raw.seq)) {
+    return null;
+  }
+  if (raw.unchanged === true) {
+    return { unchanged: true, seq: raw.seq };
+  }
+  if (!raw.queue || typeof raw.queue !== 'object' || Array.isArray(raw.queue)) {
+    return null;
+  }
+  const inbox =
+    raw.inbox && typeof raw.inbox === 'object' && !Array.isArray(raw.inbox)
+      ? (raw.inbox as InboxData)
+      : null;
+  const stats =
+    raw.stats && typeof raw.stats === 'object' && !Array.isArray(raw.stats)
+      ? (raw.stats as StatsData)
+      : null;
+  const incidents = Array.isArray(raw.incidents)
+    ? (raw.incidents as IncidentItem[])
+    : [];
+  const version =
+    typeof raw.version === 'string' && raw.version.trim().length > 0
+      ? raw.version.trim()
+      : null;
+  return {
+    unchanged: false,
+    version,
+    seq: raw.seq,
+    queue: raw.queue as QueueData,
+    inbox,
+    incidents,
+    stats,
+    activity: normalizeActivityEvents(raw.activity),
+  };
+};
+
+export const parseEventsWait = (stdout: string): EventsWaitResult | null => {
+  const parsed = parseJson<unknown>(stdout);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const raw = parsed as Record<string, unknown>;
+  if (
+    typeof raw.seq !== 'number' ||
+    !Number.isFinite(raw.seq) ||
+    typeof raw.timedOut !== 'boolean' ||
+    !Array.isArray(raw.events)
+  ) {
+    return null;
+  }
+  const events: WaitedEvent[] = [];
+  for (const item of raw.events) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.seq !== 'number' || !Number.isFinite(entry.seq)) continue;
+    events.push({ seq: entry.seq, event: entry.event });
+  }
+  return {
+    seq: raw.seq,
+    timedOut: raw.timedOut,
+    events,
+  };
 };

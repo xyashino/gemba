@@ -379,7 +379,12 @@ export const renderHeader = (
             p,
             (_e, cx) => {
               facade.armConfirm(null);
-              runAsync(cx, (notify) => facade.refresh(notify));
+              runAsync(cx, (notify) =>
+                facade.refresh(notify, {
+                  forceChecks: true,
+                  forceSnapshot: true,
+                }),
+              );
             },
             { disabled: Boolean(state.busy) },
           ),
