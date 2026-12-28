@@ -180,6 +180,8 @@ export type KeyInput = {
 };
 
 export type DashboardState = {
+  selectedTarget: DashboardTarget | null;
+  targetPickerOpen: boolean;
   tab: DashboardTab;
   filter: StatusFilter;
   historyFilter: HistoryFilter;
