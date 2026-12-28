@@ -162,12 +162,32 @@ describe('factory server', () => {
   it.each([
     ['a browser', { origin: 'http://127.0.0.1:7072' }],
     ['a rebound host name', { host: 'evil.test:7072' }],
+    ['port zero', { host: '127.0.0.1:0' }],
+    ['leading zero port', { host: '127.0.0.1:0080' }],
+    ['port above 65535', { host: '127.0.0.1:65536' }],
+    ['missing port on ipv4', { host: '127.0.0.1' }],
+    ['missing port on localhost', { host: 'localhost' }],
+    ['malformed host', { host: '127.0.0.1:7072:80' }],
+    ['suffix spoofed host', { host: '127.0.0.1.evil.test:7072' }],
   ])('refuses %s', async (_, headers) => {
     const { call } = createTestApp();
 
     const reply = await replyOf(call('GET', '/health', { headers }));
 
     expect(reply).toMatchObject({ status: 403, body: { type: 'forbidden' } });
+  });
+
+  it.each([
+    ['another ipv4 loopback port', { host: '127.0.0.1:19432' }],
+    ['another localhost port', { host: 'localhost:45123' }],
+    ['minimum valid port', { host: '127.0.0.1:1' }],
+    ['maximum valid port', { host: 'localhost:65535' }],
+  ])('allows %s', async (_, headers) => {
+    const { call } = createTestApp();
+
+    const reply = await replyOf(call('GET', '/health', { headers }));
+
+    expect(reply.status).toBe(200);
   });
 
   it('reports latest eventSeq on /health', async () => {
@@ -720,6 +740,46 @@ describe('factory server', () => {
     expect(event).toMatch(
       /^event: order\ndata: \{.*"add-login".*\}\nid: 1\n\n$/,
     );
+  });
+
+  it('flushes : connected immediately when ?since= has zero events to replay', async () => {
+    const { call, events } = createTestApp();
+    const stopEmpty = new AbortController();
+    const startedEmpty = Date.now();
+    const emptyStream = await call('GET', '/events?since=0', {
+      signal: stopEmpty.signal,
+    });
+    const emptyReader = emptyStream.body!.getReader();
+    const emptyGreeting = new TextDecoder().decode(
+      (await emptyReader.read()).value,
+    );
+    const elapsedEmpty = Date.now() - startedEmpty;
+    stopEmpty.abort();
+
+    expect(emptyStream.status).toBe(200);
+    expect(emptyGreeting).toBe(': connected\n\n');
+    expect(elapsedEmpty).toBeLessThan(1_000);
+
+    events.publish({
+      type: 'order',
+      at: '2026-12-28T10:00:00.000Z',
+      order: 'existing',
+    });
+    const stopLatest = new AbortController();
+    const startedLatest = Date.now();
+    const latestStream = await call('GET', '/events?since=1', {
+      signal: stopLatest.signal,
+    });
+    const latestReader = latestStream.body!.getReader();
+    const latestGreeting = new TextDecoder().decode(
+      (await latestReader.read()).value,
+    );
+    const elapsedLatest = Date.now() - startedLatest;
+    stopLatest.abort();
+
+    expect(latestStream.status).toBe(200);
+    expect(latestGreeting).toBe(': connected\n\n');
+    expect(elapsedLatest).toBeLessThan(1_000);
   });
 
   it('replays missed events from ?since=<seq> and hands off to live without duplicates', async () => {

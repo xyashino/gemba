@@ -54,6 +54,7 @@ describe('cli router', () => {
     expect(out.join('\n')).toContain('queue [--since <iso|duration>]');
     expect(out.join('\n')).toContain('stats [--json]');
     expect(out.join('\n')).toContain('snapshot [--since-seq <n>]');
+    expect(out.join('\n')).toContain('endpoint [--json]');
     expect(out.join('\n')).toContain('events wait [--since <n>]');
     expect(err).toEqual([]);
   });
@@ -99,6 +100,8 @@ describe('cli router', () => {
     ['stats', '--unknown'],
     ['snapshot', 'extra'],
     ['snapshot', '--unknown'],
+    ['endpoint', 'extra'],
+    ['endpoint', '--unknown'],
     ['events', 'wait', 'extra'],
     ['events', 'wait', '--unknown'],
     ['config', 'migrate', 'extra'],

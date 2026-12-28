@@ -6,16 +6,24 @@ import {
 import { authenticate } from '#application/core/procedure.ts';
 import type { AppEnv, CreateTransport } from './types.ts';
 
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost):([1-9]\d{0,4})$/;
+
 const bearerOf = (header: string | undefined): string | null =>
   /^Bearer (.+)$/.exec(header ?? '')?.[1] ?? null;
 
+const isLoopbackHost = (host: string): boolean => {
+  const match = LOOPBACK_HOST.exec(host);
+  if (match === null) return false;
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port >= 1 && port <= 65_535;
+};
+
 // Rejects browsers: a web page sends `Origin`, and DNS rebinding arrives under a foreign `Host`.
-export const localOnly = (port: number) =>
+export const localOnly = (_port: number) =>
   createMiddleware<AppEnv>(async (c, next) => {
-    const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     if (
       c.req.header('origin') !== undefined ||
-      !hosts.includes(c.req.header('host') ?? '')
+      !isLoopbackHost(c.req.header('host') ?? '')
     ) {
       throw new Forbidden('only local clients are served');
     }
