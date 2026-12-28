@@ -3,7 +3,6 @@ title: Add genba memory consolidate command and single-writer consolidator
 line: standard
 type: feat
 priority: high
-depends_on: kaizen-append-only-memory
 plan: incremental-memory
 ---
 
@@ -13,12 +12,11 @@ Add `genba memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-p
 
 ## Context
 
-- `kaizen-append-only-memory` locks in-MR `kaizen` to append-only `notes/` and `decisions/` files so parallel PRs across machines never conflict on `knowledge/`.
 - `apps/genba/src/standalone/rebase.ts` is the reference pattern for standalone commands using `runOrderOnce` (`apps/genba/src/standalone/main.ts`), `BUILTIN_LINES`, `fallbackLine`, `herdrCheck`, `--dry-run`, and `--json`.
 - `apps/genba/src/builtin/registry.ts` registers embedded built-in lines (`fast`, `standard`, `feature`, `rebase`); `packages/cell/src/builtin/registry.ts` registers built-in roles (`planner`, `builder`, `doctor`, `kaizen`, `mechanic`, `rebaser`).
 - `packages/cell/src/runtime/station-deliver.ts` invokes `runMemoryAutoUpdate` when `deliversOf(job)` is true and `deliver.to === 'new-pr'`. A consolidation run must skip nested `runMemoryAutoUpdate`.
-- `apps/genba/src/cli/services/doctor-probes.ts` implements `memoryCheck`, which already detects `knowledge/` pages with paths changed since `verifiedAt` and `memoryProblemsOf` failures.
-- `apps/genba/src/cli/main.ts` dispatches CLI commands via `defineCommand` and documents commands in `USAGE`.
+- `apps/genba/src/cli/services/doctor-probes.ts` implements `memoryCheck`, which detects `knowledge/` pages with paths changed since `verifiedAt` and `memoryProblemsOf` failures.
+- `apps/genba/src/cli/commands-registry.ts` dispatches CLI commands via `defineCommand` and documents commands in `USAGE`.
 - `packages/factory` must never import `@repo/cell`, `@repo/prompt`, `@repo/forge`, or `@repo/runners`; `apps/genba/src/cli/` must never import `@repo/factory/**`; CI tests must not probe real `PATH` or require a live `hc` daemon.
 
 ## Requirements
@@ -55,7 +53,7 @@ Add `genba memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-p
     - Synthesize a `ParsedOrder` with slug `consolidate-memory-<YYYYMMDD-HHmmss>`, `type: 'docs'`, `line: resolvedLine.name`, and structured Markdown body containing `baseShortSha`, `staleKnowledge`, `unconsolidatedNotes`, `unconsolidatedDecisions`, and `problems`.
     - Run `runOrderOnce(deps, order, { deliver: !options.noPr, baseRef, skipOrderRemoval: true, skipMemoryAutoUpdate: true, fallbackLine: resolvedLine.fallbackLine })`.
 - Wire CLI & doctor hint:
-  - Register `memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]` in `apps/genba/src/cli/main.ts` and document it in `USAGE`.
+  - Register `memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]` in `apps/genba/src/cli/commands-registry.ts` and document it in `USAGE`.
   - In `apps/genba/src/cli/services/doctor-probes.ts` (`memoryCheck`), append `(run \`genba memory consolidate\`)` to the stale `verifiedAt` warning message.
 - Add black-box tests:
   - `packages/cell/src/__tests__/`: `consolidator` role parsing/guards and `skipMemoryAutoUpdate: true` skipping `runMemoryAutoUpdate` during delivery.
@@ -72,7 +70,6 @@ Add `genba memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-p
 
 - Automatic background scheduling or cron consolidation inside Factory.
 - Editing code, tests, or docs outside `manifest.memory.dir`.
-- Cross-machine `herdr-core` `docs` state sync or Harness2 probing.
 
 ## Done when
 
