@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   errorOutputOf,
+  parseActivityEvents,
   parseChecksMap,
   parseCreatedSlug,
   parseFirstRebaseEntry,
@@ -51,5 +52,44 @@ describe('dashboard integration mappers', () => {
         JSON.stringify({ entries: [{ status: 'failed', reason: 'conflict' }] }),
       ),
     ).toEqual({ status: 'failed', reason: 'conflict' });
+  });
+
+  it('parses valid activity events and drops malformed entries', () => {
+    expect(parseActivityEvents('not-json')).toEqual([]);
+    expect(
+      parseActivityEvents(
+        JSON.stringify([
+          {
+            timestamp: '2026-12-28T10:00:00.000Z',
+            kind: 'station_passed',
+            orderSlug: 'add-live',
+            cellId: 'cell_1',
+            stationId: 'build',
+            summary: 'build passed',
+          },
+          { timestamp: '2026-12-28T10:01:00.000Z', kind: 'cell_idle' },
+          {
+            timestamp: '2026-12-28T10:02:00.000Z',
+            kind: 'cell_started',
+            cellId: 'cell_2',
+          },
+        ]),
+      ),
+    ).toEqual([
+      {
+        timestamp: '2026-12-28T10:00:00.000Z',
+        kind: 'station_passed',
+        orderSlug: 'add-live',
+        cellId: 'cell_1',
+        stationId: 'build',
+        summary: 'build passed',
+      },
+      {
+        timestamp: '2026-12-28T10:02:00.000Z',
+        kind: 'cell_started',
+        cellId: 'cell_2',
+        summary: 'cell_started',
+      },
+    ]);
   });
 });

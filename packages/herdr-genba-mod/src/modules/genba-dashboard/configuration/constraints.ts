@@ -1,4 +1,6 @@
 export const REFRESH_MS = 10000;
+export const ACTIVITY_REFRESH_MS = 3000;
+export const ACTIVITY_LIMIT = 50;
 export const DEFAULT_TIMEOUT_MS = 15000;
 export const CHECKS_TIMEOUT_MS = 20000;
 export const PULL_TIMEOUT_MS = 30000;
@@ -41,9 +43,12 @@ export const STATS_RANGES = [
   { id: '30d', label: '30d' },
 ] as const;
 
+export const ACTIVITY_FILTERS = ['all', 'cell', 'order'] as const;
+
 export const TABS = [
   { id: 'queue', label: 'Queue' },
   { id: 'history', label: 'History' },
+  { id: 'activity', label: 'Live' },
   { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },

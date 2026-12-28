@@ -1,4 +1,5 @@
 import type {
+  ACTIVITY_FILTERS,
   HISTORY_FILTERS,
   KANBAN_COLUMNS,
   MERGE_METHODS,
@@ -10,6 +11,7 @@ import type {
 } from '../configuration/constraints.ts';
 
 export type DashboardTab = (typeof TABS)[number]['id'];
+export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
 export type KanbanColumnId = (typeof KANBAN_COLUMNS)[number]['id'];
 export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
@@ -113,6 +115,15 @@ export type CheckRow = {
   state: string;
 };
 
+export type ActivityEvent = {
+  timestamp: string;
+  kind: string;
+  orderSlug?: string;
+  cellId: string;
+  stationId?: string;
+  summary: string;
+};
+
 export type PrChangedFile = {
   path: string;
   additions?: number;
@@ -202,6 +213,9 @@ export type DashboardState = {
   inbox: InboxData | null;
   incidents: IncidentItem[];
   stats: StatsData | null;
+  activity: ActivityEvent[];
+  activityFilter: ActivityFilter;
+  activityLoading: boolean;
   version: string | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;
