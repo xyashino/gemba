@@ -27,6 +27,7 @@ export const createDashboardStore = (): DashboardStore => ({
     checksBySlug: {},
     orderDetails: {},
     loadingDetailSlug: null,
+    archivedSlugs: [],
     inbox: null,
     incidents: [],
     stats: null,

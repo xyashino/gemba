@@ -42,6 +42,7 @@ export const KANBAN_COLUMNS = [
 
 export const HISTORY_FILTERS = [
   'all',
+  'delivered',
   'merged',
   'closed',
   'cancelled',
@@ -60,7 +61,6 @@ export const TABS = [
   { id: 'queue', label: 'Queue' },
   { id: 'history', label: 'History' },
   { id: 'activity', label: 'Live' },
-  { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },
 ] as const;

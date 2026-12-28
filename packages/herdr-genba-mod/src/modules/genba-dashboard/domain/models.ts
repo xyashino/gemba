@@ -254,6 +254,7 @@ export type DashboardState = {
   checksBySlug: Record<string, CheckRow>;
   orderDetails: Record<string, OrderDetail>;
   loadingDetailSlug: string | null;
+  archivedSlugs: string[];
   inbox: InboxData | null;
   incidents: IncidentItem[];
   stats: StatsData | null;

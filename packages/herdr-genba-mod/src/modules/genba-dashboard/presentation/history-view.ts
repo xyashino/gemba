@@ -27,6 +27,8 @@ const renderHistoryRow = (
   const steps = Array.isArray(detail?.steps) ? detail.steps : [];
   const waitingOn = detail?.waitingOn ?? order.waitingOn ?? null;
   const canPreview = Boolean(order.prNumber);
+  const canUnarchive =
+    order.status === 'delivered' && state.archivedSlugs.includes(order.slug);
 
   return v_flex()
     .w_full()
@@ -110,6 +112,21 @@ const renderHistoryRow = (
                 .text_color(p.dim)
                 .child(order.line ?? ''),
             )
+            .when(canUnarchive, (el) =>
+              el.child(
+                button(
+                  `history-row-unarchive-${order.slug}`,
+                  'Unarchive',
+                  p,
+                  (e, cx) => {
+                    e?.stop_propagation?.();
+                    cx.stop_propagation();
+                    facade.unarchiveOrder(order.slug);
+                    cx.notify();
+                  },
+                ),
+              ),
+            )
             .when(Boolean(order.prNumber), (el) =>
               el.child(
                 div()
@@ -168,6 +185,19 @@ const renderHistoryRow = (
                 ),
               )
               .child(div().flex_1())
+              .when(canUnarchive, (row) =>
+                row.child(
+                  button(
+                    `history-unarchive-${order.slug}`,
+                    'Unarchive',
+                    p,
+                    (_e, cx) => {
+                      facade.unarchiveOrder(order.slug);
+                      cx.notify();
+                    },
+                  ),
+                ),
+              )
               .when(canPreview, (row) =>
                 row.child(
                   button(
@@ -252,7 +282,7 @@ export const renderHistory = (
 ): ElementBuilder => {
   const { state } = facade;
   const orders = state.queue?.orders ?? [];
-  const { history } = partitionOrdersForBoard(orders);
+  const { history } = partitionOrdersForBoard(orders, state.archivedSlugs);
   const filtered = filterHistoryOrders(history, state.historyFilter);
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));

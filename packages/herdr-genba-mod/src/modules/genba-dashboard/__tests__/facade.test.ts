@@ -3,6 +3,10 @@ import type { ExecResult } from 'herdr';
 import { RECONNECT_BACKOFF_MS } from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
+import {
+  archivedStorageKey,
+  createArchivedOrderStorage,
+} from '../integration/archived-storage.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
 
 const ok = (stdout: unknown = ''): ExecResult => ({
@@ -303,11 +307,13 @@ describe('dashboard facade', () => {
 
     await facade.refresh(notify);
     await facade.toggleOrder('old-order', notify);
+    expect(facade.state.selectedSlug).toBe('old-order');
+    expect(facade.state.orderDetails['old-order']).toBeDefined();
+
     facade.selectInboxPath('orders/old.md');
     facade.toggleTargetPicker();
 
-    expect(facade.state.selectedSlug).toBe('old-order');
-    expect(facade.state.orderDetails['old-order']).toBeDefined();
+    expect(facade.state.selectedSlug).toBeNull();
     expect(facade.state.selectedInboxPath).toBe('orders/old.md');
     expect(facade.state.targetPickerOpen).toBe(true);
 
@@ -1029,5 +1035,105 @@ describe('dashboard facade', () => {
       machine: 'vps-1',
       cwd: '/srv/a',
     });
+  });
+
+  it('archives and unarchives orders per target and reloads on target switch', async () => {
+    const saved = new Map<string, string[]>();
+    const storage = {
+      load: (target: { machine: string | null; cwd: string | null }) =>
+        saved.get(archivedStorageKey(target))?.slice() ?? [],
+      save: (
+        target: { machine: string | null; cwd: string | null },
+        slugs: readonly string[],
+      ) => {
+        saved.set(archivedStorageKey(target), slugs.slice());
+      },
+    };
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: null, cwd: '/repo-a' }),
+      undefined,
+      storage,
+    );
+
+    facade.archiveOrder('add-feature');
+    expect(facade.state.archivedSlugs).toEqual(['add-feature']);
+    facade.archiveOrder('add-feature');
+    expect(facade.state.archivedSlugs).toEqual(['add-feature']);
+
+    await facade.selectTarget({ machine: 'vps', cwd: '/repo-b' }, () => {});
+    expect(facade.state.archivedSlugs).toEqual([]);
+    facade.archiveOrder('other-order');
+    expect(facade.state.archivedSlugs).toEqual(['other-order']);
+
+    await facade.selectTarget({ machine: null, cwd: '/repo-a' }, () => {});
+    expect(facade.state.archivedSlugs).toEqual(['add-feature']);
+
+    facade.unarchiveOrder('add-feature');
+    expect(facade.state.archivedSlugs).toEqual([]);
+  });
+
+  it('keeps only one detail panel selected between orders and inbox files', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    facade.selectInboxPath('orders/next.md');
+    expect(facade.state.selectedInboxPath).toBe('orders/next.md');
+    expect(facade.state.selectedSlug).toBeNull();
+
+    await facade.toggleOrder('add-feature', () => {});
+    expect(facade.state.selectedSlug).toBe('add-feature');
+    expect(facade.state.selectedInboxPath).toBeNull();
+
+    facade.selectInboxPath('orders/next.md');
+    expect(facade.state.selectedInboxPath).toBe('orders/next.md');
+    expect(facade.state.selectedSlug).toBeNull();
+
+    facade.selectInboxPath('orders/next.md');
+    expect(facade.state.selectedInboxPath).toBeNull();
+  });
+
+  it('guards localStorage archive storage against checking mode and invalid json', () => {
+    const data = new Map<string, string>();
+    const prev = (globalThis as { localStorage?: unknown }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => data.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          data.set(key, value);
+        },
+      },
+    });
+    try {
+      const target = { machine: null, cwd: '/repo' };
+      const checkingStorage = createArchivedOrderStorage(() => true);
+      checkingStorage.save(target, ['ignored']);
+      expect(data.size).toBe(0);
+      expect(checkingStorage.load(target)).toEqual([]);
+
+      const storage = createArchivedOrderStorage(() => false);
+      data.set(archivedStorageKey(target), '{bad json');
+      expect(storage.load(target)).toEqual([]);
+
+      storage.save(target, ['a', 'b', 'a']);
+      expect(storage.load(target)).toEqual(['a', 'b']);
+    } finally {
+      if (prev === undefined) {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          value: prev,
+        });
+      }
+    }
   });
 });
