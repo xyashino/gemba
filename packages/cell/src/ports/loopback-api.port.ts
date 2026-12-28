@@ -1,3 +1,12 @@
+export type SseFrame = {
+  seq?: number;
+  data: unknown;
+};
+
+export type EventStreamOptions = {
+  since?: number;
+};
+
 export type LoopbackApiPort = {
   request(
     method: 'GET' | 'POST',
@@ -5,6 +14,10 @@ export type LoopbackApiPort = {
     body?: unknown,
   ): Promise<unknown>;
   events(signal: AbortSignal): AsyncIterable<unknown>;
+  eventStream(
+    signal: AbortSignal,
+    options?: EventStreamOptions,
+  ): AsyncIterable<SseFrame>;
 };
 
 export class ApiError extends Error {

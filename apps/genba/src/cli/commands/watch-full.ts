@@ -8,8 +8,8 @@ import { timelineReader } from '../services/timeline-reader.ts';
 
 const POLL_MS = 500;
 const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
-const DEFAULT_SNAPSHOT_LIMIT = 50;
-const MAX_SNAPSHOT_LIMIT = 500;
+export const DEFAULT_SNAPSHOT_LIMIT = 50;
+export const MAX_SNAPSHOT_LIMIT = 500;
 
 export type WatchFullOptions = {
   clear?: boolean;
@@ -45,6 +45,23 @@ const parseLimit = (raw: string | undefined): number => {
   return value;
 };
 
+export const readActivityEvents = async (
+  root: string,
+  filter: TimelineFilter,
+  limit: number,
+): Promise<ActivityEvent[]> => {
+  const read = timelineReader(root, filter);
+  const latest = (await read()).slice(-limit).reverse();
+  return latest.map((entry) => ({
+    timestamp: entry.at,
+    kind: entry.action,
+    ...(entry.order !== undefined ? { orderSlug: entry.order } : {}),
+    cellId: entry.cell,
+    ...(entry.station !== undefined ? { stationId: entry.station } : {}),
+    summary: entry.detail ?? entry.action,
+  }));
+};
+
 export const runWatchSnapshot = async (
   deps: CliDeps,
   filter: TimelineFilter,
@@ -55,20 +72,13 @@ export const runWatchSnapshot = async (
   }
   const limit = parseLimit(options.limit);
   const root = await repoRootOf(deps);
-  const read = timelineReader(root, filter);
-  const latest = (await read()).slice(-limit).reverse();
   if (options.json) {
-    const events: ActivityEvent[] = latest.map((entry) => ({
-      timestamp: entry.at,
-      kind: entry.action,
-      ...(entry.order !== undefined ? { orderSlug: entry.order } : {}),
-      cellId: entry.cell,
-      ...(entry.station !== undefined ? { stationId: entry.station } : {}),
-      summary: entry.detail ?? entry.action,
-    }));
+    const events = await readActivityEvents(root, filter, limit);
     deps.out(JSON.stringify(events));
     return EXIT.ok;
   }
+  const read = timelineReader(root, filter);
+  const latest = (await read()).slice(-limit).reverse();
   const color = isTtyOf(deps);
   for (const entry of latest) deps.out(renderEntry(entry, color));
   return EXIT.ok;

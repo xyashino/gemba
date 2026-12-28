@@ -1,6 +1,7 @@
 import { statsContract } from '@repo/contracts/factory.contract';
 import type { StatsBody } from '@repo/contracts/factory.contract';
 import type { JobTokenUsage } from '@repo/contracts/jobs.contract';
+import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { requireDaemon } from '../daemon-link.ts';
@@ -40,7 +41,9 @@ const formatTokens = (usage: JobTokenUsage): string => {
 const formatPassRate = (rate: number | null): string =>
   rate === null ? '-' : `${Math.round(rate * 100)}%`;
 
-const buildStatsPath = (options: StatsOptions): string => {
+const buildStatsPath = (
+  options: Pick<StatsOptions, 'line' | 'since'>,
+): string => {
   const params = new URLSearchParams();
   if (options.line !== undefined) params.set('line', options.line);
   if (options.since !== undefined) params.set('since', options.since);
@@ -155,21 +158,28 @@ const formatStatsText = (stats: StatsBody): string => {
   return lines.join('\n');
 };
 
-export const runStats = async (
-  deps: CliDeps,
-  options: StatsOptions,
-): Promise<number> => {
-  const { api } = await requireDaemon(deps);
+export const fetchStats = async (
+  api: LoopbackApiPort,
+  options: Pick<StatsOptions, 'line' | 'since'> = {},
+): Promise<StatsBody> => {
   const reply = statsContract.out[200].parse(
     await api.request('GET', buildStatsPath(options)),
   );
-  const payload: StatsBody = {
+  return {
     filters: reply.filters,
     totals: reply.totals,
     byLine: reply.byLine,
     byRunnerModel: reply.byRunnerModel,
     topOrders: reply.topOrders,
   };
+};
+
+export const runStats = async (
+  deps: CliDeps,
+  options: StatsOptions,
+): Promise<number> => {
+  const { api } = await requireDaemon(deps);
+  const payload = await fetchStats(api, options);
   deps.out(
     options.json ? JSON.stringify(payload, null, 2) : formatStatsText(payload),
   );

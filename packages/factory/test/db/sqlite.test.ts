@@ -305,7 +305,16 @@ describe('genba database', () => {
     expect(reopened.eventsSince(0, 2)).toEqual([first, second]);
     expect(reopened.eventsSince(1)).toEqual([second, third]);
     expect(reopened.eventsSince(3)).toEqual([]);
+    expect(reopened.latestEventSeq()).toBe(3);
     reopened.close();
+  });
+
+  it('returns 0 from latestEventSeq when events table is empty', () => {
+    const dir = tempDir('factory-events-empty');
+    const store = createSqliteStore(join(dir, 'empty.sqlite'));
+
+    expect(store.latestEventSeq()).toBe(0);
+    store.close();
   });
 
   it('round-trips an event row through the drizzle schema', () => {

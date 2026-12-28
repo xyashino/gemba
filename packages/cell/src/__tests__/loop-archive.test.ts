@@ -168,6 +168,7 @@ const runOneJob = async (
       return { code: 200, assignment: claimedAssignment };
     },
     events: unusedPort,
+    eventStream: unusedPort,
   };
   await runCellLoop({
     cellId: 'cell_1',

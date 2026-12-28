@@ -9,6 +9,7 @@ export const healthProcedure = cliProcedure({
     code: 200 as const,
     repoRoot: ctx.repoRoot,
     pid: process.pid,
+    eventSeq: ctx.store.latestEventSeq(),
     ...ctx.supervisor.status(),
   }),
 });

@@ -116,6 +116,7 @@ export const healthContract = {
       code: z.literal(200),
       repoRoot: z.string().min(1),
       pid: z.number().int().positive(),
+      eventSeq: countSchema,
       ...fleetShape,
     }),
   },

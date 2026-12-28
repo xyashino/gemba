@@ -25,6 +25,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
         code: 200,
         repoRoot: '',
         pid: 1,
+        eventSeq: 0,
         desired: 0,
         crashLoop: false,
         cells: [],

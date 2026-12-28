@@ -100,6 +100,13 @@ export const createSqliteStore = (sqlitePath: string): StorePort => {
         .get();
       return toStoredEvent(row);
     },
+    latestEventSeq: () =>
+      db
+        .select({ seq: events.seq })
+        .from(events)
+        .orderBy(desc(events.seq))
+        .limit(1)
+        .get()?.seq ?? 0,
     eventsSince: (sinceSeq, limit) => {
       const query = db
         .select()
