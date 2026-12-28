@@ -16,7 +16,7 @@ import type { DashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
 import type { DashboardTarget, OrderItem } from '../domain/models.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
-import { renderHeader } from './header.ts';
+import { renderHeader, renderTargetPopover } from './header.ts';
 import { renderHistory } from './history-view.ts';
 import { renderInbox } from './inbox-view.ts';
 import { renderIncidents } from './incidents-view.ts';
@@ -28,7 +28,7 @@ import { renderRail } from './rail.ts';
 import { renderStats } from './stats-view.ts';
 import { renderTabs } from './tabs.ts';
 
-const resolveTarget = (): DashboardTarget => {
+const resolveDefaultTarget = (): DashboardTarget => {
   const p = props() ?? {};
   const machine = typeof p.machine === 'string' && p.machine ? p.machine : null;
   let cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : null;
@@ -49,6 +49,8 @@ export default class GenbaDashboard extends View {
   constructor() {
     super();
     const store = createDashboardStore();
+    const resolveTarget = (): DashboardTarget =>
+      store.state.selectedTarget ?? resolveDefaultTarget();
     const repo = createDashboardRepository(
       createTargetExecutor(resolveTarget, DEFAULT_TIMEOUT_MS),
       openExternalUrl,
@@ -166,6 +168,9 @@ export default class GenbaDashboard extends View {
               )
               .child(activeView),
           ),
+      )
+      .when(state.targetPickerOpen, (el) =>
+        el.child(renderTargetPopover(this.facade, p)),
       )
       .when(Boolean(state.prPreview), (el) =>
         el.child(renderPrPreview(this.facade, this.previewFocus, p)),

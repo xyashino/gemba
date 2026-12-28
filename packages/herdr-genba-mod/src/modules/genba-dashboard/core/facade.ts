@@ -37,6 +37,9 @@ export type DashboardFacade = {
   readonly state: DashboardState;
   readonly target: () => DashboardTarget;
   refresh: (notify: () => void) => Promise<void>;
+  selectTarget: (target: DashboardTarget, notify: () => void) => Promise<void>;
+  toggleTargetPicker: () => void;
+  closeTargetPicker: () => void;
   loadOrderDetail: (slug: string, notify: () => void) => Promise<void>;
   act: (
     label: string,
@@ -84,8 +87,37 @@ export const createDashboardFacade = (
   get state() {
     return store.state;
   },
-  target: resolveTarget,
+  target: () => store.state.selectedTarget ?? resolveTarget(),
   refresh: (notify) => refreshDashboard(store, repo, notify),
+  selectTarget: (target, notify) => {
+    store.state.selectedTarget = {
+      machine: target.machine ?? null,
+      cwd: target.cwd ?? null,
+    };
+    store.state.targetPickerOpen = false;
+    store.state.page = 0;
+    store.state.selectedSlug = null;
+    store.state.selectedInboxPath = null;
+    store.state.confirmKey = null;
+    store.state.error = null;
+    store.state.notice = null;
+    store.state.queue = null;
+    store.state.checksBySlug = {};
+    store.state.orderDetails = {};
+    store.state.loadingDetailSlug = null;
+    store.state.inbox = null;
+    store.state.incidents = [];
+    store.state.stats = null;
+    store.state.version = null;
+    store.state.prPreview = null;
+    return refreshDashboard(store, repo, notify);
+  },
+  toggleTargetPicker: () => {
+    store.state.targetPickerOpen = !store.state.targetPickerOpen;
+  },
+  closeTargetPicker: () => {
+    store.state.targetPickerOpen = false;
+  },
   loadOrderDetail: (slug, notify) => loadOrderDetail(store, repo, slug, notify),
   act: (label, args, notify, opts) =>
     runCliAction(store, repo, label, args, notify, opts),

@@ -7,6 +7,8 @@ export type DashboardStore = {
 
 export const createDashboardStore = (): DashboardStore => ({
   state: {
+    selectedTarget: null,
+    targetPickerOpen: false,
     tab: 'queue',
     filter: 'all',
     historyFilter: 'all',

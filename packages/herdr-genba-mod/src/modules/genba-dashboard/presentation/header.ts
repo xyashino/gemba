@@ -1,11 +1,144 @@
 import { div, svg } from 'gpui-kit';
 import type { ElementBuilder, ViewContext } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { spaces } from 'herdr';
 import { REBASE_TIMEOUT_MS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import { summarizeRebase } from '../domain/format.ts';
+import {
+  discoverTargets,
+  formatTargetLabel,
+  groupTargetsByMachine,
+  isSameTarget,
+} from '../domain/targets.ts';
 import { button, confirmButton, runAsync } from './primitives.ts';
+
+export const renderTargetPopover = (
+  facade: DashboardFacade,
+  p: Palette,
+): ElementBuilder => {
+  const active = facade.target();
+  const groups = groupTargetsByMachine(discoverTargets(spaces()));
+
+  return div()
+    .id('target-picker-backdrop')
+    .absolute()
+    .top(0)
+    .left(0)
+    .size_full()
+    .on_click((_e, cx) => {
+      facade.closeTargetPicker();
+      cx.notify();
+    })
+    .child(
+      v_flex()
+        .id('target-picker-popover')
+        .absolute()
+        .top(62)
+        .left(64)
+        .min_w(260)
+        .max_w(420)
+        .max_h(360)
+        .p(6)
+        .gap(4)
+        .rounded(4)
+        .border_1()
+        .border_color(p.borderStrong)
+        .bg(p.panel)
+        .overflow_y_scroll()
+        .on_click((e, cx) => {
+          e.stop_propagation?.();
+          cx.stop_propagation();
+        })
+        .when(groups.length === 0, (el) =>
+          el.child(
+            div()
+              .px(8)
+              .py(6)
+              .text_size(11.5)
+              .text_color(p.dim)
+              .child('No open spaces with folders found.'),
+          ),
+        )
+        .children(
+          groups.map((group) =>
+            v_flex()
+              .w_full()
+              .gap(2)
+              .child(
+                div()
+                  .px(8)
+                  .pt(6)
+                  .pb(2)
+                  .text_size(10)
+                  .font_semibold()
+                  .text_color(p.dim)
+                  .child(group.label),
+              )
+              .children(
+                group.targets.map((target, index) => {
+                  const selected = isSameTarget(active, target);
+                  return h_flex()
+                    .id(`target-opt-${group.machine ?? 'local'}-${index}`)
+                    .w_full()
+                    .px(8)
+                    .py(5)
+                    .gap(8)
+                    .items_center()
+                    .rounded(3)
+                    .border_1()
+                    .border_color(selected ? p.kin : '#00000000')
+                    .bg(selected ? p.kinSoft : '#00000000')
+                    .cursor_pointer()
+                    .hover((s) => s.bg(selected ? p.kinSoft : p.buttonHover))
+                    .on_click((e, cx) => {
+                      e.stop_propagation?.();
+                      cx.stop_propagation();
+                      runAsync(cx, (notify) =>
+                        facade.selectTarget(
+                          { machine: target.machine, cwd: target.cwd },
+                          notify,
+                        ),
+                      );
+                    })
+                    .child(
+                      v_flex()
+                        .flex_1()
+                        .min_w(0)
+                        .gap(1)
+                        .child(
+                          div()
+                            .truncate()
+                            .text_size(11.5)
+                            .font_medium()
+                            .text_color(selected ? p.kin : p.ink)
+                            .child(target.label),
+                        )
+                        .child(
+                          div()
+                            .truncate()
+                            .text_size(10)
+                            .text_color(p.dim)
+                            .child(target.cwd),
+                        ),
+                    )
+                    .when(selected, (row) =>
+                      row.child(
+                        div()
+                          .flex_none()
+                          .text_size(10)
+                          .font_semibold()
+                          .text_color(p.kin)
+                          .child('●'),
+                      ),
+                    );
+                }),
+              ),
+          ),
+        ),
+    );
+};
 
 export const renderHeader = (
   facade: DashboardFacade,
@@ -13,7 +146,8 @@ export const renderHeader = (
   onOpenNewOrder: (cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
-  const { machine } = facade.target();
+  const activeTarget = facade.target();
+  const targetLabel = formatTargetLabel(activeTarget);
   const cells = state.queue?.cells ?? [];
   const cellCount = state.queue?.desired ?? cells.length;
   const busyLabel = state.busy
@@ -54,10 +188,37 @@ export const renderHeader = (
                 .gap(8)
                 .items_center()
                 .child(
-                  div()
-                    .text_size(11)
-                    .text_color(p.muted)
-                    .child(machine ?? 'This computer'),
+                  h_flex()
+                    .id('target-picker-trigger')
+                    .px(6)
+                    .py(2)
+                    .gap(5)
+                    .items_center()
+                    .rounded(3)
+                    .border_1()
+                    .border_color(state.targetPickerOpen ? p.kin : p.border)
+                    .bg(state.targetPickerOpen ? p.kinSoft : p.inset)
+                    .cursor_pointer()
+                    .hover((s) => s.border_color(p.kin).bg(p.buttonHover))
+                    .tooltip(activeTarget.cwd ?? targetLabel)
+                    .on_click((_e, cx) => {
+                      facade.toggleTargetPicker();
+                      cx.notify();
+                    })
+                    .child(
+                      div()
+                        .max_w(260)
+                        .truncate()
+                        .text_size(11)
+                        .text_color(state.targetPickerOpen ? p.kin : p.muted)
+                        .child(targetLabel),
+                    )
+                    .child(
+                      div()
+                        .text_size(9.5)
+                        .text_color(p.dim)
+                        .child(state.targetPickerOpen ? '▴' : '▾'),
+                    ),
                 )
                 .when(Boolean(state.version), (el) =>
                   el.child(
