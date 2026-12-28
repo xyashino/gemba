@@ -43,6 +43,12 @@ From a published GitHub Release (no Genba checkout needed, Linux x64/arm64 or ma
 curl -fsSL https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.sh | sh
 ```
 
+Windows x64 (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.ps1 | iex
+```
+
 Or build from a Genba checkout:
 
 ```sh
@@ -55,6 +61,7 @@ node scripts/install.mjs --prefix <dir>  # copies to <dir>/bin/genba
 
 - Both installers overwrite an existing `genba` without asking. If one exists, ask the user first.
 - `PREFIX=<dir>` sets the install prefix for both scripts; `--prefix <dir>` wins for `scripts/install.mjs`.
+- `GENBA_INSTALL_DIR=<dir>` overrides the default `%LOCALAPPDATA%\genba` directory for `scripts/install-release.ps1`.
 - `DESTDIR` is a staging root for `scripts/install.mjs`, not a second prefix: `DESTDIR=/x` with the default dir installs to `/x/home/<user>/.local/bin/genba`. Leave it unset for a normal install.
 - If the install directory is not on `PATH`, the script says so. Tell the user.
 - Verify with `genba --version` and `genba --help`.
