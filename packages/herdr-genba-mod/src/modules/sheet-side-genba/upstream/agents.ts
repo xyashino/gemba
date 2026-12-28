@@ -13,6 +13,7 @@ import {
   window,
   layoutOptions,
 } from 'herdr';
+import { genbaCellLabel, isGenbaAgent } from '../domain/genba-agents.ts';
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = (status) => rank[status] ?? 0;
@@ -144,20 +145,6 @@ function helperChoices() {
 }
 const saveHelperChoices = (choices) =>
   localStorage.setItem('helpers.folded', JSON.stringify(choices));
-
-const GENBA_SPACE_RE = /^genba:([^:]+):(.+)$/;
-
-function isGenbaAgent(agent, termByAddress) {
-  if (GENBA_SPACE_RE.test(agent.space_name ?? '')) return true;
-  const term = termByAddress.get(agent.address);
-  return term?.labels?.genba === 'true';
-}
-
-function genbaCellLabel(name) {
-  const match = GENBA_SPACE_RE.exec(name ?? '');
-  if (!match) return name ?? '';
-  return match[2];
-}
 
 export class AgentList {
   constructor(cx, persist) {

@@ -28,9 +28,9 @@ import {
   toggleSidebar,
   hideSidebar,
   showSidebar,
-} from './sidebar.js';
+} from '../../sheet-side-genba/upstream/sidebar.ts';
+import { isLockedGenbaSpace } from '../domain/tab-policy.ts';
 
-const GENBA_SPACE_RE = /^genba:[^:]+:.+$/;
 const TAB_HEIGHT = 35;
 
 const clean = (s) =>
@@ -334,7 +334,7 @@ export default class Tabs extends View {
     const t = theme();
     if (this.menu) return this.renderMenu(t);
     const space = spaces().find((p) => p.active);
-    const isGenbaSpace = GENBA_SPACE_RE.test(space?.name ?? '');
+    const isGenbaSpace = isLockedGenbaSpace(space?.name);
     const shown = space?.tabs ?? [];
     const active = shown.findIndex((tab) => tab.active);
     const selected = shown[active]?.id;

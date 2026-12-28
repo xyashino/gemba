@@ -1,4 +1,4 @@
-import autoRenameMainJs from '../mods/genba-auto-rename/main.js' with { type: 'text' };
+import autoRenameMainJs from '../dist/genba-auto-rename/main.js' with { type: 'text' };
 import autoRenameModJson from '../mods/genba-auto-rename/mod.json' with { type: 'json' };
 import dashboardBackdropDarkSvg from '../mods/genba-dashboard/art/backdrop-dark.svg' with { type: 'text' };
 import dashboardBackdropLightSvg from '../mods/genba-dashboard/art/backdrop-light.svg' with { type: 'text' };
@@ -6,13 +6,9 @@ import dashboardKumikoSvg from '../mods/genba-dashboard/art/kumiko.svg' with { t
 import dashboardToriiMonSvg from '../mods/genba-dashboard/art/torii-mon.svg' with { type: 'text' };
 import dashboardMainJs from '../dist/genba-dashboard/main.js' with { type: 'text' };
 import dashboardModJson from '../mods/genba-dashboard/mod.json' with { type: 'json' };
-import sidebarAgentsJs from '../mods/sheet-side-genba/agents.js' with { type: 'text' };
-import sidebarMainJs from '../mods/sheet-side-genba/main.js' with { type: 'text' };
-import sidebarMenusJs from '../mods/sheet-side-genba/menus.js' with { type: 'text' };
+import sidebarMainJs from '../dist/sheet-side-genba/main.js' with { type: 'text' };
 import sidebarModJson from '../mods/sheet-side-genba/mod.json' with { type: 'json' };
-import sidebarSidebarJs from '../mods/sheet-side-genba/sidebar.js' with { type: 'text' };
-import sidebarSpacesJs from '../mods/sheet-side-genba/spaces.js' with { type: 'text' };
-import tabsMainJs from '../mods/sheet-tabs-genba/main.js' with { type: 'text' };
+import tabsMainJs from '../dist/sheet-tabs-genba/main.js' with { type: 'text' };
 import tabsModJson from '../mods/sheet-tabs-genba/mod.json' with { type: 'json' };
 
 export const AUTO_RENAME_MOD_NAME = 'genba-auto-rename';
@@ -39,14 +35,9 @@ export const DASHBOARD_MOD_FILES: Record<string, string> = {
 export const SIDEBAR_MOD_FILES: Record<string, string> = {
   'mod.json': `${JSON.stringify(sidebarModJson, null, 2)}\n`,
   'main.js': sidebarMainJs,
-  'menus.js': sidebarMenusJs,
-  'sidebar.js': sidebarSidebarJs,
-  'spaces.js': sidebarSpacesJs,
-  'agents.js': sidebarAgentsJs,
 };
 
 export const TABS_MOD_FILES: Record<string, string> = {
   'mod.json': `${JSON.stringify(tabsModJson, null, 2)}\n`,
   'main.js': tabsMainJs,
-  'sidebar.js': sidebarSidebarJs,
 };
