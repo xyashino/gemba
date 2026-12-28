@@ -12,6 +12,12 @@ Install the latest release binary (Linux x64/arm64, macOS arm64/x64):
 curl -fsSL https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.sh | sh
 ```
 
+Windows x64 (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.ps1 | iex
+```
+
 Or build from a source checkout:
 
 ```sh
