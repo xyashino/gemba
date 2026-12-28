@@ -44,6 +44,7 @@ describe('Built-in ROLE.md contracts', () => {
     expect(written.map((asset) => asset.path).sort()).toEqual([
       '.genba/lines/fast.yml',
       '.genba/lines/feature.yml',
+      '.genba/lines/memory-consolidate.yml',
       '.genba/lines/rebase.yml',
       '.genba/lines/standard.yml',
     ]);

@@ -1,0 +1,14 @@
+name: memory-consolidate
+description: Consolidate repo memory notes and decisions into verified knowledge pages
+
+stations:
+  - id: consolidate
+    kind: operator
+    operator: consolidator
+    inputs: []
+
+deliver:
+  commit: consolidate.commit
+  report: consolidate.report
+  to: new-pr
+  requireAdr: false

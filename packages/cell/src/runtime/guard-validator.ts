@@ -13,6 +13,7 @@ import { readIfPresent, runTracked, tailOf } from './context.ts';
 
 const GUARD_LOG_FILE = 'guard.log';
 const MEMORY_STATION_ID = 'memory';
+const CONSOLIDATOR_ROLE_ID = 'consolidator';
 
 export type GuardTarget = {
   role: RoleDefinition;
@@ -96,6 +97,27 @@ export const readOutputs = async (
     ),
   );
 
+const consolidatorRoleFor = (
+  role: RoleDefinition,
+  memoryDir: string,
+): RoleDefinition => {
+  if (role.prompt.id !== CONSOLIDATOR_ROLE_ID) return role;
+  return {
+    ...role,
+    config: {
+      ...role.config,
+      guards: {
+        ...role.config.guards,
+        allowPaths: [`${memoryDir}/**`],
+        forbidPaths: [
+          ...role.config.guards.forbidPaths,
+          `${decisionsDirOf(memoryDir)}/**`,
+        ],
+      },
+    },
+  };
+};
+
 export const guardViolations = async (
   job: JobContext,
   target: GuardTarget,
@@ -103,7 +125,8 @@ export const guardViolations = async (
   const { workspace, startSha, role } = target;
   const branch = await job.git.currentBranch(workspace.path);
   const changedPaths = await job.git.changedPaths(workspace.path, startSha);
-  const preserveCommits = role.config.guards.preserveCommits;
+  const effectiveRole = consolidatorRoleFor(role, job.manifest.memory.dir);
+  const preserveCommits = effectiveRole.config.guards.preserveCommits;
   const [rebaseInProgress, isClean] = preserveCommits
     ? await Promise.all([
         job.git.isRebaseInProgress(workspace.path),
@@ -112,7 +135,7 @@ export const guardViolations = async (
     : [undefined, undefined];
   const violations = [
     ...validateRoleGuards(
-      role,
+      effectiveRole,
       {
         changedPaths,
         orderPaths: await job.git.changedPaths(

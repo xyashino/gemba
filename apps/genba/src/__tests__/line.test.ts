@@ -47,6 +47,7 @@ describe('Line files', () => {
     expect(lines.map((line) => line.name).sort()).toEqual([
       'fast',
       'feature',
+      'memory-consolidate',
       'rebase',
       'standard',
     ]);
@@ -60,7 +61,9 @@ describe('Line files', () => {
       expect(line.changeover.root?.exec).toEqual(['git fetch origin']);
       expect(line.mechanic).toBeUndefined();
       expect(line.changeover.worktree?.exec).toEqual(['npm ci']);
-      expect(checksOfLine(line)).toEqual(['npm test']);
+      expect(checksOfLine(line)).toEqual(
+        line.name === 'memory-consolidate' ? [] : ['npm test'],
+      );
     }
   });
 

@@ -24,6 +24,7 @@ import { runTestPr } from './commands/test.ts';
 import { REPO_ENV, runUpdate } from './commands/update.ts';
 import { runWatchFull } from './commands/watch-full.ts';
 import { runOnce } from '../standalone/main.ts';
+import { runMemoryConsolidate } from '../standalone/memory-consolidate.ts';
 import { runRebase } from '../standalone/rebase.ts';
 import type { CliDeps } from './context.ts';
 import { CliError } from './context.ts';
@@ -52,6 +53,8 @@ export const USAGE = `usage: genba <command>
   sync [--json]                record merged or closed PRs of delivered orders
   rebase [slug|pr] [--line <name>] [--dry-run] [--json]
                                rebase conflicting or behind delivered PRs
+  memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]
+                               consolidate notes and decisions into knowledge/
   checks [--json]              CI result of each delivered PR
   pr view <slug> [--json]      show PR details, CI checks and evidence files
   pr merge <slug> [--method squash|rebase|merge] [--no-delete-branch] [--json]
@@ -296,6 +299,26 @@ const commandsList = (): readonly CommandEntry[] => [
         ? runRebase(deps, positionals[0], {
             line: stringOpt(values.line),
             dryRun: Boolean(values['dry-run']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['memory', 'consolidate'],
+    {
+      line: { type: 'string' },
+      base: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      'no-pr': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runMemoryConsolidate(deps, {
+            line: stringOpt(values.line),
+            base: stringOpt(values.base),
+            dryRun: Boolean(values['dry-run']),
+            noPr: Boolean(values['no-pr']),
             json: Boolean(values.json),
           })
         : null,

@@ -4,6 +4,11 @@ import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { createForgeRouter as buildForgeRouter } from './adapters/forge/forge.ts';
 import { createRunnerCatalog as buildRunnerCatalog } from '@repo/runners/catalog';
+import { consolidationPlanOf as buildConsolidationPlan } from './domain/memory.ts';
+import type {
+  ConsolidationPlan as MemoryConsolidationPlan,
+  ConsolidationPlanInput as MemoryConsolidationPlanInput,
+} from './domain/memory.ts';
 import type { ForgePort as Forge } from './ports/forge.port.ts';
 import type { GitPort as Git } from './ports/git.port.ts';
 import type {
@@ -18,7 +23,10 @@ export const detectForgeRemote = detectRemote;
 export const createGitAdapter = (process: ProcessPort): Git =>
   createGitClient(process, createNodeFs());
 export const createRunnerCatalog = buildRunnerCatalog;
+export const consolidationPlanOf = buildConsolidationPlan;
 
+export type ConsolidationPlan = MemoryConsolidationPlan;
+export type ConsolidationPlanInput = MemoryConsolidationPlanInput;
 export type ForgePort = Forge;
 export type GitPort = Git;
 export type ModelInfo = RunnerModelInfo;

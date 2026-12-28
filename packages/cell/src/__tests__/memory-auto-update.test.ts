@@ -169,6 +169,7 @@ const jobWith = ({
   forge = fakeForge(),
   verb = 'done',
   deliver,
+  skipMemoryAutoUpdate,
   deliverTo = 'new-pr',
   onRunnerStart,
   beforeDone,
@@ -179,6 +180,7 @@ const jobWith = ({
   forge?: ForgePort;
   verb?: 'done' | 'block';
   deliver?: boolean;
+  skipMemoryAutoUpdate?: boolean;
   deliverTo?: 'new-pr' | 'branch';
   onRunnerStart?: () => void;
   beforeDone?: (fs: FsPort) => Promise<void>;
@@ -229,6 +231,7 @@ const jobWith = ({
     note: async () => undefined,
     trackRunner: async () => undefined,
     ...(deliver === undefined ? {} : { deliver }),
+    ...(skipMemoryAutoUpdate === undefined ? {} : { skipMemoryAutoUpdate }),
   };
 };
 
@@ -340,6 +343,31 @@ describe('deliver kaizen ordering', () => {
     );
 
     expect(onRunnerStart).not.toHaveBeenCalled();
+  });
+
+  it('skips kaizen but still publishes PR when skipMemoryAutoUpdate is true', async () => {
+    const onRunnerStart = vi.fn();
+    const forge = fakeForge();
+    const git = fakeGit();
+
+    const run = await runDeliverStation(
+      jobWith({
+        memory: { enabled: true, autoUpdate: true },
+        skipMemoryAutoUpdate: true,
+        forge,
+        git,
+        onRunnerStart,
+      }),
+      workspace,
+    );
+
+    expect(onRunnerStart).not.toHaveBeenCalled();
+    expect(git.push).toHaveBeenCalledTimes(1);
+    expect(forge.publishPr).toHaveBeenCalledTimes(1);
+    expect(run.outcome).toMatchObject({
+      kind: 'passed',
+      prUrl: 'https://example.invalid/pr/1',
+    });
   });
 
   it('skips kaizen when PR template is invalid', async () => {

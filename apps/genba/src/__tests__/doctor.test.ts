@@ -238,7 +238,9 @@ describe('doctor memory checks', () => {
 
     expect(checkOf(checks, 'memory')).toMatchObject({
       level: 'warn',
-      detail: expect.stringContaining('.genba/memory/knowledge/feature.md'),
+      detail: expect.stringContaining(
+        '.genba/memory/knowledge/feature.md (run `genba memory consolidate`)',
+      ),
     });
   });
 
@@ -258,7 +260,9 @@ describe('doctor memory checks', () => {
 
     expect(checkOf(checks, 'memory')).toMatchObject({
       level: 'warn',
-      detail: expect.stringContaining('.genba/memory/knowledge/feature.md'),
+      detail: expect.stringContaining(
+        '.genba/memory/knowledge/feature.md (run `genba memory consolidate`)',
+      ),
     });
   });
 
