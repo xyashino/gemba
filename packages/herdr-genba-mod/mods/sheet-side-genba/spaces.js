@@ -396,7 +396,8 @@ export class SpaceList {
 
   probeGenba(machine, cx) {
     const key = machine ?? 'local';
-    if (this.genbaAvailable.has(key) || this.genbaProbing.has(key)) return;
+    if (this.genbaAvailable.get(key) === true || this.genbaProbing.has(key))
+      return;
     this.genbaProbing.add(key);
     cx.spawn(async (taskCx) => {
       try {
@@ -415,6 +416,7 @@ export class SpaceList {
   }
 
   refreshMachines(cx) {
+    this.probeGenba(null, cx);
     cx.spawn(async (cx) => {
       try {
         const known = await coreMachines();
@@ -732,13 +734,37 @@ export class SpaceList {
         (r) =>
           Boolean(parseGenbaSpace(r.w.name)) && !isDashboardSpace(r.w.name),
       );
+      const showLocalHead = this.hasGenba(null, rows);
+      const dashboardActive = rows.some(
+        (r) => r.w.active && isDashboardSpace(r.w.name),
+      );
+      const localHead = collapsed
+        ? railCell(this.genbaTrigger(null, rows, dashboardActive))
+        : h_flex()
+            .id('machine-local')
+            .h(26)
+            .flex_none()
+            .px(8)
+            .gap(7)
+            .items_center()
+            .text_size(11)
+            .text_color(t.dim)
+            .child(
+              svg('mods/workspace-chrome/monitor.svg').size(13).flex_none(),
+            )
+            .child(div().flex_1().truncate().child('This computer'))
+            .child(this.genbaTrigger(null, rows, dashboardActive));
       const out = [
+        ...(showLocalHead ? [localHead] : []),
         ...soloRows.map(draw),
         ...(genbaRows.length
           ? this.genbaSection(genbaRows, null, t, collapsed, draw)
           : []),
       ];
-      this.activeAt = [...soloRows, ...genbaRows].findIndex((r) => r.w.active);
+      const activeIdx = [...soloRows, ...genbaRows].findIndex(
+        (r) => r.w.active,
+      );
+      this.activeAt = activeIdx >= 0 ? activeIdx + (showLocalHead ? 1 : 0) : -1;
       return out;
     }
     const machineNames = [null, ...remote];
@@ -874,30 +900,7 @@ export class SpaceList {
               const dashboardActive = mine.some(
                 (r) => r.w.active && isDashboardSpace(r.w.name),
               );
-              return el.child(
-                div()
-                  .id(`machine-genba-${m ?? 'local'}`)
-                  .flex_none()
-                  .px(4)
-                  .rounded(2)
-                  .border_1()
-                  .border_color(dashboardActive ? '#D14836' : '#D1483699')
-                  .bg(dashboardActive ? '#D14836' : '#D1483622')
-                  .text_size(9.5)
-                  .font_semibold()
-                  .text_color(dashboardActive ? '#FAF3E6' : '#D14836')
-                  .tooltip(`Open genba dashboard on ${m ?? 'this computer'}`)
-                  .hover((s) =>
-                    s
-                      .border_color('#D14836')
-                      .bg(dashboardActive ? '#D14836' : '#D1483638'),
-                  )
-                  .on_click((_e, cx) => {
-                    cx.stop_propagation();
-                    this.openGenbaDashboard(m, mine, cx);
-                  })
-                  .child('現場'),
-              );
+              return el.child(this.genbaTrigger(m, mine, dashboardActive));
             })
             .when(connected, (el) =>
               el.child(
@@ -1041,6 +1044,30 @@ export class SpaceList {
       before += items.length;
       return items;
     });
+  }
+
+  genbaTrigger(m, mine, dashboardActive) {
+    return div()
+      .id(`machine-genba-${m ?? 'local'}`)
+      .flex_none()
+      .px(4)
+      .rounded(2)
+      .border_1()
+      .border_color(dashboardActive ? '#D14836' : '#D1483699')
+      .bg(dashboardActive ? '#D14836' : '#D1483622')
+      .text_size(9.5)
+      .font_semibold()
+      .text_color(dashboardActive ? '#FAF3E6' : '#D14836')
+      .tooltip(`Open genba dashboard on ${m ?? 'this computer'}`)
+      .cursor_pointer()
+      .hover((s) =>
+        s.border_color('#D14836').bg(dashboardActive ? '#D14836' : '#D1483638'),
+      )
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.openGenbaDashboard(m, mine, cx);
+      })
+      .child('現場');
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or

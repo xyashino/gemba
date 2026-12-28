@@ -324,7 +324,12 @@ export default class GenbaDashboard extends View {
 
   openUrl(url) {
     if (!url) return;
-    const opener = window()?.platform === 'macos' ? 'open' : 'xdg-open';
+    const platform = window()?.platform;
+    if (platform === 'windows') {
+      exec('cmd', ['/c', 'start', '', url], { timeout: 5000 }).catch(() => {});
+      return;
+    }
+    const opener = platform === 'macos' ? 'open' : 'xdg-open';
     exec(opener, [url], { timeout: 5000 }).catch(() => {});
   }
 

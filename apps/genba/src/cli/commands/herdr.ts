@@ -76,7 +76,15 @@ const appHomeOf = (deps: CliDeps, home?: string): string => {
   if (envHome !== undefined && envHome.length > 0) {
     return resolve(envHome);
   }
-  return join(homedir(), '.config', 'herdr-app');
+  const defaultHome = join(homedir(), '.config', 'herdr-app');
+  if (process.platform === 'win32' && !existsSync(defaultHome)) {
+    const appData = process.env.APPDATA;
+    if (appData !== undefined && appData.length > 0) {
+      const winHome = join(appData, 'herdr-app');
+      if (existsSync(winHome)) return winHome;
+    }
+  }
+  return defaultHome;
 };
 
 const layoutNameOf = (layout?: string): string => {
