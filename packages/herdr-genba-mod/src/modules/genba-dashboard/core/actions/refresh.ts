@@ -1,3 +1,4 @@
+import { UPDATE_CHECK_COOLDOWN_MS } from '../../configuration/constraints.ts';
 import {
   errorOutputOf,
   parseChecksMap,
@@ -6,9 +7,14 @@ import {
   parseOrderDetail,
   parseQueue,
   parseStats,
+  parseUpdateCheck,
 } from '../../integration/mappers.ts';
 import type { DashboardRepository } from '../../integration/repository.ts';
 import type { DashboardStore } from '../store.ts';
+
+const shouldCheckUpdate = (store: DashboardStore, now: number): boolean =>
+  store.lastUpdateCheckAt === null ||
+  now - store.lastUpdateCheckAt >= UPDATE_CHECK_COOLDOWN_MS;
 
 export const loadOrderDetail = async (
   store: DashboardStore,
@@ -39,14 +45,20 @@ export const refreshDashboard = async (
   store: DashboardStore,
   repo: DashboardRepository,
   notify: () => void,
+  now = Date.now(),
 ): Promise<void> => {
   store.state.loading = true;
   store.state.error = null;
   notify();
+  const checkUpdate = shouldCheckUpdate(store, now);
+  if (checkUpdate) {
+    store.lastUpdateCheckAt = now;
+  }
   try {
-    const [verRes, queueRes, inboxRes, incRes, statsRes, checksRes] =
+    const [verRes, updateRes, queueRes, inboxRes, incRes, statsRes, checksRes] =
       await Promise.all([
         repo.getVersion(),
+        checkUpdate ? repo.checkUpdate() : Promise.resolve(null),
         repo.getQueue(),
         repo.getInbox(),
         repo.getIncidents(),
@@ -55,6 +67,9 @@ export const refreshDashboard = async (
       ]);
     if (verRes && verRes.code === 0) {
       store.state.version = verRes.stdout.trim() || null;
+    }
+    if (updateRes && updateRes.code === 0) {
+      store.state.updateInfo = parseUpdateCheck(updateRes.stdout);
     }
     if (queueRes.code !== 0) {
       store.state.queue = null;

@@ -7,6 +7,7 @@ import { refreshDashboard } from './refresh.ts';
 export type CliActionOptions = {
   timeout?: number;
   formatNotice?: (stdout: string) => string;
+  onSuccess?: () => void;
 };
 
 export const runCliAction = async (
@@ -37,6 +38,7 @@ export const runCliAction = async (
     store.state.notice = opts.formatNotice
       ? opts.formatNotice(res.stdout)
       : `${label} ok`;
+    opts.onSuccess?.();
     store.state.busy = null;
     await refreshDashboard(store, repo, notify);
   } catch (err) {

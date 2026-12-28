@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExecResult } from 'herdr';
+import {
+  UPDATE_CHECK_COOLDOWN_MS,
+  UPDATE_TIMEOUT_MS,
+} from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
@@ -21,6 +25,14 @@ const createMockRepo = (
 ): DashboardRepository => ({
   runGenba: vi.fn(async () => ok()),
   getVersion: vi.fn(async () => ok('0.1.1 (abc1234)\n')),
+  checkUpdate: vi.fn(async () =>
+    ok({
+      current: '0.1.1',
+      latest: 'v0.1.1',
+      updateAvailable: false,
+      url: 'https://github.com/xyashino/genba/releases/tag/v0.1.1',
+    }),
+  ),
   getQueue: vi.fn(async () =>
     ok({
       desired: 2,
@@ -68,6 +80,10 @@ const createMockRepo = (
 });
 
 describe('dashboard facade', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('loads queue, inbox, incidents, stats, checks, and version on refresh', async () => {
     const store = createDashboardStore();
     const repo = createMockRepo();
@@ -171,5 +187,84 @@ describe('dashboard facade', () => {
     await facade.triggerPreviewMerge(() => {});
     expect(facade.state.prPreview).toBeNull();
     expect(facade.state.notice).toBe('Merged add-feature (squash)');
+  });
+
+  it('throttles update checks across background refreshes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00Z'));
+    const checkUpdate = vi.fn<DashboardRepository['checkUpdate']>(async () =>
+      ok({
+        current: '0.1.1',
+        latest: 'v0.2.0',
+        updateAvailable: true,
+        url: 'https://github.com/xyashino/genba/releases/tag/v0.2.0',
+      }),
+    );
+    const store = createDashboardStore();
+    const repo = createMockRepo({ checkUpdate });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    expect(checkUpdate).toHaveBeenCalledTimes(1);
+    expect(facade.state.updateInfo).toEqual({
+      current: '0.1.1',
+      latest: 'v0.2.0',
+      url: 'https://github.com/xyashino/genba/releases/tag/v0.2.0',
+    });
+
+    vi.advanceTimersByTime(10_000);
+    await facade.refresh(() => {});
+    expect(checkUpdate).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(UPDATE_CHECK_COOLDOWN_MS);
+    await facade.refresh(() => {});
+    expect(checkUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears update info and refreshes version only after update succeeds', async () => {
+    const runGenba = vi
+      .fn<DashboardRepository['runGenba']>()
+      .mockResolvedValueOnce(fail('network error'))
+      .mockResolvedValueOnce(ok('Updated to v0.2.0'));
+    const getVersion = vi
+      .fn<DashboardRepository['getVersion']>()
+      .mockResolvedValueOnce(ok('0.1.1 (abc1234)\n'))
+      .mockResolvedValueOnce(ok('0.2.0 (def5678)\n'));
+    const checkUpdate = vi.fn<DashboardRepository['checkUpdate']>(async () =>
+      ok({
+        current: '0.1.1',
+        latest: 'v0.2.0',
+        updateAvailable: true,
+        url: 'https://github.com/xyashino/genba/releases/tag/v0.2.0',
+      }),
+    );
+    const store = createDashboardStore();
+    const repo = createMockRepo({ runGenba, getVersion, checkUpdate });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    expect(facade.state.updateInfo?.latest).toBe('v0.2.0');
+
+    await facade.act('Update', ['update'], () => {}, {
+      timeout: UPDATE_TIMEOUT_MS,
+      onSuccess: () => facade.clearUpdateInfo(),
+    });
+    expect(runGenba).toHaveBeenCalledWith(['update'], UPDATE_TIMEOUT_MS);
+    expect(facade.state.error).toBe('network error');
+    expect(facade.state.updateInfo?.latest).toBe('v0.2.0');
+
+    await facade.act('Update', ['update'], () => {}, {
+      timeout: UPDATE_TIMEOUT_MS,
+      onSuccess: () => facade.clearUpdateInfo(),
+    });
+    expect(facade.state.updateInfo).toBeNull();
+    expect(facade.state.version).toBe('0.2.0 (def5678)');
+    expect(facade.state.notice).toBe('Update ok');
   });
 });
