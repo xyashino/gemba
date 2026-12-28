@@ -53,6 +53,7 @@ export type StorePort = {
   insertIncident(incident: Incident): void;
   updateIncident(id: string, patch: Partial<Incident>): void;
   appendEvent(event: NewEvent): StoredEvent;
+  latestEventSeq(): number;
   eventsSince(sinceSeq: number, limit?: number): StoredEvent[];
   close(): void;
 };

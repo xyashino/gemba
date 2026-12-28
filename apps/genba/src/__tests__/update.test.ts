@@ -227,6 +227,7 @@ const serveDaemon = async (
       code: 200,
       repoRoot: fake.repoRoot,
       pid: fake.pid,
+      eventSeq: 0,
       desired: fake.desired,
       crashLoop: false,
       cells: fake.cells,

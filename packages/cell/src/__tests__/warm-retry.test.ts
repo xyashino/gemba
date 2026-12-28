@@ -609,6 +609,9 @@ describe('warm retry', () => {
       events: async function* () {
         yield* [];
       },
+      eventStream: async function* () {
+        yield* [];
+      },
       request: async (_method, path) => {
         if (path === '/cells/claims') {
           const next = queue.shift() ?? null;

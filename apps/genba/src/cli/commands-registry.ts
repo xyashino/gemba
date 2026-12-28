@@ -5,6 +5,7 @@ import { runClean } from './commands/clean.ts';
 import { runConfigMigrate } from './commands/config.ts';
 import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
 import { runDoctor } from './commands/doctor.ts';
+import { runEventsWait } from './commands/events.ts';
 import { runHerdrInstallMod } from './commands/herdr.ts';
 import { runIncidentList, runIncidentResolve } from './commands/incidents.ts';
 import { runInit } from './commands/init.ts';
@@ -18,6 +19,7 @@ import {
   runRun,
 } from './commands/orders.ts';
 import { runPrMerge, runPrView } from './commands/pr.ts';
+import { runSnapshot } from './commands/snapshot.ts';
 import { runStats } from './commands/stats.ts';
 import { runSync } from './commands/sync.ts';
 import { runTestPr } from './commands/test.ts';
@@ -61,6 +63,10 @@ export const USAGE = `usage: genba <command>
                                merge a delivered PR and sync Factory state
   stats [--json] [--line <name>] [--since <iso|duration>]
                                aggregate job cost, token, duration, and retry stats
+  snapshot [--since-seq <n>] [--stats-since <iso|duration>] [--activity-limit <n>] [--json]
+                               return local dashboard state in one call
+  events wait [--since <n>] [--timeout <ms>] [--max <n>] [--json]
+                               long-poll daemon events from seq cursor
   order <slug> [--json]        show one order
   order cancel <slug>          cancel an order
   incident [--all] [--json]    list open incidents
@@ -374,6 +380,42 @@ const commandsList = (): readonly CommandEntry[] => [
             json: Boolean(values.json),
             line: stringOpt(values.line),
             since: stringOpt(values.since),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['snapshot'],
+    {
+      'since-seq': { type: 'string' },
+      'stats-since': { type: 'string' },
+      'activity-limit': { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runSnapshot(deps, {
+            sinceSeq: stringOpt(values['since-seq']),
+            statsSince: stringOpt(values['stats-since']),
+            activityLimit: stringOpt(values['activity-limit']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['events', 'wait'],
+    {
+      since: { type: 'string' },
+      timeout: { type: 'string' },
+      max: { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runEventsWait(deps, {
+            since: stringOpt(values.since),
+            timeout: stringOpt(values.timeout),
+            max: stringOpt(values.max),
+            json: Boolean(values.json),
           })
         : null,
   ),

@@ -170,6 +170,24 @@ describe('factory server', () => {
     expect(reply).toMatchObject({ status: 403, body: { type: 'forbidden' } });
   });
 
+  it('reports latest eventSeq on /health', async () => {
+    const { call, events } = createTestApp();
+
+    const empty = await replyOf(call('GET', '/health'));
+    expect(empty.status).toBe(200);
+    expect(empty.body).toMatchObject({ eventSeq: 0 });
+
+    events.publish({
+      type: 'order',
+      at: '2026-12-28T10:00:00.000Z',
+      order: 'a',
+    });
+
+    const after = await replyOf(call('GET', '/health'));
+    expect(after.status).toBe(200);
+    expect(after.body).toMatchObject({ eventSeq: 1 });
+  });
+
   it('tells a stranger nothing about which routes exist', async () => {
     const { call } = createTestApp();
 

@@ -156,6 +156,7 @@ const runOneJob = async (
       return { code: 200, assignment: assignmentOf(stationId) };
     },
     events: unusedPort,
+    eventStream: unusedPort,
   };
   await runCellLoop({
     cellId: 'once-1',

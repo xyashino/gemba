@@ -10,6 +10,7 @@ export const untilSettled = (
   done: () => void,
 ): LoopbackApiPort => ({
   events: api.events,
+  eventStream: api.eventStream,
   request: async (method, path, body) => {
     const reply = await api.request(method, path, body);
     // One Cell and one order: with no job left, nothing will ever appear.

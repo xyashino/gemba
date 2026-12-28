@@ -76,6 +76,7 @@ const startStubDaemon = (repoRoot: string, token = TOKEN) => {
         code: 200,
         pid: process.pid,
         repoRoot,
+        eventSeq: 0,
         desired: 0,
         crashLoop: false,
         cells: [],

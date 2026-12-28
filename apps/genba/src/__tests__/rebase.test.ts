@@ -193,6 +193,7 @@ const startDaemon = async (repo: string, orders: WorkOrder[]) => {
         code: 200,
         repoRoot: repo,
         pid: 1,
+        eventSeq: 0,
         desired: 0,
         crashLoop: false,
         cells: [],

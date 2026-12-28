@@ -130,7 +130,17 @@ const renderOrderMarkdown = (meta: OrderDraftMeta, body: string): string => {
     : `---\n${frontmatter}\n---\n\n${trimmedBody}\n`;
 };
 
-const selectQueueOrders = (
+const waitTextOf = ({ slug, status }: { slug: string; status: string }) =>
+  `waiting on ${slug} (${status})`;
+
+const submit = async (api: LoopbackApiPort, orders: ParsedOrder[]) =>
+  importOrdersContract.out[200].parse(
+    await api.request('POST', '/orders/import', {
+      orders: orders.filter((order) => order.status === 'queued'),
+    }),
+  );
+
+export const selectQueueOrders = (
   orders: readonly OrderSummary[],
   limit: number | null,
 ): OrderSummary[] => {
@@ -152,16 +162,6 @@ const selectQueueOrders = (
   return limit === null ? sorted : sorted.slice(0, limit);
 };
 
-const waitTextOf = ({ slug, status }: { slug: string; status: string }) =>
-  `waiting on ${slug} (${status})`;
-
-const submit = async (api: LoopbackApiPort, orders: ParsedOrder[]) =>
-  importOrdersContract.out[200].parse(
-    await api.request('POST', '/orders/import', {
-      orders: orders.filter((order) => order.status === 'queued'),
-    }),
-  );
-
 export const runImport = async (
   deps: CliDeps,
   paths: readonly string[],
@@ -179,19 +179,14 @@ export const runImport = async (
   return EXIT.ok;
 };
 
-export const runInbox = async (
+export const readInboxResult = async (
   deps: CliDeps,
-  { json }: { json: boolean },
-): Promise<number> => {
+  knownSlugs: ReadonlySet<string>,
+  daemonRunning: boolean,
+): Promise<InboxResult> => {
   const root = await repoRootOf(deps);
   const manifest = await manifestOf(deps, root);
   const lines = listLineNames(root);
-  const daemon = await findDaemon(deps);
-  const daemonRunning = daemon !== null;
-  const knownSlugs =
-    daemon === null
-      ? new Set<string>()
-      : new Set((await allOrders(daemon.api)).map((order) => order.slug));
   const files: InboxFile[] = listOrderFiles(join(root, ORDERS_DIR)).map(
     (filePath) => {
       const path = toPosixPath(relative(root, filePath));
@@ -236,7 +231,21 @@ export const runInbox = async (
       }
     },
   );
-  const result: InboxResult = { daemonRunning, lines, files };
+  return { daemonRunning, lines, files };
+};
+
+export const runInbox = async (
+  deps: CliDeps,
+  { json }: { json: boolean },
+): Promise<number> => {
+  const daemon = await findDaemon(deps);
+  const daemonRunning = daemon !== null;
+  const knownSlugs =
+    daemon === null
+      ? new Set<string>()
+      : new Set((await allOrders(daemon.api)).map((order) => order.slug));
+  const result = await readInboxResult(deps, knownSlugs, daemonRunning);
+  const { lines, files } = result;
   if (json) {
     deps.out(JSON.stringify(result, null, 2));
     return EXIT.ok;

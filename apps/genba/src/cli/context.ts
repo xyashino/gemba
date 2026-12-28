@@ -6,6 +6,8 @@ import { MANIFEST_PATH } from '@repo/line/runtime-paths';
 import type { ForgePort, GitPort, RunnerCatalogPort } from '@repo/cell/probes';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 
+const SHORT_SHA = 7;
+
 export type CliDeps = {
   cwd: string;
   port: number | null;
@@ -61,6 +63,12 @@ export const repoRootOf = async (deps: CliDeps): Promise<string> => {
     throw new CliError('not inside a git repository');
   }
   return dirname(result.stdout.trim());
+};
+
+export const versionTextOf = (deps: CliDeps): string => {
+  const version = deps.version ?? 'dev';
+  const commit = deps.buildCommit?.slice(0, SHORT_SHA);
+  return commit ? `${version} (${commit})` : version;
 };
 
 export const manifestOf = async (

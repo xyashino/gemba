@@ -53,6 +53,8 @@ describe('cli router', () => {
     expect(out.join('\n')).toContain('pr merge <slug>');
     expect(out.join('\n')).toContain('queue [--since <iso|duration>]');
     expect(out.join('\n')).toContain('stats [--json]');
+    expect(out.join('\n')).toContain('snapshot [--since-seq <n>]');
+    expect(out.join('\n')).toContain('events wait [--since <n>]');
     expect(err).toEqual([]);
   });
 
@@ -95,6 +97,10 @@ describe('cli router', () => {
     ['rebase', '--unknown'],
     ['stats', 'extra'],
     ['stats', '--unknown'],
+    ['snapshot', 'extra'],
+    ['snapshot', '--unknown'],
+    ['events', 'wait', 'extra'],
+    ['events', 'wait', '--unknown'],
     ['config', 'migrate', 'extra'],
     ['config', 'migrate', '--unknown'],
     ['herdr', 'install-mod', 'extra'],

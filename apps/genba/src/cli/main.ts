@@ -13,9 +13,7 @@ import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { EXIT } from '../domain/exit-codes.ts';
 import { USAGE, matchCommand } from './commands-registry.ts';
 import type { CliDeps } from './context.ts';
-import { CliError } from './context.ts';
-
-const SHORT_SHA = 7;
+import { CliError, versionTextOf } from './context.ts';
 
 const depsOf = (): CliDeps => {
   const processes = createProcessAdapter();
@@ -61,12 +59,6 @@ const hasFlag = (
     if (arg === long || arg === short) return true;
   }
   return false;
-};
-
-const versionTextOf = (deps: CliDeps): string => {
-  const version = deps.version ?? 'dev';
-  const commit = deps.buildCommit?.slice(0, SHORT_SHA);
-  return commit ? `${version} (${commit})` : version;
 };
 
 const mapCliError = (deps: CliDeps, error: unknown): number => {
