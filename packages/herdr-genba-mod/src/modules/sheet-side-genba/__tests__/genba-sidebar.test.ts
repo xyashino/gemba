@@ -4,6 +4,7 @@ import { genbaCellLabel, isGenbaAgent } from '../domain/genba-agents.ts';
 import {
   dashboardSpaceNameFor,
   partitionMachineRows,
+  resolveGenbaDashboardTarget,
 } from '../domain/genba-spaces.ts';
 import { isLockedGenbaSpace } from '../../sheet-tabs-genba/domain/tab-policy.ts';
 
@@ -46,6 +47,7 @@ describe('sheet-side-genba and sheet-tabs-genba domain & probe', () => {
     const execFn = vi
       .fn()
       .mockResolvedValueOnce({ code: 127, stdout: '', stderr: 'not found' })
+      .mockResolvedValueOnce({ code: 127, stdout: '', stderr: 'not found' })
       .mockResolvedValueOnce({ code: 0, stdout: '0.1.1\n', stderr: '' });
     const notify = vi.fn();
     const probe = createGenbaProbeController(execFn);
@@ -57,7 +59,115 @@ describe('sheet-side-genba and sheet-tabs-genba domain & probe', () => {
     expect(probe.hasGenba(null, [])).toBe(true);
 
     await probe.probe(null, notify);
-    expect(execFn).toHaveBeenCalledTimes(2);
+    expect(execFn).toHaveBeenCalledTimes(3);
     expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to ~/.local/bin/genba when genba is missing from PATH', async () => {
+    const execFn = vi
+      .fn()
+      .mockResolvedValueOnce({ code: 127, stdout: '', stderr: 'not found' })
+      .mockResolvedValueOnce({ code: 0, stdout: '0.1.1\n', stderr: '' });
+    const notify = vi.fn();
+    const probe = createGenbaProbeController(execFn);
+
+    await probe.probe('vps-1', notify);
+
+    expect(probe.hasGenba('vps-1', [])).toBe(true);
+    expect(execFn).toHaveBeenNthCalledWith(1, 'genba', ['--version'], {
+      on: 'vps-1',
+      timeout: 5000,
+    });
+    expect(execFn).toHaveBeenNthCalledWith(
+      2,
+      'sh',
+      ['-c', '"$HOME/.local/bin/genba" --version'],
+      { on: 'vps-1', timeout: 5000 },
+    );
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to ~/.local/bin/genba when PATH exec throws', async () => {
+    const execFn = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('ENOENT'))
+      .mockResolvedValueOnce({ code: 0, stdout: '0.1.1\n', stderr: '' });
+    const notify = vi.fn();
+    const probe = createGenbaProbeController(execFn);
+
+    await probe.probe(null, notify);
+
+    expect(probe.hasGenba(null, [])).toBe(true);
+    expect(execFn).toHaveBeenNthCalledWith(
+      2,
+      'sh',
+      ['-c', '"$HOME/.local/bin/genba" --version'],
+      { timeout: 5000 },
+    );
+  });
+
+  it('resolves dashboard target from active space, local fallback, then first connected machine with genba', () => {
+    const activeTarget = resolveGenbaDashboardTarget(
+      [
+        {
+          name: 'local-app',
+          active: false,
+          machine: null,
+          folder: '/tmp/local',
+        },
+        {
+          name: 'remote-app',
+          active: true,
+          machine: 'vps-1',
+          folder: '/srv/app',
+        },
+      ],
+      [{ name: 'vps-1', state: 'connected' }],
+      (m) => m === null || m === 'vps-1',
+    );
+    expect(activeTarget).toEqual({ machine: 'vps-1', folder: '/srv/app' });
+
+    const localFallback = resolveGenbaDashboardTarget(
+      [
+        { name: 'local-app', active: false, machine: null, folder: '/tmp/loc' },
+        {
+          name: 'no-genba',
+          active: true,
+          machine: 'vps-2',
+          folder: '/srv/other',
+        },
+      ],
+      [{ name: 'vps-2', state: 'connected' }],
+      (m) => m === null,
+    );
+    expect(localFallback).toEqual({ machine: null, folder: '/tmp/loc' });
+
+    const connectedFallback = resolveGenbaDashboardTarget(
+      [
+        { name: 'local-app', active: true, machine: null, folder: '/tmp/loc' },
+        {
+          name: 'remote-app',
+          active: false,
+          machine: 'vps-3',
+          folder: '/srv/genba',
+        },
+      ],
+      [
+        { name: 'vps-off', state: 'unreachable' },
+        { name: 'vps-3', state: 'connected' },
+      ],
+      (m) => m === 'vps-off' || m === 'vps-3',
+    );
+    expect(connectedFallback).toEqual({
+      machine: 'vps-3',
+      folder: '/srv/genba',
+    });
+
+    const unprobedFallback = resolveGenbaDashboardTarget(
+      [{ name: 'local-app', active: true, machine: null, folder: '/tmp/loc' }],
+      [],
+      () => false,
+    );
+    expect(unprobedFallback).toEqual({ machine: null, folder: '/tmp/loc' });
   });
 });

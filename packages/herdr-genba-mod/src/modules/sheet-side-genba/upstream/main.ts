@@ -16,6 +16,8 @@ import {
 import { AgentList, groupedBySpace } from './agents.ts';
 import { SidebarMenu, formatShortcut, icon } from './menus.ts';
 import { SpaceList } from './spaces.ts';
+import { isDashboardSpace } from '../domain/genba-spaces.ts';
+import { renderGenbaTopTrigger } from '../presentation/genba-trigger.ts';
 import {
   SIDEBAR,
   DEFAULT_SIDEBAR_WIDTH,
@@ -296,6 +298,15 @@ export default class SheetSide extends View {
             .px(8)
             .child(this.search(t, mac, width)),
         ),
+      )
+      .child(
+        renderGenbaTopTrigger({
+          narrow,
+          active: allSpaces.some((s) =>
+            Boolean(s.active && isDashboardSpace(s.name)),
+          ),
+          onOpen: (cx) => this.spaces.openDashboard(cx),
+        }),
       )
       .child(
         this.heading(t, narrow ? '' : 'Spaces')

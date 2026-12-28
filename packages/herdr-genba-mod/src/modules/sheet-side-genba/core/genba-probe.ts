@@ -3,6 +3,7 @@ import { parseGenbaSpace } from '../../../shared/domain/genba-space.ts';
 import type { SpaceRowLike } from '../domain/genba-spaces.ts';
 
 const PROBE_TIMEOUT_MS = 5000;
+const FALLBACK_PROBE_SCRIPT = '"$HOME/.local/bin/genba" --version';
 
 export type ProbeExecFn = (
   cmd: string,
@@ -40,8 +41,22 @@ export const createGenbaProbeController = (
         const opts: ExecOptions = machine
           ? { on: machine, timeout: PROBE_TIMEOUT_MS }
           : { timeout: PROBE_TIMEOUT_MS };
-        const res = await execFn('genba', ['--version'], opts);
-        available.set(key, res.code === 0);
+        let ok = false;
+        try {
+          const res = await execFn('genba', ['--version'], opts);
+          ok = res.code === 0;
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          const fallback = await execFn(
+            'sh',
+            ['-c', FALLBACK_PROBE_SCRIPT],
+            opts,
+          );
+          ok = fallback.code === 0;
+        }
+        available.set(key, ok);
       } catch {
         available.set(key, false);
       } finally {
