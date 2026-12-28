@@ -1,0 +1,203 @@
+import type {
+  MERGE_METHODS,
+  MODAL_FIELDS,
+  ORDER_PRIORITIES,
+  STATS_RANGES,
+  STATUS_FILTERS,
+  TABS,
+} from '../configuration/constraints.ts';
+
+export type DashboardTab = (typeof TABS)[number]['id'];
+export type StatusFilter = (typeof STATUS_FILTERS)[number];
+export type StatsRange = (typeof STATS_RANGES)[number]['id'];
+export type OrderPriority = (typeof ORDER_PRIORITIES)[number];
+export type ModalField = (typeof MODAL_FIELDS)[number];
+export type MergeMethod = (typeof MERGE_METHODS)[number];
+
+export type DashboardTarget = {
+  machine: string | null;
+  cwd: string | null;
+};
+
+export type CellSummary = {
+  cellId: string;
+  state?: string;
+};
+
+export type WaitingOnInfo = {
+  slug: string;
+  status: string;
+};
+
+export type OrderStep = {
+  stationId?: string;
+  status: string;
+  attemptsUsed?: number;
+  maxAttempts?: number;
+};
+
+export type OrderItem = {
+  slug: string;
+  status: string;
+  title?: string;
+  line?: string;
+  priority?: string;
+  prNumber?: number | null;
+  prUrl?: string | null;
+  waitingOn?: WaitingOnInfo | null;
+  body?: string;
+};
+
+export type OrderDetail = {
+  steps?: OrderStep[];
+  waitingOn?: WaitingOnInfo | null;
+};
+
+export type QueueData = {
+  desired?: number;
+  cells?: CellSummary[];
+  orders?: OrderItem[];
+};
+
+export type InboxFile = {
+  path: string;
+  slug: string;
+  state: string;
+  title?: string;
+  line?: string;
+  priority?: string;
+  parentSlug?: string;
+  error?: string;
+  body?: string;
+};
+
+export type InboxData = {
+  lines?: string[];
+  files?: InboxFile[];
+};
+
+export type IncidentItem = {
+  id: string;
+  reason?: string;
+  triageOwner?: string;
+  issueUrl?: string;
+  summary?: string;
+};
+
+export type StatsTotals = {
+  orders?: number;
+  jobs?: number;
+  passedJobs?: number;
+  failedJobs?: number;
+  retries?: number;
+  envErrorJobs?: number;
+  durationMs?: number;
+  costUsd?: number;
+  ordersByStatus?: Record<string, number>;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+  };
+};
+
+export type StatsData = {
+  totals?: StatsTotals;
+};
+
+export type CheckRow = {
+  slug: string;
+  state: string;
+};
+
+export type PrChangedFile = {
+  path: string;
+  additions?: number;
+  deletions?: number;
+};
+
+export type PrDetails = {
+  number: number;
+  title: string;
+  state: string;
+  isDraft?: boolean;
+  mergeable?: string;
+  url?: string;
+  headBranch?: string;
+  baseBranch?: string;
+  additions?: number;
+  deletions?: number;
+  files?: PrChangedFile[];
+  diff?: string;
+  diffTruncated?: boolean;
+};
+
+export type PrChecks = {
+  state?: string;
+  failed?: string[];
+  error?: string;
+};
+
+export type PrViewData = {
+  pr: PrDetails;
+  checks?: PrChecks;
+  evidenceFiles?: string[];
+};
+
+export type PrPreviewState = {
+  slug: string;
+  status: string;
+  prUrl: string | null;
+  loading: boolean;
+  error: string | null;
+  notice: string | null;
+  data: PrViewData | null;
+  mergeMethod: MergeMethod;
+  confirmingMerge: boolean;
+};
+
+export type OrderDraft = {
+  title: string;
+  slug: string;
+  line: string;
+  priority: OrderPriority;
+  parent: string;
+  body: string;
+};
+
+export type KeyInput = {
+  key: string;
+  key_char?: string;
+  modifiers?: {
+    shift?: boolean;
+    control?: boolean;
+    alt?: boolean;
+    platform?: boolean;
+  };
+};
+
+export type DashboardState = {
+  tab: DashboardTab;
+  filter: StatusFilter;
+  statsRange: StatsRange;
+  page: number;
+  selectedSlug: string | null;
+  selectedInboxPath: string | null;
+  confirmKey: string | null;
+  loading: boolean;
+  busy: string | null;
+  error: string | null;
+  notice: string | null;
+  queue: QueueData | null;
+  checksBySlug: Record<string, CheckRow>;
+  orderDetails: Record<string, OrderDetail>;
+  loadingDetailSlug: string | null;
+  inbox: InboxData | null;
+  incidents: IncidentItem[];
+  stats: StatsData | null;
+  version: string | null;
+  prPreview: PrPreviewState | null;
+  newOrderOpen: boolean;
+  newOrderField: ModalField;
+  newOrderError: string | null;
+  newOrderDraft: OrderDraft;
+};

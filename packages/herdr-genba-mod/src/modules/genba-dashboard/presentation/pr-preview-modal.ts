@@ -1,114 +1,27 @@
 import { div, image } from 'gpui-kit';
+import type { ElementBuilder, FocusHandle } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { MAX_DIFF_LINES, MERGE_METHODS } from '../configuration/constraints.ts';
+import type { Palette } from '../configuration/palette.ts';
+import {
+  checksBadge,
+  diffLineColors,
+  mergeableBadge,
+  prStateBadge,
+} from '../configuration/palette.ts';
+import type { DashboardFacade } from '../core/facade.ts';
+import {
+  evidencePathOf,
+  isImageFile,
+  isSafeHttpUrl,
+} from '../domain/format.ts';
+import type { DashboardTarget, PrChecks, PrDetails } from '../domain/models.ts';
+import { badge, button, runAsync, sectionCard } from './primitives.ts';
 
-export const MERGE_METHODS = ['squash', 'rebase', 'merge'];
-
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
-const SAFE_URL_RE = /^https?:\/\//i;
-const MAX_DIFF_LINES = 500;
-
-const isImageFile = (file) => IMAGE_EXT_RE.test(file);
-
-const evidencePathOf = (cwd, slug, file) =>
-  `${cwd.replace(/\/+$/, '')}/.evidences/${slug}/${file.replace(/^\/+/, '')}`;
-
-const mergeableBadge = (p, mergeable) => {
-  switch (mergeable) {
-    case 'mergeable':
-      return { fg: p.hisui, bg: p.hisuiSoft, label: 'mergeable' };
-    case 'conflicting':
-      return { fg: p.shu, bg: p.shuSoft, label: 'conflicting' };
-    default:
-      return { fg: p.kin, bg: p.kinSoft, label: mergeable ?? 'unknown' };
-  }
-};
-
-const checksBadge = (p, state) => {
-  switch (state) {
-    case 'passing':
-      return { fg: p.hisui, bg: p.hisuiSoft, label: 'CI passing' };
-    case 'failing':
-      return { fg: p.shu, bg: p.shuSoft, label: 'CI failing' };
-    case 'pending':
-      return { fg: p.kin, bg: p.kinSoft, label: 'CI pending' };
-    default:
-      return { fg: p.dim, bg: p.inset, label: `CI ${state ?? 'unknown'}` };
-  }
-};
-
-const prStateBadge = (p, state, isDraft) => {
-  const base = isDraft ? `${state ?? 'open'} · draft` : (state ?? 'open');
-  if (state === 'merged') {
-    return { fg: p.hisui, bg: p.hisuiSoft, label: base };
-  }
-  if (state === 'closed') {
-    return { fg: p.shu, bg: p.shuSoft, label: base };
-  }
-  return {
-    fg: isDraft ? p.kin : p.aizome,
-    bg: isDraft ? p.kinSoft : p.aizomeSoft,
-    label: base,
-  };
-};
-
-const diffLineColors = (p, line) => {
-  if (line.startsWith('+') && !line.startsWith('+++')) {
-    return { fg: p.hisui, bg: p.hisuiSoft };
-  }
-  if (line.startsWith('-') && !line.startsWith('---')) {
-    return { fg: p.shu, bg: p.shuSoft };
-  }
-  if (line.startsWith('@@')) {
-    return { fg: p.aizome, bg: p.aizomeSoft };
-  }
-  if (
-    line.startsWith('diff --git') ||
-    line.startsWith('+++') ||
-    line.startsWith('---') ||
-    line.startsWith('index ')
-  ) {
-    return { fg: p.kin, bg: p.inset };
-  }
-  return { fg: p.muted, bg: '#00000000' };
-};
-
-const badge = (text, tone) =>
-  div()
-    .px(7)
-    .py(2)
-    .rounded(3)
-    .bg(tone.bg)
-    .text_size(10.5)
-    .font_medium()
-    .text_color(tone.fg)
-    .child(text);
-
-const sectionCard = (p, title, right, body) =>
-  v_flex()
-    .w_full()
-    .rounded(4)
-    .border_1()
-    .border_color(p.border)
-    .bg(p.panel)
-    .overflow_hidden()
-    .child(
-      h_flex()
-        .px(12)
-        .py(8)
-        .gap(8)
-        .items_center()
-        .bg(p.inset)
-        .border_b(1)
-        .border_color(p.border)
-        .child(
-          div().text_size(11.5).font_semibold().text_color(p.ink).child(title),
-        )
-        .child(div().flex_1())
-        .when(Boolean(right), (el) => el.child(right)),
-    )
-    .child(body);
-
-const renderChecks = (checks, p) => {
+const renderChecks = (
+  checks: PrChecks | undefined,
+  p: Palette,
+): ElementBuilder => {
   const tone = checksBadge(p, checks?.state);
   const failed = Array.isArray(checks?.failed) ? checks.failed : [];
   return sectionCard(
@@ -120,7 +33,7 @@ const renderChecks = (checks, p) => {
       .gap(6)
       .when(Boolean(checks?.error), (el) =>
         el.child(
-          div().text_size(11.5).text_color(p.shu).child(String(checks.error)),
+          div().text_size(11.5).text_color(p.shu).child(String(checks!.error)),
         ),
       )
       .when(failed.length > 0, (el) =>
@@ -161,9 +74,9 @@ const renderChecks = (checks, p) => {
   );
 };
 
-const renderFiles = (pr, p) => {
-  const files = Array.isArray(pr?.files) ? pr.files : [];
-  const summary = `${files.length} changed · +${pr?.additions ?? 0} / -${pr?.deletions ?? 0}`;
+const renderFiles = (pr: PrDetails, p: Palette): ElementBuilder => {
+  const files = Array.isArray(pr.files) ? pr.files : [];
+  const summary = `${files.length} changed · +${pr.additions ?? 0} / -${pr.deletions ?? 0}`;
   return sectionCard(
     p,
     'Changed files',
@@ -216,7 +129,12 @@ const renderFiles = (pr, p) => {
   );
 };
 
-const renderEvidences = (files, slug, target, p) => {
+const renderEvidences = (
+  files: readonly string[] | undefined,
+  slug: string,
+  target: DashboardTarget,
+  p: Palette,
+): ElementBuilder | null => {
   if (!Array.isArray(files) || files.length === 0) return null;
   const isRemote = Boolean(target.machine);
   const canShowImages = !isRemote && Boolean(target.cwd);
@@ -261,7 +179,7 @@ const renderEvidences = (files, slug, target, p) => {
                   .border_1()
                   .border_color(p.border)
                   .child(
-                    image(evidencePathOf(target.cwd, slug, file))
+                    image(evidencePathOf(target.cwd!, slug, file))
                       .w_full()
                       .h(220),
                   ),
@@ -272,12 +190,12 @@ const renderEvidences = (files, slug, target, p) => {
   );
 };
 
-const renderDiff = (pr, p) => {
-  const raw = typeof pr?.diff === 'string' ? pr.diff : '';
+const renderDiff = (pr: PrDetails, p: Palette): ElementBuilder => {
+  const raw = typeof pr.diff === 'string' ? pr.diff : '';
   const allLines = raw.length > 0 ? raw.split('\n') : [];
   const truncatedLocally = allLines.length > MAX_DIFF_LINES;
   const lines = truncatedLocally ? allLines.slice(0, MAX_DIFF_LINES) : allLines;
-  const note = pr?.diffTruncated
+  const note = pr.diffTruncated
     ? 'truncated by forge'
     : truncatedLocally
       ? `first ${MAX_DIFF_LINES} of ${allLines.length} lines`
@@ -316,11 +234,13 @@ const renderDiff = (pr, p) => {
   );
 };
 
-export const isSafeHttpUrl = (url) =>
-  typeof url === 'string' && SAFE_URL_RE.test(url);
-
-export const renderPrPreview = (view, p) => {
-  const preview = view.prPreview;
+export const renderPrPreview = (
+  facade: DashboardFacade,
+  previewFocus: FocusHandle | null,
+  p: Palette,
+): ElementBuilder | null => {
+  const { state } = facade;
+  const preview = state.prPreview;
   if (!preview) return null;
   const data = preview.data;
   const pr = data?.pr ?? null;
@@ -329,12 +249,11 @@ export const renderPrPreview = (view, p) => {
   const canMerge =
     Boolean(pr) &&
     preview.status === 'delivered' &&
-    pr.state === 'open' &&
-    !view.busy;
-  const canRebase = Boolean(pr) && pr.state === 'open' && !view.busy;
-  const target = view.target();
+    pr!.state === 'open' &&
+    !state.busy;
+  const canRebase = Boolean(pr) && pr!.state === 'open' && !state.busy;
   const evidenceCard = data
-    ? renderEvidences(data.evidenceFiles, preview.slug, target, p)
+    ? renderEvidences(data.evidenceFiles, preview.slug, facade.target(), p)
     : null;
 
   return v_flex()
@@ -347,14 +266,18 @@ export const renderPrPreview = (view, p) => {
     .p(24)
     .items_center()
     .justify_center()
-    .on_click((_e, cx) => view.closePrPreview(cx))
+    .on_click((_e, cx) => {
+      facade.closePrPreview();
+      cx.notify();
+    })
     .on_key_down((e, cx) => {
       if (e.key === 'escape') {
         cx.stop_propagation();
-        view.closePrPreview(cx);
+        facade.closePrPreview();
+        cx.notify();
       }
     })
-    .when(Boolean(view.previewFocus), (el) => el.track_focus(view.previewFocus))
+    .when(Boolean(previewFocus), (el) => el.track_focus(previewFocus!))
     .child(
       v_flex()
         .id('pr-preview-modal')
@@ -400,8 +323,8 @@ export const renderPrPreview = (view, p) => {
                         ),
                     )
                     .when(Boolean(pr), (el) => {
-                      const stateTone = prStateBadge(p, pr.state, pr.isDraft);
-                      const mergeTone = mergeableBadge(p, pr.mergeable);
+                      const stateTone = prStateBadge(p, pr!.state, pr!.isDraft);
+                      const mergeTone = mergeableBadge(p, pr!.mergeable);
                       return el
                         .child(badge(stateTone.label, stateTone))
                         .child(badge(mergeTone.label, mergeTone));
@@ -422,22 +345,25 @@ export const renderPrPreview = (view, p) => {
                         div()
                           .text_size(11)
                           .text_color(p.dim)
-                          .child(`${pr.headBranch} -> ${pr.baseBranch}`),
+                          .child(`${pr!.headBranch} -> ${pr!.baseBranch}`),
                       ),
                     ),
                 ),
             )
             .when(canOpenUrl, (el) =>
               el.child(
-                view.button('pr-open-url', 'Open URL', p, (_e, cx) =>
-                  view.openPreviewUrl(prUrl, cx),
+                button('pr-open-url', 'Open URL', p, (_e, cx) =>
+                  runAsync(cx, (notify) =>
+                    facade.openPreviewUrl(prUrl, notify),
+                  ),
                 ),
               ),
             )
             .child(
-              view.button('pr-close', 'Close', p, (_e, cx) =>
-                view.closePrPreview(cx),
-              ),
+              button('pr-close', 'Close', p, (_e, cx) => {
+                facade.closePrPreview();
+                cx.notify();
+              }),
             ),
         )
         .child(
@@ -455,11 +381,14 @@ export const renderPrPreview = (view, p) => {
             .child(div().text_size(11).text_color(p.dim).child('Method'))
             .children(
               MERGE_METHODS.map((method) =>
-                view.button(
+                button(
                   `pr-method-${method}`,
                   method,
                   p,
-                  (_e, cx) => view.setPreviewMergeMethod(method, cx),
+                  (_e, cx) => {
+                    facade.setPreviewMergeMethod(method);
+                    cx.notify();
+                  },
                   {
                     active: preview.mergeMethod === method,
                     disabled: !canMerge,
@@ -468,11 +397,12 @@ export const renderPrPreview = (view, p) => {
               ),
             )
             .child(
-              view.button(
+              button(
                 'pr-merge',
                 preview.confirmingMerge ? 'Confirm merge?' : 'Merge PR',
                 p,
-                (_e, cx) => view.triggerPreviewMerge(cx),
+                (_e, cx) =>
+                  runAsync(cx, (notify) => facade.triggerPreviewMerge(notify)),
                 {
                   active: preview.confirmingMerge,
                   danger: preview.confirmingMerge,
@@ -482,21 +412,25 @@ export const renderPrPreview = (view, p) => {
             )
             .when(preview.confirmingMerge, (el) =>
               el.child(
-                view.button(
+                button(
                   'pr-merge-cancel',
                   'Cancel',
                   p,
-                  (_e, cx) => view.cancelPreviewMerge(cx),
-                  { disabled: Boolean(view.busy) },
+                  (_e, cx) => {
+                    facade.cancelPreviewMerge();
+                    cx.notify();
+                  },
+                  { disabled: Boolean(state.busy) },
                 ),
               ),
             )
             .child(
-              view.button(
+              button(
                 'pr-rebase',
                 'Rebase',
                 p,
-                (_e, cx) => view.triggerPreviewRebase(cx),
+                (_e, cx) =>
+                  runAsync(cx, (notify) => facade.triggerPreviewRebase(notify)),
                 { disabled: !canRebase },
               ),
             )
@@ -564,14 +498,14 @@ export const renderPrPreview = (view, p) => {
                   .child('Loading PR preview...'),
               ),
             )
-            .when(Boolean(data), (el) =>
+            .when(Boolean(data && pr), (el) =>
               el
-                .child(renderChecks(data.checks, p))
-                .child(renderFiles(pr, p))
+                .child(renderChecks(data!.checks, p))
+                .child(renderFiles(pr!, p))
                 .when(Boolean(evidenceCard), (inner) =>
                   inner.child(evidenceCard),
                 )
-                .child(renderDiff(pr, p)),
+                .child(renderDiff(pr!, p)),
             ),
         ),
     );

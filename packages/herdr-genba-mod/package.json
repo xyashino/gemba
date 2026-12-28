@@ -7,8 +7,10 @@
     "./mods": "./src/mods.ts"
   },
   "scripts": {
+    "build": "bun run scripts/build-mods.ts",
     "check-types": "tsc --noEmit",
-    "lint": "oxlint --deny-warnings"
+    "lint": "oxlint --deny-warnings",
+    "test": "bun --bun vitest run"
   },
   "devDependencies": {
     "@repo/oxlint-config": "workspace:*",
@@ -16,6 +18,7 @@
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
