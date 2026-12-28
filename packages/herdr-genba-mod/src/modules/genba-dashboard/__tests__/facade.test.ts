@@ -46,6 +46,7 @@ const createMockRepo = (
   getIncidents: vi.fn(async () => ok([])),
   getStats: vi.fn(async () => ok({ totals: { orders: 1, jobs: 2 } })),
   getChecks: vi.fn(async () => ok([{ slug: 'add-feature', state: 'passing' }])),
+  getActivity: vi.fn(async () => ok([])),
   getOrderDetail: vi.fn(async () =>
     ok({ steps: [{ stationId: 'build', status: 'passed' }] }),
   ),
@@ -298,5 +299,45 @@ describe('dashboard facade', () => {
       'remote-order': { slug: 'remote-order', state: 'passing' },
     });
     expect(facade.state.error).toBeNull();
+  });
+
+  it('refreshes activity events and updates filter without crashing on failure', async () => {
+    const store = createDashboardStore();
+    const getActivity = vi
+      .fn<DashboardRepository['getActivity']>()
+      .mockResolvedValueOnce(
+        ok([
+          {
+            timestamp: '2026-12-28T10:00:00.000Z',
+            kind: 'station_start',
+            orderSlug: 'add-feature',
+            cellId: 'cell_1',
+            stationId: 'build',
+            summary: 'started build',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(null);
+    const repo = createMockRepo({ getActivity });
+    const notify = vi.fn();
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    facade.selectTab('activity');
+    facade.selectActivityFilter('order');
+    await facade.refreshActivity(notify);
+
+    expect(facade.state.tab).toBe('activity');
+    expect(facade.state.activityFilter).toBe('order');
+    expect(facade.state.activityLoading).toBe(false);
+    expect(facade.state.activity).toHaveLength(1);
+    expect(facade.state.activity[0]?.cellId).toBe('cell_1');
+    expect(notify).toHaveBeenCalled();
+
+    await facade.refreshActivity(notify);
+    expect(facade.state.activityLoading).toBe(false);
+    expect(facade.state.activity).toHaveLength(1);
   });
 });

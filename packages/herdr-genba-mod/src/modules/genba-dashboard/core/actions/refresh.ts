@@ -1,5 +1,6 @@
 import {
   errorOutputOf,
+  parseActivityEvents,
   parseChecksMap,
   parseInbox,
   parseIncidents,
@@ -31,6 +32,24 @@ export const loadOrderDetail = async (
     if (store.state.loadingDetailSlug === slug) {
       store.state.loadingDetailSlug = null;
     }
+    notify();
+  }
+};
+
+export const refreshActivity = async (
+  store: DashboardStore,
+  repo: DashboardRepository,
+  notify: () => void,
+): Promise<void> => {
+  if (store.state.activityLoading) return;
+  store.state.activityLoading = true;
+  try {
+    const res = await repo.getActivity();
+    if (res && res.code === 0) {
+      store.state.activity = parseActivityEvents(res.stdout);
+    }
+  } finally {
+    store.state.activityLoading = false;
     notify();
   }
 };

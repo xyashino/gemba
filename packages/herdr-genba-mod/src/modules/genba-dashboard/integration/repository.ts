@@ -4,6 +4,7 @@ import type {
   OpenUrlFn,
 } from '../../../shared/integration/herdr-exec.ts';
 import {
+  ACTIVITY_LIMIT,
   CHECKS_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   PR_ACTION_TIMEOUT_MS,
@@ -20,6 +21,7 @@ export type DashboardRepository = {
   getIncidents: () => Promise<ExecResult | null>;
   getStats: (range: StatsRange) => Promise<ExecResult | null>;
   getChecks: () => Promise<ExecResult | null>;
+  getActivity: (limit?: number) => Promise<ExecResult | null>;
   getOrderDetail: (slug: string) => Promise<ExecResult>;
   getPrView: (slug: string) => Promise<ExecResult>;
   mergePr: (slug: string, method: MergeMethod) => Promise<ExecResult>;
@@ -49,6 +51,10 @@ export const createDashboardRepository = (
       ).catch(() => null),
     getChecks: () =>
       runGenba(['checks', '--json'], CHECKS_TIMEOUT_MS).catch(() => null),
+    getActivity: (limit = ACTIVITY_LIMIT) =>
+      runGenba(['watch', '--once', '--limit', String(limit), '--json']).catch(
+        () => null,
+      ),
     getOrderDetail: (slug) => runGenba(['order', slug, '--json']),
     getPrView: (slug) =>
       runGenba(['pr', 'view', slug, '--json'], PR_ACTION_TIMEOUT_MS),

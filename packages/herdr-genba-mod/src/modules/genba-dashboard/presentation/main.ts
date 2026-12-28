@@ -7,6 +7,7 @@ import {
   openExternalUrl,
 } from '../../../shared/integration/herdr-exec.ts';
 import {
+  ACTIVITY_REFRESH_MS,
   DEFAULT_TIMEOUT_MS,
   REFRESH_MS,
 } from '../configuration/constraints.ts';
@@ -16,6 +17,7 @@ import type { DashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
 import type { DashboardTarget, OrderItem } from '../domain/models.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
+import { renderActivity } from './activity-view.ts';
 import { renderHeader, renderTargetPopover } from './header.ts';
 import { renderHistory } from './history-view.ts';
 import { renderInbox } from './inbox-view.ts';
@@ -67,6 +69,18 @@ export default class GenbaDashboard extends View {
         runAsync(timerCx, (notify) => this.facade.refresh(notify));
       }
     });
+    cx.timer.every(ACTIVITY_REFRESH_MS, (timerCx) => {
+      const { state } = this.facade;
+      if (
+        state.tab === 'activity' &&
+        !state.activityLoading &&
+        !state.busy &&
+        !state.newOrderOpen &&
+        !state.prPreview
+      ) {
+        runAsync(timerCx, (notify) => this.facade.refreshActivity(notify));
+      }
+    });
   }
 
   private openNewOrder(cx: ViewContext): void {
@@ -98,11 +112,13 @@ export default class GenbaDashboard extends View {
           ? renderHistory(this.facade, p, (order, cx) =>
               this.openPrPreview(order, cx),
             )
-          : state.tab === 'inbox'
-            ? renderInbox(this.facade, p)
-            : state.tab === 'incidents'
-              ? renderIncidents(this.facade, p)
-              : renderStats(this.facade, p);
+          : state.tab === 'activity'
+            ? renderActivity(this.facade, p)
+            : state.tab === 'inbox'
+              ? renderInbox(this.facade, p)
+              : state.tab === 'incidents'
+                ? renderIncidents(this.facade, p)
+                : renderStats(this.facade, p);
 
     return div()
       .relative()

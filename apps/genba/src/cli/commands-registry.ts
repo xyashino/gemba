@@ -22,7 +22,7 @@ import { runStats } from './commands/stats.ts';
 import { runSync } from './commands/sync.ts';
 import { runTestPr } from './commands/test.ts';
 import { REPO_ENV, runUpdate } from './commands/update.ts';
-import { runWatchFull } from './commands/watch-full.ts';
+import { runWatchFull, runWatchSnapshot } from './commands/watch-full.ts';
 import { runOnce } from '../standalone/main.ts';
 import { runMemoryConsolidate } from '../standalone/memory-consolidate.ts';
 import { runRebase } from '../standalone/rebase.ts';
@@ -67,6 +67,8 @@ export const USAGE = `usage: genba <command>
   incident resolve <id> <resolution> [--step <station>] [--diagnosis <text>]
                                resolution: ${INCIDENT_RESOLUTIONS.join('|')}
   watch [--json]               stream daemon events
+  watch --once [--limit <n>] [--cell <name>] [--order <slug>] [--json]
+                               print the latest N cell events and exit
   watch --full [--clear] [--cell <name>] [--order <slug>]
                                Cell history in detail, then live
   clean [--dry-run] [--json]   remove closed runs and worktrees and branches of
@@ -456,12 +458,30 @@ const commandsList = (): readonly CommandEntry[] => [
     {
       json: { type: 'boolean', default: false },
       full: { type: 'boolean', default: false },
+      once: { type: 'boolean', default: false },
+      limit: { type: 'string' },
       clear: { type: 'boolean', default: false },
       cell: { type: 'string' },
       order: { type: 'string' },
     },
     (deps, { values, positionals }) => {
       if (positionals.length !== 0) return null;
+      if (values.once) {
+        return values.full || values.clear
+          ? null
+          : runWatchSnapshot(
+              deps,
+              {
+                cell: stringOpt(values.cell),
+                order: stringOpt(values.order),
+              },
+              {
+                json: Boolean(values.json),
+                limit: stringOpt(values.limit),
+              },
+            );
+      }
+      if (values.limit !== undefined) return null;
       if (values.full) {
         return values.json
           ? null

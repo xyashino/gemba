@@ -1,4 +1,5 @@
 import type {
+  ActivityEvent,
   CheckRow,
   InboxData,
   IncidentItem,
@@ -74,4 +75,34 @@ export const parseCreatedSlug = (stdout: string): string | null => {
   return typeof parsed?.slug === 'string' && parsed.slug.length > 0
     ? parsed.slug
     : null;
+};
+
+export const parseActivityEvents = (stdout: string): ActivityEvent[] => {
+  const parsed = parseJson<unknown>(stdout);
+  if (!Array.isArray(parsed)) return [];
+  const events: ActivityEvent[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    if (
+      typeof raw.timestamp !== 'string' ||
+      typeof raw.kind !== 'string' ||
+      typeof raw.cellId !== 'string'
+    ) {
+      continue;
+    }
+    events.push({
+      timestamp: raw.timestamp,
+      kind: raw.kind,
+      ...(typeof raw.orderSlug === 'string'
+        ? { orderSlug: raw.orderSlug }
+        : {}),
+      cellId: raw.cellId,
+      ...(typeof raw.stationId === 'string'
+        ? { stationId: raw.stationId }
+        : {}),
+      summary: typeof raw.summary === 'string' ? raw.summary : raw.kind,
+    });
+  }
+  return events;
 };

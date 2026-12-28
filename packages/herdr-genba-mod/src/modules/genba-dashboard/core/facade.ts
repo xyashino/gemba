@@ -1,4 +1,5 @@
 import type {
+  ActivityFilter,
   DashboardState,
   DashboardTab,
   DashboardTarget,
@@ -30,7 +31,11 @@ import {
   triggerPreviewMerge,
   triggerPreviewRebase,
 } from './actions/pr-preview.ts';
-import { loadOrderDetail, refreshDashboard } from './actions/refresh.ts';
+import {
+  loadOrderDetail,
+  refreshActivity,
+  refreshDashboard,
+} from './actions/refresh.ts';
 import type { DashboardStore } from './store.ts';
 
 export type DashboardFacade = {
@@ -40,6 +45,7 @@ export type DashboardFacade = {
   selectTarget: (target: DashboardTarget, notify: () => void) => Promise<void>;
   toggleTargetPicker: () => void;
   closeTargetPicker: () => void;
+  refreshActivity: (notify: () => void) => Promise<void>;
   loadOrderDetail: (slug: string, notify: () => void) => Promise<void>;
   act: (
     label: string,
@@ -51,6 +57,7 @@ export type DashboardFacade = {
   openUrl: (url: string) => void;
   selectTab: (tab: DashboardTab) => void;
   selectFilter: (filter: StatusFilter) => void;
+  selectActivityFilter: (filter: ActivityFilter) => void;
   selectPage: (page: number) => void;
   selectHistoryFilter: (filter: HistoryFilter) => void;
   selectHistoryPage: (page: number) => void;
@@ -108,6 +115,8 @@ export const createDashboardFacade = (
     store.state.inbox = null;
     store.state.incidents = [];
     store.state.stats = null;
+    store.state.activity = [];
+    store.state.activityLoading = false;
     store.state.version = null;
     store.state.prPreview = null;
     return refreshDashboard(store, repo, notify);
@@ -118,6 +127,7 @@ export const createDashboardFacade = (
   closeTargetPicker: () => {
     store.state.targetPickerOpen = false;
   },
+  refreshActivity: (notify) => refreshActivity(store, repo, notify),
   loadOrderDetail: (slug, notify) => loadOrderDetail(store, repo, slug, notify),
   act: (label, args, notify, opts) =>
     runCliAction(store, repo, label, args, notify, opts),
@@ -134,6 +144,9 @@ export const createDashboardFacade = (
     store.state.filter = filter;
     store.state.page = 0;
     store.state.selectedSlug = null;
+  },
+  selectActivityFilter: (filter) => {
+    store.state.activityFilter = filter;
   },
   selectPage: (page) => {
     store.state.page = page;

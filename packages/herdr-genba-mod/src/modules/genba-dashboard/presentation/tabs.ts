@@ -5,6 +5,7 @@ import { TABS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import { partitionOrdersForBoard } from '../domain/board.ts';
+import { runAsync } from './primitives.ts';
 
 export const renderTabs = (
   facade: DashboardFacade,
@@ -56,6 +57,9 @@ export const renderTabs = (
           .hover((s) => s.text_color(alert ? p.shu : p.ink))
           .on_click((_e, cx) => {
             facade.selectTab(item.id);
+            if (item.id === 'activity') {
+              runAsync(cx, (notify) => facade.refreshActivity(notify));
+            }
             cx.notify();
           })
           .child(div().font_medium().child(item.label))

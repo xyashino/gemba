@@ -1,3 +1,7 @@
+const ACTIVITY_BAD_RE = /fail|crash|error|blocked/;
+const ACTIVITY_GOOD_RE = /passed|delivered|pr$|complete|done/;
+const ACTIVITY_START_RE = /claim|start|running|dispatch/;
+
 export const DARK_PALETTE = {
   backdrop: 'mods/genba-dashboard/art/backdrop-dark.svg',
   canvas: '#12100E',
@@ -188,4 +192,11 @@ export const diffLineColors = (p: Palette, line: string): Tone => {
     return { fg: p.kin, bg: p.inset };
   }
   return { fg: p.muted, bg: '#00000000' };
+};
+
+export const activityTone = (p: Palette, kind: string): Tone => {
+  if (ACTIVITY_BAD_RE.test(kind)) return { fg: p.shu, bg: p.shuSoft };
+  if (ACTIVITY_GOOD_RE.test(kind)) return { fg: p.hisui, bg: p.hisuiSoft };
+  if (ACTIVITY_START_RE.test(kind)) return { fg: p.aizome, bg: p.aizomeSoft };
+  return { fg: p.kin, bg: p.kinSoft };
 };
