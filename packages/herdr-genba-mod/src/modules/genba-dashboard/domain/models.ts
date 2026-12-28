@@ -124,6 +124,36 @@ export type ActivityEvent = {
   summary: string;
 };
 
+export type SnapshotOptions = {
+  sinceSeq?: number | null;
+  statsRange: StatsRange;
+  activityLimit?: number;
+};
+
+export type SnapshotData = {
+  version?: string | null;
+  seq: number;
+  queue: QueueData;
+  inbox?: InboxData | null;
+  incidents?: IncidentItem[];
+  stats?: StatsData | null;
+  activity?: ActivityEvent[];
+};
+
+export type SnapshotResult =
+  { unchanged: true; seq: number } | ({ unchanged: false } & SnapshotData);
+
+export type WaitedEvent = {
+  seq: number;
+  event: unknown;
+};
+
+export type EventsWaitResult = {
+  seq: number;
+  timedOut: boolean;
+  events: WaitedEvent[];
+};
+
 export type PrChangedFile = {
   path: string;
   additions?: number;
@@ -217,6 +247,11 @@ export type DashboardState = {
   activityFilter: ActivityFilter;
   activityLoading: boolean;
   version: string | null;
+  lastEventSeq: number | null;
+  snapshotSupported: boolean | null;
+  targetGeneration: number;
+  pendingRefresh: boolean;
+  lastChecksAt: number | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;
   newOrderField: ModalField;

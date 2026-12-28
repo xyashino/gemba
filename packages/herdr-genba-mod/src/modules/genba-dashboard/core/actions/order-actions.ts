@@ -38,7 +38,10 @@ export const runCliAction = async (
       ? opts.formatNotice(res.stdout)
       : `${label} ok`;
     store.state.busy = null;
-    await refreshDashboard(store, repo, notify);
+    await refreshDashboard(store, repo, notify, {
+      forceChecks: true,
+      forceSnapshot: true,
+    });
   } catch (err) {
     store.state.error = err instanceof Error ? err.message : String(err);
     store.state.busy = null;
@@ -71,7 +74,10 @@ export const pullRepo = async (
     const summary = res.stdout.trim().split('\n').pop() || 'Pull ok';
     store.state.notice = summary.slice(0, 60);
     store.state.busy = null;
-    await refreshDashboard(store, repo, notify);
+    await refreshDashboard(store, repo, notify, {
+      forceChecks: true,
+      forceSnapshot: true,
+    });
   } catch (err) {
     store.state.error = err instanceof Error ? err.message : String(err);
     store.state.busy = null;

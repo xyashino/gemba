@@ -9,6 +9,7 @@ import {
 import {
   ACTIVITY_REFRESH_MS,
   DEFAULT_TIMEOUT_MS,
+  FALLBACK_REFRESH_MS,
   REFRESH_MS,
 } from '../configuration/constraints.ts';
 import { paletteOf } from '../configuration/palette.ts';
@@ -47,6 +48,8 @@ export default class GenbaDashboard extends View {
   private readonly facade: DashboardFacade;
   private modalFocus: FocusHandle | null = null;
   private previewFocus: FocusHandle | null = null;
+  private eventsLoopActive = false;
+  private lastRefreshAt = 0;
 
   constructor() {
     super();
@@ -62,16 +65,30 @@ export default class GenbaDashboard extends View {
 
   init(_props: unknown, cx: ViewContext): void {
     if (checking()) return;
-    runAsync(cx, (notify) => this.facade.refresh(notify));
+    this.lastRefreshAt = Date.now();
+    runAsync(cx, async (notify) => {
+      await this.facade.refresh(notify, { forceChecks: true });
+      this.ensureEventsLoop(cx);
+    });
     cx.timer.every(REFRESH_MS, (timerCx) => {
       const { state } = this.facade;
-      if (!state.loading && !state.busy && !state.newOrderOpen) {
-        runAsync(timerCx, (notify) => this.facade.refresh(notify));
+      this.ensureEventsLoop(timerCx);
+      if (state.loading || state.busy || state.newOrderOpen) return;
+      const intervalMs =
+        state.snapshotSupported === true ? FALLBACK_REFRESH_MS : REFRESH_MS;
+      const dueByTimer = Date.now() - this.lastRefreshAt >= intervalMs;
+      if (state.pendingRefresh || dueByTimer) {
+        this.lastRefreshAt = Date.now();
+        const forceSnapshot = state.pendingRefresh;
+        runAsync(timerCx, (notify) =>
+          this.facade.refresh(notify, { forceSnapshot }),
+        );
       }
     });
     cx.timer.every(ACTIVITY_REFRESH_MS, (timerCx) => {
       const { state } = this.facade;
       if (
+        state.snapshotSupported !== true &&
         state.tab === 'activity' &&
         !state.activityLoading &&
         !state.busy &&
@@ -79,6 +96,20 @@ export default class GenbaDashboard extends View {
         !state.prPreview
       ) {
         runAsync(timerCx, (notify) => this.facade.refreshActivity(notify));
+      }
+    });
+  }
+
+  private ensureEventsLoop(cx: ViewContext): void {
+    if (this.eventsLoopActive) return;
+    if (this.facade.state.snapshotSupported === false) return;
+    if (this.facade.state.lastEventSeq === null) return;
+    this.eventsLoopActive = true;
+    runAsync(cx, async (notify) => {
+      try {
+        await this.facade.runEventsLoop(notify);
+      } finally {
+        this.eventsLoopActive = false;
       }
     });
   }
@@ -177,7 +208,13 @@ export default class GenbaDashboard extends View {
                     )
                     .child(
                       button('err-retry', 'Retry', p, (_e, cx) =>
-                        runAsync(cx, (notify) => this.facade.refresh(notify)),
+                        runAsync(cx, async (notify) => {
+                          await this.facade.refresh(notify, {
+                            forceChecks: true,
+                            forceSnapshot: true,
+                          });
+                          this.ensureEventsLoop(cx);
+                        }),
                       ),
                     ),
                 ),

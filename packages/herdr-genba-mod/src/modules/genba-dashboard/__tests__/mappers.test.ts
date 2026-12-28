@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   errorOutputOf,
+  isSnapshotUnsupported,
   parseActivityEvents,
   parseChecksMap,
   parseCreatedSlug,
+  parseEventsWait,
   parseFirstRebaseEntry,
   parseIncidents,
   parsePrView,
+  parseSnapshot,
 } from '../integration/mappers.ts';
 
 describe('dashboard integration mappers', () => {
@@ -91,5 +94,88 @@ describe('dashboard integration mappers', () => {
         summary: 'cell_started',
       },
     ]);
+  });
+
+  it('parses unchanged and full snapshot payloads and rejects invalid JSON', () => {
+    expect(parseSnapshot('not-json')).toBeNull();
+    expect(parseSnapshot(JSON.stringify({ queue: {} }))).toBeNull();
+    expect(parseSnapshot(JSON.stringify({ unchanged: true, seq: 7 }))).toEqual({
+      unchanged: true,
+      seq: 7,
+    });
+    expect(
+      parseSnapshot(
+        JSON.stringify({
+          version: '0.2.0 (abc)\n',
+          seq: 12,
+          queue: { desired: 2, cells: [], orders: [] },
+          inbox: { lines: ['standard'], files: [] },
+          incidents: [{ id: 'inc-1' }],
+          stats: { totals: { orders: 3 } },
+          activity: [
+            {
+              timestamp: '2026-12-28T10:00:00.000Z',
+              kind: 'order_created',
+              cellId: 'cell_1',
+              summary: 'created',
+            },
+            { bad: true },
+          ],
+        }),
+      ),
+    ).toEqual({
+      unchanged: false,
+      version: '0.2.0 (abc)',
+      seq: 12,
+      queue: { desired: 2, cells: [], orders: [] },
+      inbox: { lines: ['standard'], files: [] },
+      incidents: [{ id: 'inc-1' }],
+      stats: { totals: { orders: 3 } },
+      activity: [
+        {
+          timestamp: '2026-12-28T10:00:00.000Z',
+          kind: 'order_created',
+          cellId: 'cell_1',
+          summary: 'created',
+        },
+      ],
+    });
+  });
+
+  it('parses events wait responses and drops malformed event entries', () => {
+    expect(parseEventsWait('invalid')).toBeNull();
+    expect(parseEventsWait(JSON.stringify({ seq: 5 }))).toBeNull();
+    expect(
+      parseEventsWait(JSON.stringify({ seq: 5, timedOut: true, events: [] })),
+    ).toEqual({ seq: 5, timedOut: true, events: [] });
+    expect(
+      parseEventsWait(
+        JSON.stringify({
+          seq: 9,
+          timedOut: false,
+          events: [
+            { seq: 8, event: { kind: 'a' } },
+            { seq: 'bad', event: {} },
+            { seq: 9, event: { kind: 'b' } },
+          ],
+        }),
+      ),
+    ).toEqual({
+      seq: 9,
+      timedOut: false,
+      events: [
+        { seq: 8, event: { kind: 'a' } },
+        { seq: 9, event: { kind: 'b' } },
+      ],
+    });
+  });
+
+  it('detects unsupported snapshot command outputs', () => {
+    expect(isSnapshotUnsupported(0, '', 'Usage: genba')).toBe(false);
+    expect(isSnapshotUnsupported(2, '', 'Usage: genba <command>')).toBe(true);
+    expect(isSnapshotUnsupported(1, '', 'Unknown command: snapshot')).toBe(
+      true,
+    );
+    expect(isSnapshotUnsupported(3, '', 'daemon unreachable')).toBe(false);
   });
 });

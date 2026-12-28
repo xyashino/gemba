@@ -1,5 +1,11 @@
 export const REFRESH_MS = 10000;
+export const FALLBACK_REFRESH_MS = 30000;
+export const CHECKS_REFRESH_MS = 30000;
 export const ACTIVITY_REFRESH_MS = 3000;
+export const EVENTS_WAIT_TIMEOUT_MS = 25000;
+export const EVENTS_WAIT_EXEC_BUFFER_MS = 5000;
+export const EVENTS_WAIT_BACKOFF_MS = 5000;
+export const EVENTS_WAIT_IDLE_MS = 1000;
 export const ACTIVITY_LIMIT = 50;
 export const DEFAULT_TIMEOUT_MS = 15000;
 export const CHECKS_TIMEOUT_MS = 20000;

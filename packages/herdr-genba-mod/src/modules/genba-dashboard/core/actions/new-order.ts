@@ -137,7 +137,10 @@ export const submitNewOrder = async (
     store.state.newOrderDraft = emptyOrderDraft(validation.line);
     store.state.notice = `Created ${createdSlug}`;
     store.state.busy = null;
-    await refreshDashboard(store, repo, notify);
+    await refreshDashboard(store, repo, notify, {
+      forceChecks: true,
+      forceSnapshot: true,
+    });
   } catch (err) {
     store.state.newOrderError =
       err instanceof Error ? err.message : String(err);

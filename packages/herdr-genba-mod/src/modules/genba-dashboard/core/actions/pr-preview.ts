@@ -123,7 +123,10 @@ export const triggerPreviewMerge = async (
     store.state.busy = null;
     store.state.notice = `Merged ${slug} (${mergeMethod})`;
     store.state.prPreview = null;
-    await refreshDashboard(store, repo, notify);
+    await refreshDashboard(store, repo, notify, {
+      forceChecks: true,
+      forceSnapshot: true,
+    });
   } catch (err) {
     store.state.busy = null;
     if (store.state.prPreview && store.state.prPreview.slug === slug) {
@@ -169,7 +172,10 @@ export const triggerPreviewRebase = async (
         : 'Rebase complete';
       await loadPrPreview(store, repo, slug, notify);
     }
-    await refreshDashboard(store, repo, notify);
+    await refreshDashboard(store, repo, notify, {
+      forceChecks: true,
+      forceSnapshot: true,
+    });
   } catch (err) {
     store.state.busy = null;
     if (store.state.prPreview && store.state.prPreview.slug === slug) {
