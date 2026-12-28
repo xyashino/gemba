@@ -7,6 +7,7 @@ import { ACTIVITY_FILTERS } from '../configuration/constraints.ts';
 import { activityTone } from '../configuration/palette.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
+import { isConnectionBusySending } from '../domain/connection-fsm.ts';
 import type { ActivityEvent, ActivityFilter } from '../domain/models.ts';
 import { badge, button, runAsync } from './primitives.ts';
 
@@ -93,7 +94,7 @@ export const renderActivity = (
             p,
             (_e, cx) =>
               runAsync(cx, (notify) => facade.refreshActivity(notify)),
-            { disabled: state.activityLoading },
+            { disabled: isConnectionBusySending(state.connection) },
           ),
         ),
     )

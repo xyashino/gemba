@@ -22,6 +22,10 @@ import {
   layoutOptions,
 } from 'herdr';
 import { findNode } from './sidebar.ts';
+import {
+  SHARED_MACHINES_KEY,
+  toSharedMachines,
+} from '../../../shared/domain/genba-machine.ts';
 import { createGenbaProbeController } from '../core/genba-probe.ts';
 import {
   dashboardSpaceNameFor,
@@ -399,8 +403,24 @@ export class SpaceList {
     return this.genbaProbe.hasGenba(machine, mine);
   }
 
+  publishMachines() {
+    const allSpaces = spaces();
+    const entries = toSharedMachines(this.machines, this.reconnecting, (m) =>
+      this.hasGenba(
+        m,
+        allSpaces.filter((s) => (s.machine ?? null) === m).map((w) => ({ w })),
+      ),
+    );
+    setShared(SHARED_MACHINES_KEY, entries);
+  }
+
   probeGenba(machine, cx) {
-    cx.spawn((taskCx) => this.genbaProbe.probe(machine, () => taskCx.notify()));
+    cx.spawn((taskCx) =>
+      this.genbaProbe.probe(machine, () => {
+        this.publishMachines();
+        taskCx.notify();
+      }),
+    );
   }
 
   refreshMachines(cx) {
@@ -427,6 +447,7 @@ export class SpaceList {
             repaired = true;
           }
           if (repaired) this.save('machines.reconnecting', this.reconnecting);
+          this.publishMachines();
         }
       } catch {}
       cx.notify();
@@ -447,6 +468,7 @@ export class SpaceList {
     state.busy = true;
     state.error = null;
     this.save('machines.reconnecting', this.reconnecting);
+    this.publishMachines();
     cx.notify();
     cx.spawn(async (cx) => {
       try {

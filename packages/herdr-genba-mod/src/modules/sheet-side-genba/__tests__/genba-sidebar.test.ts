@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGenbaProbeController } from '../core/genba-probe.ts';
+import {
+  readSharedMachines,
+  toSharedMachines,
+} from '../../../shared/domain/genba-machine.ts';
 import { genbaCellLabel, isGenbaAgent } from '../domain/genba-agents.ts';
 import {
   dashboardSpaceNameFor,
@@ -169,5 +173,78 @@ describe('sheet-side-genba and sheet-tabs-genba domain & probe', () => {
       () => false,
     );
     expect(unprobedFallback).toEqual({ machine: null, folder: '/tmp/loc' });
+  });
+
+  it('projects non-sensitive shared machine entries including reconnecting state and hasGenba', () => {
+    const rawMachines = [
+      {
+        name: 'vps-1',
+        target: 'user@vps-1',
+        via: true,
+        state: 'connected',
+        token: 'must-never-leak',
+        secret: 'hidden',
+      },
+      {
+        name: 'vps-2',
+        target: 'vps-2',
+        state: 'needs_login',
+        why: 'auth expired',
+      },
+      {
+        name: 'vps-3',
+        target: 'vps-3',
+        state: 'unreachable',
+        why: 'timeout',
+      },
+    ];
+    const reconnecting = {
+      'vps-3': { busy: true },
+      'vps-4': { busy: false },
+    };
+
+    const published = toSharedMachines(
+      rawMachines,
+      reconnecting,
+      (m) => m === 'vps-1',
+    );
+    expect(published).toEqual([
+      {
+        name: 'vps-1',
+        target: 'user@vps-1',
+        via: true,
+        state: 'connected',
+        hasGenba: true,
+      },
+      {
+        name: 'vps-2',
+        target: 'vps-2',
+        state: 'needs_login',
+        why: 'auth expired',
+        hasGenba: false,
+      },
+      {
+        name: 'vps-3',
+        target: 'vps-3',
+        state: 'reconnecting',
+        why: 'timeout',
+        hasGenba: false,
+      },
+      {
+        name: 'vps-4',
+        target: null,
+        state: 'reconnecting',
+        hasGenba: false,
+      },
+    ]);
+
+    const serialized = JSON.stringify(published);
+    expect(serialized).not.toContain('token');
+    expect(serialized).not.toContain('secret');
+    expect(serialized).not.toContain('must-never-leak');
+
+    expect(readSharedMachines(published)).toEqual(published);
+    expect(readSharedMachines(null)).toEqual([]);
+    expect(readSharedMachines([{ name: 'bad', state: 'unknown' }])).toEqual([]);
   });
 });

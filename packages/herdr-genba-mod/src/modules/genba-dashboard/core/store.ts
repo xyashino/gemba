@@ -1,3 +1,4 @@
+import { INITIAL_CONNECTION } from '../domain/connection-fsm.ts';
 import { emptyOrderDraft } from '../domain/format.ts';
 import type { DashboardState } from '../domain/models.ts';
 
@@ -18,7 +19,7 @@ export const createDashboardStore = (): DashboardStore => ({
     selectedSlug: null,
     selectedInboxPath: null,
     confirmKey: null,
-    loading: false,
+    connection: INITIAL_CONNECTION,
     busy: null,
     error: null,
     notice: null,
@@ -31,12 +32,9 @@ export const createDashboardStore = (): DashboardStore => ({
     stats: null,
     activity: [],
     activityFilter: 'all',
-    activityLoading: false,
     version: null,
     lastEventSeq: null,
-    snapshotSupported: null,
     targetGeneration: 0,
-    pendingRefresh: false,
     lastChecksAt: null,
     prPreview: null,
     newOrderOpen: false,
