@@ -1,4 +1,6 @@
 import type {
+  HISTORY_FILTERS,
+  KANBAN_COLUMNS,
   MERGE_METHODS,
   MODAL_FIELDS,
   ORDER_PRIORITIES,
@@ -9,6 +11,8 @@ import type {
 
 export type DashboardTab = (typeof TABS)[number]['id'];
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
+export type KanbanColumnId = (typeof KANBAN_COLUMNS)[number]['id'];
+export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
 export type StatsRange = (typeof STATS_RANGES)[number]['id'];
 export type OrderPriority = (typeof ORDER_PRIORITIES)[number];
 export type ModalField = (typeof MODAL_FIELDS)[number];
@@ -178,6 +182,8 @@ export type KeyInput = {
 export type DashboardState = {
   tab: DashboardTab;
   filter: StatusFilter;
+  historyFilter: HistoryFilter;
+  historyPage: number;
   statsRange: StatsRange;
   page: number;
   selectedSlug: string | null;

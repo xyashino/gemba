@@ -20,6 +20,20 @@ export const STATUS_FILTERS = [
   'merged',
 ] as const;
 
+export const KANBAN_COLUMNS = [
+  { id: 'queued', label: 'Queued' },
+  { id: 'running', label: 'Running' },
+  { id: 'blocked', label: 'Blocked' },
+  { id: 'delivered', label: 'Delivered' },
+] as const;
+
+export const HISTORY_FILTERS = [
+  'all',
+  'merged',
+  'closed',
+  'cancelled',
+] as const;
+
 export const STATS_RANGES = [
   { id: 'all', label: 'All time' },
   { id: '24h', label: '24h' },
@@ -29,6 +43,7 @@ export const STATS_RANGES = [
 
 export const TABS = [
   { id: 'queue', label: 'Queue' },
+  { id: 'history', label: 'History' },
   { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },

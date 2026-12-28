@@ -17,6 +17,7 @@ import { createDashboardStore } from '../core/store.ts';
 import type { DashboardTarget, OrderItem } from '../domain/models.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
 import { renderHeader } from './header.ts';
+import { renderHistory } from './history-view.ts';
 import { renderInbox } from './inbox-view.ts';
 import { renderIncidents } from './incidents-view.ts';
 import { renderNewOrderModal } from './new-order-modal.ts';
@@ -91,11 +92,15 @@ export default class GenbaDashboard extends View {
         ? renderQueue(this.facade, p, (order, cx) =>
             this.openPrPreview(order, cx),
           )
-        : state.tab === 'inbox'
-          ? renderInbox(this.facade, p)
-          : state.tab === 'incidents'
-            ? renderIncidents(this.facade, p)
-            : renderStats(this.facade, p);
+        : state.tab === 'history'
+          ? renderHistory(this.facade, p, (order, cx) =>
+              this.openPrPreview(order, cx),
+            )
+          : state.tab === 'inbox'
+            ? renderInbox(this.facade, p)
+            : state.tab === 'incidents'
+              ? renderIncidents(this.facade, p)
+              : renderStats(this.facade, p);
 
     return div()
       .relative()
