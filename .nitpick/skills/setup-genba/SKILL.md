@@ -35,9 +35,15 @@ The README lists other runners (`codex`, `copilot`, `cursor`, `opencode`, `antig
 
 If `herdr: true` is set in `.genba/config.json`, a herdr server must be running. Start it as herdr's own docs say (`herdr --help` lists commands).
 
-## 2. Build and install
+## 2. Install
 
-From the Genba checkout:
+From a published GitHub Release (no Genba checkout needed, Linux x64/arm64 or macOS arm64/x64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.sh | sh
+```
+
+Or build from a Genba checkout:
 
 ```sh
 bun install
@@ -47,12 +53,11 @@ node scripts/install.mjs                 # copies to ~/.local/bin/genba
 node scripts/install.mjs --prefix <dir>  # copies to <dir>/bin/genba
 ```
 
-- `scripts/install.mjs` overwrites an existing `genba` without asking. If one exists, ask the user first.
-- `PREFIX=<dir>` is the same as `--prefix <dir>`; the flag wins when both are set.
-- `DESTDIR` is a staging root, not a second prefix: the script puts the bin dir under it. `DESTDIR=/x` with the default dir installs to `/x/home/<user>/.local/bin/genba`. Leave it unset for a normal install.
+- Both installers overwrite an existing `genba` without asking. If one exists, ask the user first.
+- `PREFIX=<dir>` sets the install prefix for both scripts; `--prefix <dir>` wins for `scripts/install.mjs`.
+- `DESTDIR` is a staging root for `scripts/install.mjs`, not a second prefix: `DESTDIR=/x` with the default dir installs to `/x/home/<user>/.local/bin/genba`. Leave it unset for a normal install.
 - If the install directory is not on `PATH`, the script says so. Tell the user.
-- Do not run `scripts/install-release.sh`: there are no published releases.
-- Verify with `genba --help`.
+- Verify with `genba --version` and `genba --help`.
 
 ## 3. Set up the target repo
 

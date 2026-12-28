@@ -54,19 +54,29 @@ jobs:
         working-directory: apps/genba
         env:
           BUILD_COMMIT: ${{ github.sha }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
           ASSET: ${{ matrix.asset }}
-        run: >-
-          bun build --compile
-          --target="$TARGET"
-          --define "GENBA_BUILD_COMMIT=\"$BUILD_COMMIT\""
-          --define 'GENBA_SOURCE_DIR=""'
-          src/bin.ts
-          --outfile "dist/$ASSET"
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+          else
+            VERSION="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')"
+          fi
+          bun build --compile \
+            --target="$TARGET" \
+            --define "GENBA_VERSION=\"$VERSION\"" \
+            --define "GENBA_BUILD_COMMIT=\"$BUILD_COMMIT\"" \
+            --define 'GENBA_SOURCE_DIR=""' \
+            src/bin.ts \
+            --outfile "dist/$ASSET"
 
       - name: Smoke check
         if: matrix.smoke
-        run: ./apps/genba/dist/${{ matrix.asset }} --help
+        run: |
+          ./apps/genba/dist/${{ matrix.asset }} --help
+          ./apps/genba/dist/${{ matrix.asset }} --version
 
       - name: Upload binary
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea28fcfb5122d955fa60af995 # v4
