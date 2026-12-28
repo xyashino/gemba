@@ -33,6 +33,7 @@ export const baseConfig = defineConfig({
     'typescript/no-unnecessary-type-constraint': 'error',
     'typescript/no-unsafe-function-type': 'error',
     'repo/no-barrel-exports': 'error',
+    'repo/no-comments': 'off',
     'repo/no-double-cast': 'error',
     'repo/no-undeclared-env-vars': 'error',
   },

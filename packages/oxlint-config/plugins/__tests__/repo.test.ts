@@ -1,31 +1,68 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import repoPlugin from '../repo.ts';
 
+const PLUGIN_PATH = fileURLToPath(new URL('../repo.ts', import.meta.url));
+const OXLINT_BIN = resolve(dirname(PLUGIN_PATH), '../node_modules/.bin/oxlint');
+
+const tempDirs: string[] = [];
+
+type CommentLoc = {
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+};
+
+type CommentToken = {
+  type: 'Line' | 'Block' | 'Shebang';
+  value: string;
+  loc: CommentLoc;
+};
+
 type Reported = {
   message: string;
+  loc?: CommentLoc;
 };
 
 const createContext = (overrides: {
   filename?: string;
   cwd?: string;
   options?: Array<{ allow?: string[] }>;
+  comments?: CommentToken[];
 }) => {
   const reports: Reported[] = [];
+  const { comments, ...rest } = overrides;
   return {
     reports,
     context: {
-      ...overrides,
-      report: (descriptor: { node: unknown; message: string }) => {
-        reports.push({ message: descriptor.message });
+      ...rest,
+      ...(comments ? { sourceCode: { getAllComments: () => comments } } : {}),
+      report: (descriptor: {
+        node?: unknown;
+        loc?: CommentLoc;
+        message: string;
+      }) => {
+        reports.push({ message: descriptor.message, loc: descriptor.loc });
       },
     },
   };
 };
 
-const tempDirs: string[] = [];
+const commentAt = (
+  line: number,
+  type: CommentToken['type'],
+  value: string,
+): CommentToken => ({
+  type,
+  value,
+  loc: {
+    start: { line, column: 0 },
+    end: { line, column: value.length + 2 },
+  },
+});
 
 const makeTempTurbo = (config: Record<string, unknown>): string => {
   const dir = mkdtempSync(join(tmpdir(), 'oxlint-repo-plugin-'));
@@ -200,5 +237,102 @@ describe('repo/no-undeclared-env-vars', () => {
     });
 
     expect(reports).toHaveLength(0);
+  });
+});
+
+describe('repo/no-comments', () => {
+  it('flags line, block, and JSDoc comments', () => {
+    const { context, reports } = createContext({
+      comments: [
+        commentAt(1, 'Line', ' explains obvious code'),
+        commentAt(2, 'Block', ' inline block '),
+        commentAt(3, 'Block', '* Returns user name. '),
+      ],
+    });
+    const visitor = repoPlugin.rules['no-comments'].create(context);
+
+    visitor.Program();
+
+    expect(reports).toHaveLength(3);
+    expect(reports.map((report) => report.loc?.start.line)).toEqual([1, 2, 3]);
+    expect(reports[0]?.message).toContain(
+      'oxlint-disable-next-line repo/no-comments',
+    );
+  });
+
+  it('allows tooling directives and shebang tokens', () => {
+    const { context, reports } = createContext({
+      comments: [
+        commentAt(1, 'Shebang', '/usr/bin/env bun'),
+        commentAt(2, 'Line', ' @ts-expect-error legacy type'),
+        commentAt(3, 'Line', ' @ts-ignore'),
+        commentAt(4, 'Line', ' @ts-nocheck'),
+        commentAt(5, 'Line', '/ <reference types="node" />'),
+        commentAt(
+          6,
+          'Line',
+          ' oxlint-disable-next-line repo/no-comments -- why',
+        ),
+        commentAt(7, 'Block', ' oxlint-disable no-console '),
+        commentAt(8, 'Block', ' oxlint-enable no-console '),
+        commentAt(9, 'Line', ' eslint-disable-next-line no-alert'),
+        commentAt(10, 'Line', ' prettier-ignore'),
+        commentAt(11, 'Block', ' v8 ignore next '),
+        commentAt(12, 'Block', ' c8 ignore start '),
+        commentAt(13, 'Block', ' istanbul ignore next '),
+      ],
+    });
+    const visitor = repoPlugin.rules['no-comments'].create(context);
+
+    visitor.Program();
+
+    expect(reports).toHaveLength(0);
+  });
+
+  it('reports violations and honors oxlint-disable-next-line in oxlint CLI', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxlint-no-comments-'));
+    tempDirs.push(dir);
+    const configPath = join(dir, 'oxlint.config.json');
+    const fixturePath = join(dir, 'fixture.ts');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        jsPlugins: [{ name: 'repo', specifier: PLUGIN_PATH }],
+        rules: { 'repo/no-comments': 'error' },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      fixturePath,
+      [
+        '#!/usr/bin/env bun',
+        '/// <reference types="node" />',
+        '// flagged line comment',
+        '/* flagged block comment */',
+        '/** flagged jsdoc */',
+        '// oxlint-disable-next-line repo/no-comments -- platform quirk',
+        '// suppressed comment',
+        'export const value = 1;',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    const result = spawnSync(
+      OXLINT_BIN,
+      ['--config', configPath, '--format', 'json', fixturePath],
+      { encoding: 'utf8' },
+    );
+    const parsed = JSON.parse(result.stdout) as {
+      diagnostics: Array<{
+        code: string;
+        labels: Array<{ span: { line: number } }>;
+      }>;
+    };
+    const commentLines = parsed.diagnostics
+      .filter((diagnostic) => diagnostic.code === 'repo(no-comments)')
+      .map((diagnostic) => diagnostic.labels[0]?.span.line);
+
+    expect(result.status).toBe(1);
+    expect(commentLines).toEqual([3, 4, 5]);
   });
 });

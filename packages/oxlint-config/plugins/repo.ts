@@ -3,7 +3,29 @@ import { dirname, join, resolve } from 'node:path';
 
 const BUILTIN_ENV = new Set(['NODE_ENV']);
 
+const ALLOWED_COMMENT_DIRECTIVE =
+  /^(?:@ts-(?:expect-error|ignore|nocheck)\b|oxlint-(?:disable|enable)(?:-[a-z-]+)?\b|eslint-disable(?:-[a-z-]+)?\b|prettier-ignore\b|(?:v8|c8|istanbul)\s+ignore\b)/;
+
+const TRIPLE_SLASH_REFERENCE = /^\/\s*<reference\b/;
+
 const turboEnvCache = new Map<string, Set<string>>();
+
+type CommentPosition = {
+  line: number;
+  column: number;
+};
+
+type CommentLoc = {
+  start: CommentPosition;
+  end: CommentPosition;
+};
+
+type CommentToken = {
+  type: 'Line' | 'Block' | 'Shebang';
+  value: string;
+  loc: CommentLoc;
+  range?: [number, number];
+};
 
 type AstNode = {
   type: string;
@@ -21,7 +43,14 @@ type RuleContext = {
   cwd?: string;
   filename?: string;
   options?: Array<{ allow?: string[] }>;
-  report: (descriptor: { node: AstNode; message: string }) => void;
+  sourceCode?: {
+    getAllComments: () => CommentToken[];
+  };
+  report: (descriptor: {
+    node?: AstNode;
+    loc?: CommentLoc;
+    message: string;
+  }) => void;
 };
 
 type TurboConfig = {
@@ -88,6 +117,14 @@ const envKeyOf = (node: AstNode): string | null => {
     return node.property.value;
   }
   return null;
+};
+
+const isAllowedComment = (comment: CommentToken): boolean => {
+  if (comment.type === 'Shebang') return true;
+  if (comment.type === 'Line' && TRIPLE_SLASH_REFERENCE.test(comment.value)) {
+    return true;
+  }
+  return ALLOWED_COMMENT_DIRECTIVE.test(comment.value.trim());
 };
 
 const noBarrelExports = {
@@ -175,10 +212,34 @@ const noUndeclaredEnvVars = {
   },
 };
 
+const noComments = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow comments except tooling directives.',
+    },
+    schema: [],
+  },
+  create: (context: RuleContext) => ({
+    Program: () => {
+      const comments = context.sourceCode?.getAllComments() ?? [];
+      for (const comment of comments) {
+        if (isAllowedComment(comment)) continue;
+        context.report({
+          loc: comment.loc,
+          message:
+            'Comments are not allowed. Use self-explanatory code or `// oxlint-disable-next-line repo/no-comments -- <why>` for non-obvious constraints.',
+        });
+      }
+    },
+  }),
+};
+
 export default {
   meta: { name: 'repo' },
   rules: {
     'no-barrel-exports': noBarrelExports,
+    'no-comments': noComments,
     'no-double-cast': noDoubleCast,
     'no-undeclared-env-vars': noUndeclaredEnvVars,
   },
