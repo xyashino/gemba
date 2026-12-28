@@ -13,9 +13,9 @@ import {
   updates,
   window,
 } from 'herdr';
-import { AgentList, groupedBySpace } from './agents.js';
-import { SidebarMenu, formatShortcut, icon } from './menus.js';
-import { SpaceList } from './spaces.js';
+import { AgentList, groupedBySpace } from './agents.ts';
+import { SidebarMenu, formatShortcut, icon } from './menus.ts';
+import { SpaceList } from './spaces.ts';
 import {
   SIDEBAR,
   DEFAULT_SIDEBAR_WIDTH,
@@ -24,7 +24,7 @@ import {
   sidebarMode,
   rememberWidth,
   toggleSidebar,
-} from './sidebar.js';
+} from './sidebar.ts';
 
 export default class SheetSide extends View {
   init(_props, cx) {

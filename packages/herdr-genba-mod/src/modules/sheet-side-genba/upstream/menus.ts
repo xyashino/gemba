@@ -20,7 +20,7 @@ import {
   PALETTE,
   markFill,
   place,
-} from './spaces.js';
+} from './spaces.ts';
 
 export function formatShortcut(keys, mac) {
   const labels = mac

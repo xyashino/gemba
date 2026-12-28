@@ -19,12 +19,12 @@ const MOD_BUNDLES = [
   },
   {
     name: 'sheet-side-genba',
-    entry: join(PKG_DIR, 'src/modules/sheet-side-genba/upstream/main.js'),
+    entry: join(PKG_DIR, 'src/modules/sheet-side-genba/upstream/main.ts'),
     staticDir: join(PKG_DIR, 'mods/sheet-side-genba'),
   },
   {
     name: 'sheet-tabs-genba',
-    entry: join(PKG_DIR, 'src/modules/sheet-tabs-genba/upstream/main.js'),
+    entry: join(PKG_DIR, 'src/modules/sheet-tabs-genba/upstream/main.ts'),
     staticDir: join(PKG_DIR, 'mods/sheet-tabs-genba'),
   },
 ];

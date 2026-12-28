@@ -6,5 +6,6 @@
     "rewriteRelativeImportExtensions": false,
     "types": ["bun", "node"]
   },
-  "include": ["src", "scripts", "mods/**/*.d.ts"]
+  "include": ["src", "scripts", "mods/**/*.d.ts"],
+  "exclude": ["src/modules/*/upstream/**"]
 }

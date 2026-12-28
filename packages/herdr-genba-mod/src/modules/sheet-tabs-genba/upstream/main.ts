@@ -28,7 +28,7 @@ import {
   toggleSidebar,
   hideSidebar,
   showSidebar,
-} from '../../sheet-side-genba/upstream/sidebar.js';
+} from '../../sheet-side-genba/upstream/sidebar.ts';
 import { isLockedGenbaSpace } from '../domain/tab-policy.ts';
 
 const TAB_HEIGHT = 35;

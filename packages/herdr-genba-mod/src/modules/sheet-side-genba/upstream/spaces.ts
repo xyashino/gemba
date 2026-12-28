@@ -21,7 +21,7 @@ import {
   layout,
   layoutOptions,
 } from 'herdr';
-import { findNode } from './sidebar.js';
+import { findNode } from './sidebar.ts';
 import { createGenbaProbeController } from '../core/genba-probe.ts';
 import {
   dashboardSpaceNameFor,
