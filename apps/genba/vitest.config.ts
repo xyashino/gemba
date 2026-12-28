@@ -6,7 +6,7 @@ const textAssetPlugin = {
   load(id: string) {
     if (
       !/\.(md|yml|sql|svg)$/.test(id) &&
-      !/\/herdr-genba-mod\/mods\/.*\.js$/.test(id)
+      !/\/herdr-genba-mod\/(mods|dist)\/.*\.js$/.test(id)
     ) {
       return null;
     }

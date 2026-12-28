@@ -4,9 +4,8 @@ import dashboardBackdropDarkSvg from '../mods/genba-dashboard/art/backdrop-dark.
 import dashboardBackdropLightSvg from '../mods/genba-dashboard/art/backdrop-light.svg' with { type: 'text' };
 import dashboardKumikoSvg from '../mods/genba-dashboard/art/kumiko.svg' with { type: 'text' };
 import dashboardToriiMonSvg from '../mods/genba-dashboard/art/torii-mon.svg' with { type: 'text' };
-import dashboardMainJs from '../mods/genba-dashboard/main.js' with { type: 'text' };
+import dashboardMainJs from '../dist/genba-dashboard/main.js' with { type: 'text' };
 import dashboardModJson from '../mods/genba-dashboard/mod.json' with { type: 'json' };
-import dashboardPrPreviewJs from '../mods/genba-dashboard/pr-preview.js' with { type: 'text' };
 import sidebarAgentsJs from '../mods/sheet-side-genba/agents.js' with { type: 'text' };
 import sidebarMainJs from '../mods/sheet-side-genba/main.js' with { type: 'text' };
 import sidebarMenusJs from '../mods/sheet-side-genba/menus.js' with { type: 'text' };
@@ -31,7 +30,6 @@ export const AUTO_RENAME_MOD_FILES: Record<string, string> = {
 export const DASHBOARD_MOD_FILES: Record<string, string> = {
   'mod.json': `${JSON.stringify(dashboardModJson, null, 2)}\n`,
   'main.js': dashboardMainJs,
-  'pr-preview.js': dashboardPrPreviewJs,
   'art/backdrop-dark.svg': dashboardBackdropDarkSvg,
   'art/backdrop-light.svg': dashboardBackdropLightSvg,
   'art/kumiko.svg': dashboardKumikoSvg,

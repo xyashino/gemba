@@ -1,0 +1,82 @@
+export const REFRESH_MS = 10000;
+export const DEFAULT_TIMEOUT_MS = 15000;
+export const CHECKS_TIMEOUT_MS = 20000;
+export const PULL_TIMEOUT_MS = 30000;
+export const PR_ACTION_TIMEOUT_MS = 30000;
+export const PR_REBASE_TIMEOUT_MS = 60000;
+export const REBASE_TIMEOUT_MS = 300000;
+export const PAGE_SIZE = 10;
+export const MAX_DIFF_LINES = 500;
+export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+export const SAFE_URL_RE = /^https?:\/\//i;
+
+export const STATUS_FILTERS = [
+  'all',
+  'running',
+  'blocked',
+  'queued',
+  'delivered',
+  'merged',
+] as const;
+
+export const STATS_RANGES = [
+  { id: 'all', label: 'All time' },
+  { id: '24h', label: '24h' },
+  { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
+] as const;
+
+export const TABS = [
+  { id: 'queue', label: 'Queue' },
+  { id: 'inbox', label: 'Inbox' },
+  { id: 'incidents', label: 'Incidents' },
+  { id: 'stats', label: 'Stats' },
+] as const;
+
+export const INBOX_STATE_ORDER = [
+  'ready',
+  'invalid',
+  'not_queued',
+  'known',
+] as const;
+
+export const ORDER_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
+
+export const MODAL_FIELDS = ['title', 'slug', 'body'] as const;
+
+export const MERGE_METHODS = ['squash', 'rebase', 'merge'] as const;
+
+export const STATUS_ORDER = [
+  'running',
+  'blocked',
+  'queued',
+  'delivered',
+  'merged',
+  'closed',
+  'cancelled',
+] as const;
+
+export const SHIFT_CHAR_MAP: Record<string, string> = {
+  '1': '!',
+  '2': '@',
+  '3': '#',
+  '4': '$',
+  '5': '%',
+  '6': '^',
+  '7': '&',
+  '8': '*',
+  '9': '(',
+  '0': ')',
+  '-': '_',
+  '=': '+',
+  '[': '{',
+  ']': '}',
+  '\\': '|',
+  ';': ':',
+  "'": '"',
+  ',': '<',
+  '.': '>',
+  '/': '?',
+  '`': '~',
+};

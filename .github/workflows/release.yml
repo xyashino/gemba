@@ -50,6 +50,9 @@ jobs:
       - name: Install deps
         run: bun install --frozen-lockfile
 
+      - name: Build workspace assets
+        run: bun run turbo run build --filter=@repo/herdr-genba-mod --ui=stream
+
       - name: Compile binary
         working-directory: apps/genba
         env:
