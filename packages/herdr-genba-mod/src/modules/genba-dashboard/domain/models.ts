@@ -156,17 +156,6 @@ export type SnapshotData = {
 export type SnapshotResult =
   { unchanged: true; seq: number } | ({ unchanged: false } & SnapshotData);
 
-export type WaitedEvent = {
-  seq: number;
-  event: unknown;
-};
-
-export type EventsWaitResult = {
-  seq: number;
-  timedOut: boolean;
-  events: WaitedEvent[];
-};
-
 export type PrChangedFile = {
   path: string;
   additions?: number;

@@ -11,7 +11,6 @@ import {
   openExternalUrl,
 } from '../../../shared/integration/herdr-exec.ts';
 import {
-  ACTIVITY_REFRESH_MS,
   DEFAULT_TIMEOUT_MS,
   FALLBACK_REFRESH_MS,
   REFRESH_MS,
@@ -21,10 +20,7 @@ import { paletteOf } from '../configuration/palette.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
-import {
-  canStartFactory,
-  isConnectionBusySending,
-} from '../domain/connection-fsm.ts';
+import { canStartFactory } from '../domain/connection-fsm.ts';
 import type { DashboardTarget, OrderItem } from '../domain/models.ts';
 import { createGenbaClient } from '../integration/genba-client.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
@@ -59,7 +55,6 @@ export default class GenbaDashboard extends View {
   private previewFocus: FocusHandle | null = null;
   private lastRefreshAt = 0;
   private hiddenSinceAt: number | null = null;
-  private loopGeneration: number | null = null;
 
   constructor() {
     super();
@@ -80,10 +75,7 @@ export default class GenbaDashboard extends View {
   init(_props: unknown, cx: ViewContext): void {
     if (checking()) return;
     this.lastRefreshAt = Date.now();
-    runAsync(cx, async (notify) => {
-      await this.facade.connect(notify);
-      this.ensureEventsLoop(cx);
-    });
+    runAsync(cx, (notify) => this.facade.connect(notify));
     cx.timer.every(REFRESH_MS, (timerCx) => {
       const visible = window()?.visible !== false;
       if (!visible) {
@@ -100,15 +92,11 @@ export default class GenbaDashboard extends View {
       this.hiddenSinceAt = null;
       if (this.facade.isPaused) {
         this.lastRefreshAt = Date.now();
-        runAsync(timerCx, async (notify) => {
-          await this.facade.resume(notify);
-          this.ensureEventsLoop(timerCx);
-        });
+        runAsync(timerCx, (notify) => this.facade.resume(notify));
         return;
       }
 
       const { state } = this.facade;
-      this.ensureEventsLoop(timerCx);
       if (this.facade.isLoading || state.busy || state.newOrderOpen) return;
       if (
         state.connection.state === 'machine_offline' ||
@@ -117,55 +105,13 @@ export default class GenbaDashboard extends View {
       ) {
         return;
       }
-      const intervalMs =
-        this.facade.snapshotSupported === true
-          ? FALLBACK_REFRESH_MS
-          : REFRESH_MS;
-      const dueByTimer = Date.now() - this.lastRefreshAt >= intervalMs;
+      const dueByTimer = Date.now() - this.lastRefreshAt >= FALLBACK_REFRESH_MS;
       if (this.facade.pendingRefresh || dueByTimer) {
         this.lastRefreshAt = Date.now();
         const forceSnapshot = this.facade.pendingRefresh;
         runAsync(timerCx, (notify) =>
           this.facade.refresh(notify, { forceSnapshot }),
         );
-      }
-    });
-    cx.timer.every(ACTIVITY_REFRESH_MS, (timerCx) => {
-      if (this.facade.isPaused || window()?.visible === false) return;
-      const { state } = this.facade;
-      if (
-        !this.facade.usesTunnel &&
-        this.facade.snapshotSupported !== true &&
-        state.tab === 'activity' &&
-        !isConnectionBusySending(state.connection) &&
-        !state.busy &&
-        !state.newOrderOpen &&
-        !state.prPreview
-      ) {
-        runAsync(timerCx, (notify) => this.facade.refreshActivity(notify));
-      }
-    });
-  }
-
-  private ensureEventsLoop(cx: ViewContext): void {
-    const generation = this.facade.state.targetGeneration;
-    if (this.loopGeneration === generation) return;
-    if (this.facade.usesTunnel || this.facade.isPaused) return;
-    if (this.facade.snapshotSupported === false) return;
-    if (this.facade.state.lastEventSeq === null) return;
-    this.loopGeneration = generation;
-    runAsync(cx, async (notify) => {
-      try {
-        await this.facade.runEventsLoop(
-          notify,
-          () =>
-            this.facade.isPaused ||
-            this.facade.state.targetGeneration !== generation,
-        );
-      } finally {
-        if (this.loopGeneration === generation) {
-          this.loopGeneration = null;
-        }
       }
     });
   }
@@ -213,10 +159,7 @@ export default class GenbaDashboard extends View {
         )
         .child(
           button('conn-retry', 'Retry', p, (_e, cx) =>
-            runAsync(cx, async (notify) => {
-              await this.facade.connect(notify);
-              this.ensureEventsLoop(cx);
-            }),
+            runAsync(cx, (notify) => this.facade.connect(notify)),
           ),
         );
     }
@@ -242,10 +185,7 @@ export default class GenbaDashboard extends View {
         )
         .child(
           button('conn-retry', 'Retry', p, (_e, cx) =>
-            runAsync(cx, async (notify) => {
-              await this.facade.connect(notify);
-              this.ensureEventsLoop(cx);
-            }),
+            runAsync(cx, (notify) => this.facade.connect(notify)),
           ),
         );
     }
@@ -283,10 +223,7 @@ export default class GenbaDashboard extends View {
         )
         .child(
           button('conn-retry', 'Retry', p, (_e, cx) =>
-            runAsync(cx, async (notify) => {
-              await this.facade.connect(notify);
-              this.ensureEventsLoop(cx);
-            }),
+            runAsync(cx, (notify) => this.facade.connect(notify)),
           ),
         );
     }
@@ -346,10 +283,7 @@ export default class GenbaDashboard extends View {
       )
       .child(
         button('err-retry', 'Retry', p, (_e, cx) =>
-          runAsync(cx, async (notify) => {
-            await this.facade.connect(notify);
-            this.ensureEventsLoop(cx);
-          }),
+          runAsync(cx, (notify) => this.facade.connect(notify)),
         ),
       );
   }

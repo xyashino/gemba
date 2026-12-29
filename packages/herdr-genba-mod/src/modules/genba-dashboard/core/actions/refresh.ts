@@ -10,15 +10,9 @@ import {
 } from '../../domain/connection-fsm.ts';
 import {
   errorOutputOf,
-  isSnapshotUnsupported,
-  parseActivityEvents,
   parseChecksMap,
-  parseInbox,
-  parseIncidents,
   parseOrderDetail,
-  parseQueue,
   parseSnapshot,
-  parseStats,
   parseSyncUpdatedCount,
 } from '../../integration/mappers.ts';
 import type { DashboardRepository } from '../../integration/repository.ts';
@@ -30,21 +24,11 @@ export type RefreshOptions = {
 };
 
 export type RefreshRuntime = {
-  getSnapshotSupported: () => boolean | null;
-  setSnapshotSupported: (supported: boolean | null) => void;
   markPendingRefresh?: () => void;
   clearPendingRefresh?: () => void;
 };
 
-const defaultRuntime = (): RefreshRuntime => {
-  let supported: boolean | null = null;
-  return {
-    getSnapshotSupported: () => supported,
-    setSnapshotSupported: (next) => {
-      supported = next;
-    },
-  };
-};
+const defaultRuntime = (): RefreshRuntime => ({});
 
 const pruneSelectedInboxIssue = (store: DashboardStore): void => {
   if (
@@ -124,67 +108,6 @@ const schedulePrSync = (
   });
 };
 
-const refreshLegacy = async (
-  store: DashboardStore,
-  repo: DashboardRepository,
-  notify: () => void,
-  generation: number,
-  runtime: RefreshRuntime,
-): Promise<void> => {
-  const [verRes, queueRes, inboxRes, incRes, statsRes, checksRes] =
-    await Promise.all([
-      repo.getVersion(),
-      repo.getQueue(),
-      repo.getInbox(),
-      repo.getIncidents(),
-      repo.getStats(store.state.statsRange),
-      repo.getChecks(),
-    ]);
-  if (store.state.targetGeneration !== generation) return;
-  if (verRes && verRes.code === 0) {
-    store.state.version = verRes.stdout.trim() || null;
-  }
-  if (queueRes.code !== 0) {
-    store.state.queue = null;
-    throw new Error(
-      errorOutputOf(
-        queueRes.stdout,
-        queueRes.stderr,
-        `genba order list exited ${queueRes.code}`,
-      ),
-    );
-  }
-  const parsedQueue = parseQueue(queueRes.stdout);
-  if (!parsedQueue) {
-    throw new Error('Failed to parse genba order list --json output');
-  }
-  store.state.queue = parsedQueue;
-  store.state.inbox =
-    inboxRes && inboxRes.code === 0 ? parseInbox(inboxRes.stdout) : null;
-  pruneSelectedInboxIssue(store);
-  store.state.incidents =
-    incRes && incRes.code === 0 ? parseIncidents(incRes.stdout) : [];
-  store.state.stats =
-    statsRes && statsRes.code === 0 ? parseStats(statsRes.stdout) : null;
-  store.state.lastChecksAt = Date.now();
-  const checksMap =
-    checksRes && (checksRes.code === 0 || checksRes.code === 2)
-      ? parseChecksMap(checksRes.stdout)
-      : null;
-  if (checksMap) {
-    store.state.checksBySlug = checksMap;
-  }
-  store.state.connection = transitionConnection(store.state.connection, {
-    type: 'connected',
-    seq: store.state.lastEventSeq ?? 0,
-    activity: 'streaming',
-  });
-  schedulePrSync(store, repo, notify, generation, false, runtime);
-  if (store.state.selectedSlug) {
-    await loadOrderDetail(store, repo, store.state.selectedSlug, notify);
-  }
-};
-
 export const loadOrderDetail = async (
   store: DashboardStore,
   repo: DashboardRepository,
@@ -215,47 +138,6 @@ export const loadOrderDetail = async (
   }
 };
 
-export const refreshActivity = async (
-  store: DashboardStore,
-  repo: DashboardRepository,
-  notify: () => void,
-): Promise<void> => {
-  if (
-    store.state.connection.state === 'live' &&
-    store.state.connection.activity === 'sending'
-  ) {
-    return;
-  }
-  const generation = store.state.targetGeneration;
-  const prevActivity =
-    store.state.connection.state === 'live'
-      ? store.state.connection.activity
-      : null;
-  if (prevActivity !== null) {
-    store.state.connection = transitionConnection(store.state.connection, {
-      type: 'set_activity',
-      activity: 'sending',
-    });
-  }
-  try {
-    const res = await repo.getActivity();
-    if (store.state.targetGeneration !== generation) return;
-    if (res && res.code === 0) {
-      store.state.activity = parseActivityEvents(res.stdout);
-    }
-  } finally {
-    if (store.state.targetGeneration === generation) {
-      if (prevActivity !== null) {
-        store.state.connection = transitionConnection(store.state.connection, {
-          type: 'set_activity',
-          activity: prevActivity,
-        });
-      }
-      notify();
-    }
-  }
-};
-
 export const refreshDashboard = async (
   store: DashboardStore,
   repo: DashboardRepository,
@@ -277,10 +159,6 @@ export const refreshDashboard = async (
   runtime.clearPendingRefresh?.();
   notify();
   try {
-    if (runtime.getSnapshotSupported() === false) {
-      await refreshLegacy(store, repo, notify, generation, runtime);
-      return;
-    }
     const res = await repo.getSnapshot({
       sinceSeq: opts.forceSnapshot ? null : store.state.lastEventSeq,
       statsRange: store.state.statsRange,
@@ -288,12 +166,6 @@ export const refreshDashboard = async (
     });
     if (store.state.targetGeneration !== generation) return;
     if (res.code !== 0) {
-      if (isSnapshotUnsupported(res.code, res.stdout, res.stderr)) {
-        runtime.setSnapshotSupported(false);
-        store.state.lastEventSeq = null;
-        await refreshLegacy(store, repo, notify, generation, runtime);
-        return;
-      }
       throw new Error(
         errorOutputOf(
           res.stdout,
@@ -306,7 +178,6 @@ export const refreshDashboard = async (
     if (!parsed) {
       throw new Error('Failed to parse genba snapshot --json output');
     }
-    runtime.setSnapshotSupported(true);
     const nextSeq = Math.max(store.state.lastEventSeq ?? 0, parsed.seq);
     store.state.lastEventSeq = nextSeq;
     if (!parsed.unchanged) {
