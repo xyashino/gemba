@@ -4,7 +4,7 @@ const SETTLED: readonly string[] = ['delivered', 'blocked', 'cancelled'];
 
 export const untilSettled = (
   api: CellFactoryClient,
-  statusOf: () => string,
+  statusOf: () => string | Promise<string>,
   done: () => void,
 ): CellFactoryClient => ({
   ...api,
@@ -15,7 +15,7 @@ export const untilSettled = (
   },
   completeJob: async (id, body) => {
     const reply = await api.completeJob(id, body);
-    if (SETTLED.includes(statusOf())) done();
+    if (SETTLED.includes(await statusOf())) done();
     return reply;
   },
 });

@@ -2,6 +2,7 @@ import type { FactoryEvent as ContractFactoryEvent } from '@repo/contracts/event
 import type { LineDefinition } from '@repo/line/line';
 import type { ClockPort } from '@repo/os-kit/ports/clock.port';
 import type { StorePort } from '../ports/store.port.ts';
+import type { TelemetrySink } from '../ports/telemetry.port.ts';
 
 export type FactoryEvent = ContractFactoryEvent;
 
@@ -14,6 +15,8 @@ export type FactoryContext = {
     name: string,
     fallback?: { name: string; text: string },
   ) => LineDefinition;
+  machineId?: string;
+  telemetry?: TelemetrySink;
 };
 
 export const nowOf = (context: FactoryContext): string =>

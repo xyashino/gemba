@@ -60,6 +60,7 @@ const statsTotalsSchema = z.object({
   retries: countSchema,
   flakyChecks: countSchema,
   durationMs: countSchema,
+  avgDurationMs: z.number().min(0).nullable().default(null),
   costUsd: z.number().min(0),
   usage: tokenUsageSchema,
   missingCostJobs: countSchema,
@@ -85,6 +86,18 @@ const lineStatsSchema = z.object({
   usage: tokenUsageSchema,
   missingCostJobs: countSchema,
   missingUsageJobs: countSchema,
+});
+
+const machineStatsSchema = z.object({
+  machineId: z.string().nullable(),
+  jobs: countSchema,
+  passedJobs: countSchema,
+  failedJobs: countSchema,
+  envErrorJobs: countSchema,
+  durationMs: countSchema,
+  avgDurationMs: z.number().min(0).nullable(),
+  tokensUsed: countSchema,
+  costUsd: z.number().min(0),
 });
 
 const runnerModelStatsSchema = z.object({
@@ -184,6 +197,7 @@ export const statsBodySchema = z.object({
   }),
   totals: statsTotalsSchema,
   byLine: z.array(lineStatsSchema),
+  byMachine: z.array(machineStatsSchema).default([]),
   byRunnerModel: z.array(runnerModelStatsSchema),
   topOrders: z.array(topOrderStatsSchema),
 });
@@ -240,6 +254,7 @@ export type StatsQuery = z.infer<typeof statsQuerySchema>;
 export type StatsBody = z.infer<typeof statsBodySchema>;
 export type StatsTotals = z.infer<typeof statsTotalsSchema>;
 export type LineStats = z.infer<typeof lineStatsSchema>;
+export type MachineStats = z.infer<typeof machineStatsSchema>;
 export type RunnerModelStats = z.infer<typeof runnerModelStatsSchema>;
 export type TopOrderStats = z.infer<typeof topOrderStatsSchema>;
 export type CellEventKind = z.infer<typeof cellEventKindSchema>;

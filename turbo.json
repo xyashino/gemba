@@ -1,5 +1,10 @@
 {
-  "globalPassThroughEnv": ["TMPDIR"],
+  "globalPassThroughEnv": [
+    "TMPDIR",
+    "GENBA_DB_URL",
+    "GENBA_DB_TOKEN",
+    "GENBA_MACHINE_ID"
+  ],
   "$schema": "https://turborepo.com/schema.json",
   "ui": "tui",
   "agentGuidance": false,

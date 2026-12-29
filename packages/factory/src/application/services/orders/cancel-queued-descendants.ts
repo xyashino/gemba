@@ -10,16 +10,18 @@ const descendantsOf = (
     .filter((order) => order.parentSlug === slug)
     .flatMap((child) => [child, ...descendantsOf(orders, child.slug)]);
 
-/** Call inside a transaction: a queued child can never start once its parent is gone. */
-export const cancelQueuedDescendants = (
+export const cancelQueuedDescendants = async (
   context: FactoryContext,
   order: StoredOrder,
-): void => {
+): Promise<void> => {
   for (const descendant of descendantsOf(
-    context.store.listOrders(),
+    await context.store.listOrders(),
     order.slug,
   )) {
     if (descendant.status !== 'queued') continue;
-    applyDecision(context, descendant, { steps: [], orderStatus: 'cancelled' });
+    await applyDecision(context, descendant, {
+      steps: [],
+      orderStatus: 'cancelled',
+    });
   }
 };

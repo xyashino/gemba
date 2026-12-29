@@ -11,12 +11,12 @@ import { settleJob } from '#application/services/orders/settle-job.ts';
 export const completeJobProcedure = cellProcedure({
   schema: withZodSchema(completeJobContract),
 })({
-  handler: ({ params: { id }, body }, ctx) => {
+  handler: async ({ params: { id }, body }, ctx) => {
     if (ctx.principal.cellId !== body.cellId) {
       throw new Forbidden('token of another Cell');
     }
-    const job = ctx.store.transaction(() => {
-      const running = ctx.store.findJob(id);
+    const job = await ctx.store.transaction(async () => {
+      const running = await ctx.store.findJob(id);
       if (running === undefined) throw new NotFound(`job ${id} missing`);
       if (running.status !== 'running' || running.cellId !== body.cellId) {
         throw new InvalidState(`job ${id} is not running on ${body.cellId}`);

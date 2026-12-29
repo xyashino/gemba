@@ -16,7 +16,7 @@ const idleSupervisor: Supervisor = {
   recover: async () => undefined,
   scale: async () => undefined,
   reconcile: async () => undefined,
-  status: () => ({ desired: 0, crashLoop: false, cells: [] }),
+  status: async () => ({ desired: 0, crashLoop: false, cells: [] }),
   cellOfToken: (token) => (token === CELL_TOKEN ? 'cell_1' : undefined),
   isStopping: () => false,
   setRunner: () => undefined,
@@ -69,5 +69,5 @@ export const createTestApp = (
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  return { call, events, close: () => store.close() };
+  return { call, events, store, close: () => store.close() };
 };

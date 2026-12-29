@@ -5,11 +5,11 @@ import { withZodSchema } from '#application/core/schema/zod.ts';
 export const healthProcedure = cliProcedure({
   schema: withZodSchema(healthContract),
 })({
-  handler: (_input, ctx) => ({
+  handler: async (_input, ctx) => ({
     code: 200 as const,
     repoRoot: ctx.repoRoot,
     pid: process.pid,
-    eventSeq: ctx.store.latestEventSeq(),
-    ...ctx.supervisor.status(),
+    eventSeq: await ctx.store.latestEventSeq(),
+    ...(await ctx.supervisor.status()),
   }),
 });

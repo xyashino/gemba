@@ -159,6 +159,7 @@ export const fetchStats = async (
     filters: reply.filters,
     totals: reply.totals,
     byLine: reply.byLine,
+    byMachine: reply.byMachine,
     byRunnerModel: reply.byRunnerModel,
     topOrders: reply.topOrders,
   };
