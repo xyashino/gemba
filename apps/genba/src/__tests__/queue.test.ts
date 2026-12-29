@@ -15,20 +15,38 @@ const daemon = vi.hoisted(() => ({
 vi.mock('../cli/daemon-link.ts', () => ({
   requireDaemon: async () => ({
     api: {
-      request: async (_method: string, path: string) => {
-        daemon.paths.push(path);
-        if (path.startsWith('/incidents')) {
+      orders: {
+        list: async (query?: {
+          limit?: number;
+          cursor?: string;
+          since?: string;
+          until?: string;
+        }) => {
+          const params = new URLSearchParams({
+            limit: String(query?.limit ?? 100),
+            cursor: query?.cursor ?? '0',
+          });
+          if (query?.since !== undefined) params.set('since', query.since);
+          if (query?.until !== undefined) params.set('until', query.until);
+          daemon.paths.push(`/orders?${params.toString()}`);
+          return {
+            code: 200,
+            items: daemon.orders,
+            nextCursor: null,
+          };
+        },
+      },
+      incidents: {
+        list: async (query?: { limit?: number; openOnly?: boolean }) => {
+          daemon.paths.push(
+            `/incidents?limit=${query?.limit ?? 100}&openOnly=${query?.openOnly ?? true}`,
+          );
           return {
             code: 200,
             items: daemon.incidents,
             nextCursor: null,
           };
-        }
-        return {
-          code: 200,
-          items: daemon.orders,
-          nextCursor: null,
-        };
+        },
       },
     },
     health: {
@@ -64,6 +82,7 @@ const makeOrder = (slug: string, createdAt: string): OrderSummary => ({
   startedAt: null,
   deliveredAt: null,
   mergedAt: null,
+  runOptions: null,
   waitingOn: null,
 });
 

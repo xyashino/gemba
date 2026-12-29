@@ -15,8 +15,9 @@ const DEFAULT_HEALTH_TIMEOUT_MS = 10_000;
 const DEFAULT_HEALTH_POLL_MS = 100;
 const DEFAULT_TERMINATE_GRACE_MS = 1_000;
 const SSH_SERVER_ALIVE_INTERVAL = '15';
-const REMOTE_DISCOVER_CMD = 'genba endpoint --json';
-const REMOTE_DISCOVER_FALLBACK_CMD = '"$HOME/.local/bin/genba" endpoint --json';
+const REMOTE_DISCOVER_CMD = 'genba __endpoint --json';
+const REMOTE_DISCOVER_FALLBACK_CMD =
+  '"$HOME/.local/bin/genba" __endpoint --json';
 const EXIT_COMMAND_NOT_FOUND = 127;
 const LOG_FILE_MODE = 0o600;
 

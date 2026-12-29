@@ -358,7 +358,7 @@ const reloadDaemon = async (
     `binary updated, daemon stopped, restart failed: run \`genba start ${desired}\``,
   );
   await withRecovery(
-    api.request('POST', '/cells/scale', { count: desired }),
+    api.cells.scale({ count: desired }),
     `binary updated, daemon running, scale failed: run \`genba scale ${desired}\``,
   );
   deps.out(`genba restarted with ${desired} cell(s)`);

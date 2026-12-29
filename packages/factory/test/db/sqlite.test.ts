@@ -39,6 +39,7 @@ const order: WorkOrder = {
   startedAt: AT,
   deliveredAt: AT,
   mergedAt: AT,
+  runOptions: null,
 };
 
 const step: OrderStep = {
@@ -157,6 +158,30 @@ describe('genba database', () => {
     expect(workOrderSchema.parse(db.select().from(orders).get())).toEqual(
       linked,
     );
+  });
+
+  it('round-trips an order with persisted runOptions across DB reopen', () => {
+    const path = dbPath();
+    const withRunOptions: WorkOrder = {
+      ...order,
+      id: 'o-run-opts',
+      runOptions: {
+        deliver: false,
+        baseRef: 'main',
+        skipOrderRemoval: true,
+        skipMemoryAutoUpdate: true,
+        fallbackLine: { name: 'rebase', text: 'name: rebase\n' },
+      },
+    };
+    const db1 = openGenbaDb(path);
+    db1.insert(orders).values(withRunOptions).run();
+    db1.$client.close();
+
+    const db2 = openGenbaDb(path);
+    expect(workOrderSchema.parse(db2.select().from(orders).get())).toEqual(
+      withRunOptions,
+    );
+    db2.$client.close();
   });
 
   it('upgrades a pre-0005 orders table with a nullable type column', () => {

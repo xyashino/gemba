@@ -11,7 +11,10 @@ import {
   TRIAGE_OWNERS,
 } from '@repo/contracts/enums';
 import type { JobSession, JobTokenUsage } from '@repo/contracts/jobs.contract';
-import type { Evidence } from '@repo/contracts/orders.contract';
+import type {
+  Evidence,
+  OrderRunOptions,
+} from '@repo/contracts/orders.contract';
 import {
   index,
   integer,
@@ -47,6 +50,7 @@ export const orders = sqliteTable(
     resetWorktree: integer('reset_worktree', { mode: 'boolean' })
       .notNull()
       .default(false),
+    runOptions: text('run_options', { mode: 'json' }).$type<OrderRunOptions>(),
   },
   (table) => [
     uniqueIndex('orders_slug_unique').on(table.slug),

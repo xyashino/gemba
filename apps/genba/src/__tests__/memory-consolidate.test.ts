@@ -14,14 +14,14 @@ import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { CliError } from '../cli/context.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
-import * as standaloneMain from '../standalone/main.ts';
+import * as orderCommands from '../cli/commands/orders.ts';
 import { runMemoryConsolidate } from '../standalone/memory-consolidate.ts';
 
-vi.mock('../standalone/main.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof standaloneMain>();
+vi.mock('../cli/commands/orders.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof orderCommands>();
   return {
     ...actual,
-    runOrderOnce: vi.fn(actual.runOrderOnce),
+    submitAndFollowOrder: vi.fn(actual.submitAndFollowOrder),
   };
 });
 
@@ -155,7 +155,7 @@ describe('genba memory consolidate', () => {
 
     expect(code).toBe(EXIT.ok);
     expect(onHcCall).not.toHaveBeenCalled();
-    expect(standaloneMain.runOrderOnce).not.toHaveBeenCalled();
+    expect(orderCommands.submitAndFollowOrder).not.toHaveBeenCalled();
     const report = JSON.parse(out.join(''));
     expect(report.status).toBe('up-to-date');
     expect(report.plan.needsConsolidation).toBe(false);
@@ -217,7 +217,7 @@ describe('genba memory consolidate', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(err.join('\n')).toContain('hc server start');
-    expect(standaloneMain.runOrderOnce).not.toHaveBeenCalled();
+    expect(orderCommands.submitAndFollowOrder).not.toHaveBeenCalled();
   });
 
   it('passes deliver false, skipOrderRemoval, and skipMemoryAutoUpdate for --no-pr', async () => {
@@ -229,7 +229,9 @@ describe('genba memory consolidate', () => {
     );
     gitExec(root, 'add', '--all');
     gitExec(root, 'commit', '-m', 'docs(memory): add note');
-    vi.mocked(standaloneMain.runOrderOnce).mockResolvedValueOnce(EXIT.ok);
+    vi.mocked(orderCommands.submitAndFollowOrder).mockResolvedValueOnce(
+      EXIT.ok,
+    );
 
     const code = await runMemoryConsolidate(
       makeDeps(root, { herdrRunning: true }),
@@ -237,8 +239,8 @@ describe('genba memory consolidate', () => {
     );
 
     expect(code).toBe(EXIT.ok);
-    expect(standaloneMain.runOrderOnce).toHaveBeenCalledTimes(1);
-    const [, order, opts] = vi.mocked(standaloneMain.runOrderOnce).mock
+    expect(orderCommands.submitAndFollowOrder).toHaveBeenCalledTimes(1);
+    const [, order, opts] = vi.mocked(orderCommands.submitAndFollowOrder).mock
       .calls[0]!;
     expect(order.slug).toMatch(/^consolidate-memory-\d{8}-\d{6}$/);
     expect(order.type).toBe('docs');

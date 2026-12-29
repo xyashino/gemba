@@ -18,7 +18,7 @@ import {
 } from '../runtime/station-deliver.ts';
 import { WORKTREE_LOG, worktreePathOf } from '../runtime/worktree.ts';
 import type { GitPort } from '../ports/git.port.ts';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 import type { RunnerCatalogPort, RunnerPort } from '@repo/runners/runner.port';
 import type { OperatorEndpointPort } from '../ports/operator.port.ts';
 import type { ForgePort } from '../ports/forge.port.ts';
@@ -95,6 +95,7 @@ const assignment: JobAssignment = {
     startedAt: NOW,
     deliveredAt: null,
     mergedAt: null,
+    runOptions: null,
   },
   steps: [],
   jobs: [],
@@ -158,10 +159,9 @@ const runOneJob = async (
           ...assignment,
           job: { ...assignment.job, stationId: options.stationId },
         };
-  const api: LoopbackApiPort = {
-    request: async (method, path) => {
-      requests.push(`${method} ${path}`);
-      if (path !== '/cells/claims') return { code: 200 };
+  const api: CellFactoryClient = {
+    claim: async () => {
+      requests.push('POST /cells/claims');
       if (claimed) {
         stop.abort();
         return { code: 200, assignment: null };
@@ -169,8 +169,18 @@ const runOneJob = async (
       claimed = true;
       return { code: 200, assignment: claimedAssignment };
     },
-    events: unusedPort,
-    eventStream: unusedPort,
+    trackRunner: async () => {
+      requests.push('POST /cells/runner');
+      return { code: 200 };
+    },
+    recordEvent: async () => {
+      requests.push('POST /cells/events');
+      return { code: 200 };
+    },
+    completeJob: async (id) => {
+      requests.push(`POST /jobs/${id}/complete`);
+      return { code: 200, job: claimedAssignment.job };
+    },
   };
   await runCellLoop({
     cellId: 'cell_1',

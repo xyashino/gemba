@@ -1,6 +1,6 @@
 import { getOrderContract, jobSchema } from '@repo/contracts/jobs.contract';
 import { listOrdersContract } from '@repo/contracts/orders.contract';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
+import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import { z } from 'zod';
 
 const PAGE_SIZE = 100;
@@ -21,29 +21,35 @@ export type OrderFilters = {
 };
 
 export const orderDetailOf = async (
-  api: LoopbackApiPort,
+  api: CliFactoryClient,
   key: string,
-): Promise<OrderDetail> =>
-  orderDetailSchema.parse(
-    await api.request('GET', `/orders/${encodeURIComponent(key)}`),
-  );
+): Promise<OrderDetail> => {
+  const detail = await api.orders.get(key);
+  return {
+    ...detail,
+    jobs: detail.jobs.map((job) => ({
+      ...job,
+      summary:
+        'summary' in job && typeof job.summary === 'string'
+          ? job.summary
+          : null,
+    })),
+  };
+};
 
 export const allOrders = async (
-  api: LoopbackApiPort,
+  api: CliFactoryClient,
   filters?: OrderFilters,
 ): Promise<OrderSummary[]> => {
   const items: OrderSummary[] = [];
   let cursor: string | null = '0';
   while (cursor !== null) {
-    const params = new URLSearchParams({
-      limit: String(PAGE_SIZE),
+    const page = await api.orders.list({
+      limit: PAGE_SIZE,
       cursor,
+      since: filters?.since,
+      until: filters?.until,
     });
-    if (filters?.since !== undefined) params.set('since', filters.since);
-    if (filters?.until !== undefined) params.set('until', filters.until);
-    const page = listOrdersContract.out[200].parse(
-      await api.request('GET', `/orders?${params.toString()}`),
-    );
     items.push(...page.items);
     cursor = page.nextCursor;
   }

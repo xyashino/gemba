@@ -1,6 +1,7 @@
 import { join } from 'node:path';
-import { claimJobContract } from '@repo/contracts/jobs.contract';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
+import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import {
   DELIVER_STATION,
   ESCALATE_STATION,
@@ -10,8 +11,6 @@ import { timelinePathOf } from '@repo/line/cells';
 import { timelineLineOf } from '@repo/line/timeline';
 import { redactSecrets, redactStrings } from '@repo/line/secrets';
 import type { ClockPort } from '@repo/os-kit/ports/clock.port';
-import { ApiError, ApiUnreachableError } from '../ports/loopback-api.port.ts';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
 import type {
   CellDeps,
   JobContext,
@@ -45,7 +44,7 @@ const REPORT_TRIES = 5;
 
 export type LoopDeps = Omit<CellDeps, 'note'> & {
   cellId: string;
-  api: LoopbackApiPort;
+  api: CellFactoryClient;
   clock: ClockPort;
   log: (line: string) => void;
 };
@@ -99,11 +98,11 @@ const runStation = async (job: JobContext): Promise<StationRun> => {
 const report = async (
   deps: LoopDeps,
   jobId: string,
-  body: object,
+  body: Parameters<CellFactoryClient['completeJob']>[1],
 ): Promise<void> => {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await deps.api.request('POST', `/jobs/${jobId}/complete`, body);
+      await deps.api.completeJob(jobId, body);
       return;
     } catch (error) {
       // 409: the daemon already took the job back.
@@ -159,30 +158,48 @@ const runJob = async (
 ): Promise<void> => {
   const started = deps.clock.now();
   const { job, order } = assignment;
+  const runOpts = order.runOptions ?? undefined;
+  const effectiveDeps: LoopDeps = {
+    ...deps,
+    deliver: deps.deliver ?? runOpts?.deliver,
+    baseRef: deps.baseRef ?? runOpts?.baseRef,
+    branch: deps.branch ?? runOpts?.branch,
+    replacesSha: deps.replacesSha ?? runOpts?.replacesSha,
+    skipOrderRemoval: deps.skipOrderRemoval ?? runOpts?.skipOrderRemoval,
+    skipMemoryAutoUpdate:
+      deps.skipMemoryAutoUpdate ?? runOpts?.skipMemoryAutoUpdate,
+    fallbackLine: deps.fallbackLine ?? runOpts?.fallbackLine,
+  };
   deps.log(`${order.slug} ${job.stationId} attempt ${job.attempt}`);
-  const note = noteFor(deps, assignment);
+  const note = noteFor(effectiveDeps, assignment);
   await note('claim', `attempt ${job.attempt}`);
   let run: StationRun;
   let caughtError: unknown;
   try {
-    const manifest = await loadManifest(deps.fs, deps.repoRoot);
+    const manifest = await loadManifest(
+      effectiveDeps.fs,
+      effectiveDeps.repoRoot,
+    );
     const line = await loadLine(
-      deps.fs,
-      deps.repoRoot,
+      effectiveDeps.fs,
+      effectiveDeps.repoRoot,
       order.line,
       manifest?.operators,
-      deps.fallbackLine,
+      effectiveDeps.fallbackLine,
     );
-    const active = deps.warmSession?.get();
+    const active = effectiveDeps.warmSession?.get();
     if (
       active !== undefined &&
       shouldTeardownBefore(active, assignment, line)
     ) {
-      await deps.warmSession?.teardown();
+      await effectiveDeps.warmSession?.teardown();
     }
-    deps.activeTarget?.set({ orderId: order.slug, stationId: job.stationId });
+    effectiveDeps.activeTarget?.set({
+      orderId: order.slug,
+      stationId: job.stationId,
+    });
     const jobContext: JobContext = {
-      ...deps,
+      ...effectiveDeps,
       note,
       assignment,
       manifest,
@@ -229,20 +246,20 @@ const runJob = async (
       .catch((error: unknown) => note('tab close failed', String(error)));
   }
   if (
-    !deliversOf(deps) &&
+    !deliversOf(effectiveDeps) &&
     (job.stationId === DELIVER_STATION || job.stationId === ESCALATE_STATION)
   ) {
-    await writeLocalRun(deps, {
+    await writeLocalRun(effectiveDeps, {
       assignment,
       outcome: run.outcome,
-      now: deps.clock.now(),
+      now: effectiveDeps.clock.now(),
     }).catch((error: unknown) => note('local run not written', String(error)));
   }
-  await recordFailure(deps, assignment, run.outcome).catch((error: unknown) =>
-    note('failure not recorded', String(error)),
+  await recordFailure(effectiveDeps, assignment, run.outcome).catch(
+    (error: unknown) => note('failure not recorded', String(error)),
   );
-  await writeRunSummary(deps, assignment, run).catch((error: unknown) =>
-    note('summary failed', String(error)),
+  await writeRunSummary(effectiveDeps, assignment, run).catch(
+    (error: unknown) => note('summary failed', String(error)),
   );
   await report(deps, job.id, {
     cellId: deps.cellId,
@@ -267,11 +284,7 @@ export const runCellLoop = async (input: LoopDeps): Promise<void> => {
   try {
     while (!deps.signal.aborted) {
       try {
-        const reply = claimJobContract.out[200].parse(
-          await deps.api.request('POST', '/cells/claims', {
-            cellId: deps.cellId,
-          }),
-        );
+        const reply = await deps.api.claim({ cellId: deps.cellId });
         unreachable = 0;
         if (reply.assignment === null) {
           await deps.clock.sleep(IDLE_MS);

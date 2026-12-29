@@ -1,6 +1,6 @@
 ---
 name: eval-order
-description: "Run two variants of a Genba order locally with genba run --once --no-deliver, collect metrics, blind-judge diffs, and print A/B comparison report. ONLY activate when user explicitly asks (e.g. 'use eval-order', 'compare lines', 'eval this order'). Never activate automatically."
+description: "Run two variants of a Genba order with genba order run --no-deliver, collect metrics, blind-judge diffs, and print A/B comparison report. ONLY activate when user explicitly asks (e.g. 'use eval-order', 'compare lines', 'eval this order'). Never activate automatically."
 ---
 
 # Eval Order
@@ -19,11 +19,11 @@ Explicit ask only. Never run automatically.
 
 ### 2. Execute
 
-Run both variants with `--once --no-deliver` and isolated slugs:
+Run both variants with `genba order run <#issue> --no-deliver` (auto-starts the persistent daemon and records token/cost/duration stats in `genba stats`):
 
 ```sh
-genba run <order.md> --once --no-deliver --slug <slug>-eval-a [--line <line-a>] [--base <sha-a>]
-genba run <order.md> --once --no-deliver --slug <slug>-eval-b [--line <line-b>] [--base <sha-b>]
+genba order run <#issue-a> --no-deliver
+genba order run <#issue-b> --no-deliver
 ```
 
 - Run in parallel when both share repo-root `.genba/roles/` and `.genba/lines/`.

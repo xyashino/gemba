@@ -6,12 +6,13 @@ import {
   orderTypeSchema,
 } from '@repo/contracts/enums';
 import type { OrderPriority, OrderType } from '@repo/contracts/enums';
+import type { OrderRunOptions } from '@repo/contracts/orders.contract';
 import {
   orderSlugOf,
   parseOrderIssue,
   resolveIssueOrderRefs,
 } from '@repo/line/order';
-import type { ParsedIssueOrder } from '@repo/line/order';
+import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
 import { stringify } from 'yaml';
 import { EXIT } from '#domain/exit-codes.ts';
 import { BUILTIN_LINES } from '../../builtin/registry.ts';
@@ -128,6 +129,10 @@ export type PublishResult = {
   skipped: PublishSkippedItem[];
   deleted: string[];
   imported: number;
+};
+
+export type RunCommandOptions = {
+  noDeliver?: boolean;
 };
 
 type OrderDraftMeta = {
@@ -868,38 +873,20 @@ export const runCancel = async (
   slug: string,
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  await api.request('POST', `/orders/${encodeURIComponent(slug)}/cancel`);
+  await api.orders.cancel(slug);
   deps.out(`cancelled ${slug}`);
   return EXIT.ok;
 };
 
-export const runRun = async (
+export const submitAndFollowOrder = async (
   deps: CliDeps,
-  target: string,
+  order: ParsedOrder,
+  runOptions?: OrderRunOptions,
 ): Promise<number> => {
-  const issueNumber = parseIssueNumberArg(target);
-  if (issueNumber === null) {
-    throw new CliError(
-      '`genba run` takes an issue number (#<n> or <n>); pass --once to run a local .md file',
-    );
-  }
-  const root = await repoRootOf(deps);
-  const manifest = await manifestOf(deps, root);
-  const issue = await deps.forgeOf(manifest).getIssue(root, issueNumber);
   const { api, health } = await ensureDaemon(deps);
-  const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
-  let order: ParsedIssueOrder;
-  try {
-    order = resolveIssueOrderRefs(
-      [parseOrderIssue(issue, manifest.defaults.line, knownSlugsByIssue)],
-      knownSlugsByIssue,
-    )[0]!;
-  } catch (error) {
-    throw new CliError(error instanceof Error ? error.message : String(error));
-  }
-  await submitOrderBatch(api, [order]);
+  await submitOrderBatch(api, [order], { runOptions });
   if (health.desired === 0) {
-    await api.request('POST', '/cells/scale', { count: 1 });
+    await api.cells.scale({ count: 1 });
   }
   const printed = new Set<string>();
   const stop = new AbortController();
@@ -927,4 +914,34 @@ export const runRun = async (
   } finally {
     off();
   }
+};
+
+export const runRun = async (
+  deps: CliDeps,
+  target: string,
+  options: RunCommandOptions = {},
+): Promise<number> => {
+  const issueNumber = parseIssueNumberArg(target);
+  if (issueNumber === null) {
+    throw new CliError('`genba order run` takes an issue number (#<n> or <n>)');
+  }
+  const root = await repoRootOf(deps);
+  const manifest = await manifestOf(deps, root);
+  const issue = await deps.forgeOf(manifest).getIssue(root, issueNumber);
+  const { api } = await ensureDaemon(deps);
+  const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
+  let order: ParsedIssueOrder;
+  try {
+    order = resolveIssueOrderRefs(
+      [parseOrderIssue(issue, manifest.defaults.line, knownSlugsByIssue)],
+      knownSlugsByIssue,
+    )[0]!;
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : String(error));
+  }
+  return submitAndFollowOrder(
+    deps,
+    order,
+    options.noDeliver ? { deliver: false } : undefined,
+  );
 };

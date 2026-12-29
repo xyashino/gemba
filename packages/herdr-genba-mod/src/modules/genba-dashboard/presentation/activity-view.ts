@@ -93,7 +93,9 @@ export const renderActivity = (
             'Refresh',
             p,
             (_e, cx) =>
-              runAsync(cx, (notify) => facade.refreshActivity(notify)),
+              runAsync(cx, (notify) =>
+                facade.refresh(notify, { forceSnapshot: true }),
+              ),
             { disabled: isConnectionBusySending(state.connection) },
           ),
         ),

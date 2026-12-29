@@ -26,10 +26,21 @@ vi.mock('../cli/daemon-link.ts', () => ({
   findDaemon: async () => null,
   ensureDaemon: async () => ({
     api: {
-      request: async (method: string, path: string, body?: unknown) => {
-        daemon.requests.push({ method, path, body });
-        if (method === 'POST' && path === '/orders/import') {
-          const payload = body as { orders: Array<Record<string, unknown>> };
+      orders: {
+        list: async (query?: Record<string, unknown>) => {
+          daemon.requests.push({ method: 'GET', path: '/orders', body: query });
+          return {
+            code: 200,
+            items: daemon.existingOrders,
+            nextCursor: null,
+          };
+        },
+        import: async (payload: { orders: Array<Record<string, unknown>> }) => {
+          daemon.requests.push({
+            method: 'POST',
+            path: '/orders/import',
+            body: payload,
+          });
           daemon.imported.push(...payload.orders);
           return {
             code: 200,
@@ -38,8 +49,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
             cancelled: 0,
             skipped: 0,
           };
-        }
-        return { code: 200, items: daemon.existingOrders, nextCursor: null };
+        },
       },
     },
     health: {
@@ -203,7 +213,7 @@ afterEach(() => {
   }
 });
 
-describe('genba orders publish', () => {
+describe('genba order publish', () => {
   it('publishes a 3-level chain in topological order rewriting depends_on to issue numbers', async () => {
     const root = makeRepo();
     writeOrder(
@@ -222,7 +232,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish', '--json'],
+      ['order', 'publish', '--json'],
       makeDeps(root, out, err, forge),
     );
 
@@ -271,7 +281,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish', '--json'],
+      ['order', 'publish', '--json'],
       makeDeps(root, out, err, forge),
     );
 
@@ -291,7 +301,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish'],
+      ['order', 'publish'],
       makeDeps(root, out, err, forge),
     );
 
@@ -312,7 +322,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish'],
+      ['order', 'publish'],
       makeDeps(root, out, err, forge),
     );
 
@@ -330,7 +340,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish'],
+      ['order', 'publish'],
       makeDeps(root, out, err, forge),
     );
 
@@ -348,7 +358,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish'],
+      ['order', 'publish'],
       makeDeps(root, out, err, forge),
     );
 
@@ -371,7 +381,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish', '--dry-run', '--delete'],
+      ['order', 'publish', '--dry-run', '--delete'],
       makeDeps(root, out, err, forge),
     );
 
@@ -402,7 +412,7 @@ describe('genba orders publish', () => {
     const firstErr: string[] = [];
 
     const firstCode = await runCli(
-      ['orders', 'publish', '--delete'],
+      ['order', 'publish', '--delete'],
       makeDeps(root, firstOut, firstErr, firstForge.forge),
     );
 
@@ -421,7 +431,7 @@ describe('genba orders publish', () => {
     const retryErr: string[] = [];
 
     const retryCode = await runCli(
-      ['orders', 'publish', '--delete', '--json'],
+      ['order', 'publish', '--delete', '--json'],
       makeDeps(root, retryOut, retryErr, retryForge.forge),
     );
 
@@ -459,7 +469,7 @@ describe('genba orders publish', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'publish', '--import', '--json'],
+      ['order', 'publish', '--import', '--json'],
       makeDeps(root, out, err, forge),
     );
 

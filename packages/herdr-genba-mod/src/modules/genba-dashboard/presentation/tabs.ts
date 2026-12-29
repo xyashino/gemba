@@ -58,7 +58,9 @@ export const renderTabs = (
           .on_click((_e, cx) => {
             facade.selectTab(item.id);
             if (item.id === 'activity') {
-              runAsync(cx, (notify) => facade.refreshActivity(notify));
+              runAsync(cx, (notify) =>
+                facade.refresh(notify, { forceSnapshot: true }),
+              );
             }
             cx.notify();
           })

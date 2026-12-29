@@ -13,7 +13,7 @@ const TEST_PR_TITLE = 'test(genba): test PR to delete';
 const TEST_ISSUE_TITLE = 'test(genba): test issue to delete';
 
 const testPrBodyOf = (branch: string): string =>
-  `Smoke-test PR created by \`genba test pr\` to verify git author identity, push, and forge PR and issue updates.\n\nSafe to close and delete branch \`${branch}\`.`;
+  `Smoke-test PR created by \`genba doctor --test-pr\` to verify git author identity, push, and forge PR and issue updates.\n\nSafe to close and delete branch \`${branch}\`.`;
 
 /**
  * Opens and updates a real PR and andon issue, because fakes cannot show what the installed forge CLI rejects.

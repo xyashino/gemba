@@ -44,7 +44,7 @@ const resolveIncident = (
     }
     const steps = context.store.stepsOf(order.id);
     const decision = applyResolution(
-      context.lineOf(order.line),
+      context.lineOf(order.line, order.runOptions?.fallbackLine),
       steps,
       resolution,
       stepId ??
