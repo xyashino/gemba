@@ -32,7 +32,6 @@ export type IssueSyncResult = {
   updated: number;
   cancelled: number;
   skipped: number;
-  notQueued: number;
   skippedLocked?: number;
   warnings?: string[];
 };
@@ -104,29 +103,27 @@ export const submitOrderBatch = async (
     ...(options?.projectId !== undefined
       ? { projectId: options.projectId }
       : {}),
-    orders: orders
-      .filter((order) => order.status === 'queued')
-      .map((order) => ({
-        slug: order.slug,
-        title: order.title,
-        body: order.body,
-        line: order.line,
-        type: order.type,
-        priority: order.priority,
-        parentSlug: order.parentSlug,
-        planId: order.planId,
-        issueNumber: order.issueNumber ?? null,
-        issueUrl: order.issueUrl ?? null,
-        ...(options?.inputJson !== undefined
-          ? { inputJson: options.inputJson }
-          : {}),
-        ...(options?.externalRef !== undefined
-          ? { externalRef: options.externalRef }
-          : {}),
-        ...(options?.runOptions !== undefined
-          ? { runOptions: options.runOptions }
-          : {}),
-      })),
+    orders: orders.map((order) => ({
+      slug: order.slug,
+      title: order.title,
+      body: order.body,
+      line: order.line,
+      type: order.type,
+      priority: order.priority,
+      parentSlug: order.parentSlug,
+      planId: order.planId,
+      issueNumber: order.issueNumber ?? null,
+      issueUrl: order.issueUrl ?? null,
+      ...(options?.inputJson !== undefined
+        ? { inputJson: options.inputJson }
+        : {}),
+      ...(options?.externalRef !== undefined
+        ? { externalRef: options.externalRef }
+        : {}),
+      ...(options?.runOptions !== undefined
+        ? { runOptions: options.runOptions }
+        : {}),
+    })),
     ...(options?.activeIssueNumbers === undefined
       ? {}
       : { activeIssueNumbers: [...options.activeIssueNumbers] }),
@@ -229,10 +226,6 @@ export const syncFetchedIssueOrders = async ({
     };
     const claimable: ParsedIssueOrder[] = [];
     for (const order of resolved) {
-      if (order.status !== 'queued') {
-        claimable.push(order);
-        continue;
-      }
       if (order.planId !== null) {
         if (ownedPlans.has(order.planId)) {
           claimable.push(order);
@@ -320,11 +313,7 @@ export const syncFetchedIssueOrders = async ({
     const ordersToLabel =
       claimedOrders.length > 0
         ? claimedOrders
-        : resolved.filter(
-            (order) =>
-              order.status === 'queued' &&
-              !knownSlugsByIssue.has(order.issueNumber),
-          );
+        : resolved.filter((order) => !knownSlugsByIssue.has(order.issueNumber));
     for (const order of ordersToLabel) {
       const transition = statusTransitionOf('queued', {
         host,
@@ -355,15 +344,11 @@ export const syncFetchedIssueOrders = async ({
     warnings.push(...reconcileWarnings);
   }
 
-  const notQueued = resolved.filter(
-    (order) => order.status !== 'queued',
-  ).length;
   return {
     imported,
     updated,
     cancelled,
     skipped,
-    notQueued,
     ...(git !== undefined ? { skippedLocked, warnings } : {}),
   };
 };

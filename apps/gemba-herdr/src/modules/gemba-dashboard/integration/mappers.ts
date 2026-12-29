@@ -100,7 +100,11 @@ const normalizeInboxData = (parsed: unknown): InboxData | null => {
               ),
             }
           : {}),
-        ...(typeof entry.status === 'string' ? { status: entry.status } : {}),
+        ...(typeof entry.statusLabel === 'string'
+          ? { status: entry.statusLabel }
+          : typeof entry.status === 'string'
+            ? { status: entry.status }
+            : {}),
         ...(typeof entry.error === 'string' ? { error: entry.error } : {}),
         ...(typeof entry.body === 'string' ? { body: entry.body } : {}),
       });

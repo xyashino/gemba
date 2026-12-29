@@ -24,7 +24,6 @@ const frontmatterSchema = z.object({
   depends_on: issueRefSchema.optional(),
   parent: issueRefSchema.optional(),
   plan: z.string().trim().min(1).optional(),
-  status: z.string().trim().min(1).optional(),
 });
 
 export type ParsedOrder = {
@@ -36,7 +35,6 @@ export type ParsedOrder = {
   priority: OrderPriority;
   parentSlug: string | null;
   planId: string | null;
-  status: string;
   issueNumber?: number | null;
   issueUrl?: string | null;
 };
@@ -137,7 +135,6 @@ export const parseOrderIssue = (
     parentSlug,
     parentRef,
     planId: meta.plan ?? null,
-    status: meta.status ?? 'queued',
     issueNumber: issue.number,
     issueUrl: issue.url,
   };
@@ -185,7 +182,6 @@ export const parseOrderMarkdown = (
     priority: meta.priority,
     parentSlug,
     planId: meta.plan ?? null,
-    status: meta.status ?? 'queued',
   };
 };
 

@@ -472,6 +472,38 @@ describe('genba orders inbox', () => {
       host: 'vps-eu',
       statusLabel: 'queued',
     });
+    expect(parsed.issues[0]).not.toHaveProperty('status');
+  });
+
+  it('treats legacy status: draft frontmatter as ready in inbox', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 8,
+        url: 'https://github.com/acme/app/issues/8',
+        title: 'Legacy Draft',
+        body: '---\nstatus: draft\n---\n\nStill importable\n',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['orders', 'inbox', '--json'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    const parsed = JSON.parse(out.join('\n')) as InboxResult;
+    expect(parsed.issues[0]).toMatchObject({
+      issueNumber: 8,
+      slug: '8-legacy-draft',
+      state: 'ready',
+    });
+    expect(parsed.issues[0]).not.toHaveProperty('status');
   });
 
   it('prints a summary table without --json', async () => {
@@ -632,6 +664,10 @@ describe('genba orders create', () => {
       slug: 'ship-issues',
       imported: 1,
     });
+    expect(parsed).not.toHaveProperty('status');
+    const createdBody = (forge.createIssue as ReturnType<typeof vi.fn>).mock
+      .calls[0]?.[0]?.body as string;
+    expect(createdBody).not.toContain('status:');
   });
 
   it.each([

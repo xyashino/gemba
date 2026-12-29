@@ -237,7 +237,6 @@ export const conflictOrderOf = (
   priority: 'high',
   parentSlug: null,
   planId: null,
-  status: 'queued',
   ...(issue?.issueNumber === undefined
     ? {}
     : { issueNumber: issue.issueNumber }),
