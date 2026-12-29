@@ -3,10 +3,6 @@ import type { ExecResult } from 'herdr';
 import { RECONNECT_BACKOFF_MS } from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
-import {
-  archivedStorageKey,
-  createArchivedOrderStorage,
-} from '../integration/archived-storage.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
 
 const ok = (stdout: unknown = ''): ExecResult => ({
@@ -92,6 +88,9 @@ const createMockRepo = (
   getIncidents: vi.fn(async () => ok([])),
   getStats: vi.fn(async () => ok({ totals: { orders: 1, jobs: 2 } })),
   getChecks: vi.fn(async () => ok([{ slug: 'add-feature', state: 'passing' }])),
+  syncPrs: vi.fn(async () =>
+    ok({ updated: [], open: [], stacked: [], skipped: [] }),
+  ),
   getActivity: vi.fn(async () => ok([])),
   getSnapshot: vi.fn(async () => ok(snapshotPayload())),
   waitEvents: vi.fn(async () => ok({ seq: 1, timedOut: true, events: [] })),
@@ -1037,43 +1036,104 @@ describe('dashboard facade', () => {
     });
   });
 
-  it('archives and unarchives orders per target and reloads on target switch', async () => {
-    const saved = new Map<string, string[]>();
-    const storage = {
-      load: (target: { machine: string | null; cwd: string | null }) =>
-        saved.get(archivedStorageKey(target))?.slice() ?? [],
-      save: (
-        target: { machine: string | null; cwd: string | null },
-        slugs: readonly string[],
-      ) => {
-        saved.set(archivedStorageKey(target), slugs.slice());
-      },
-    };
+  it('auto-syncs open delivered PRs on refresh and reloads snapshot when PRs merge', async () => {
     const store = createDashboardStore();
-    const repo = createMockRepo();
-    const facade = createDashboardFacade(
-      store,
-      repo,
-      () => ({ machine: null, cwd: '/repo-a' }),
-      undefined,
-      storage,
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 1,
+            queue: {
+              desired: 2,
+              cells: [{ cellId: 'cell-1', state: 'idle' }],
+              orders: [
+                {
+                  slug: 'add-feature',
+                  status: 'delivered',
+                  prNumber: 42,
+                  prOutcome: 'open',
+                },
+              ],
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 2,
+            queue: {
+              desired: 2,
+              cells: [{ cellId: 'cell-1', state: 'idle' }],
+              orders: [
+                {
+                  slug: 'add-feature',
+                  status: 'merged',
+                  prNumber: 42,
+                  prOutcome: 'merged',
+                },
+              ],
+            },
+          }),
+        ),
+      );
+    const syncPrs = vi
+      .fn<DashboardRepository['syncPrs']>()
+      .mockResolvedValueOnce(
+        ok({
+          updated: [{ slug: 'add-feature', status: 'merged' }],
+          open: [],
+          stacked: [],
+          skipped: [],
+        }),
+      );
+    const repo = createMockRepo({ getSnapshot, syncPrs });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    await flushMicrotasks();
+
+    expect(syncPrs).toHaveBeenCalledTimes(1);
+    expect(getSnapshot).toHaveBeenCalledTimes(2);
+    expect(facade.state.queue?.orders?.[0]?.status).toBe('merged');
+  });
+
+  it('skips PR sync when no delivered order has an open PR', async () => {
+    const store = createDashboardStore();
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 1,
+            queue: {
+              desired: 1,
+              cells: [],
+              orders: [
+                { slug: 'local-only', status: 'delivered', prNumber: null },
+                { slug: 'already-merged', status: 'merged', prNumber: 7 },
+              ],
+            },
+          }),
+        ),
+      );
+    const syncPrs = vi.fn<DashboardRepository['syncPrs']>(async () =>
+      ok({ updated: [], open: [], stacked: [], skipped: [] }),
     );
+    const repo = createMockRepo({ getSnapshot, syncPrs });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
 
-    facade.archiveOrder('add-feature');
-    expect(facade.state.archivedSlugs).toEqual(['add-feature']);
-    facade.archiveOrder('add-feature');
-    expect(facade.state.archivedSlugs).toEqual(['add-feature']);
+    await facade.refresh(() => {});
+    await flushMicrotasks();
 
-    await facade.selectTarget({ machine: 'vps', cwd: '/repo-b' }, () => {});
-    expect(facade.state.archivedSlugs).toEqual([]);
-    facade.archiveOrder('other-order');
-    expect(facade.state.archivedSlugs).toEqual(['other-order']);
-
-    await facade.selectTarget({ machine: null, cwd: '/repo-a' }, () => {});
-    expect(facade.state.archivedSlugs).toEqual(['add-feature']);
-
-    facade.unarchiveOrder('add-feature');
-    expect(facade.state.archivedSlugs).toEqual([]);
+    expect(syncPrs).not.toHaveBeenCalled();
   });
 
   it('keeps only one detail panel selected between orders and inbox files', async () => {
@@ -1098,42 +1158,5 @@ describe('dashboard facade', () => {
 
     facade.selectInboxPath('orders/next.md');
     expect(facade.state.selectedInboxPath).toBeNull();
-  });
-
-  it('guards localStorage archive storage against checking mode and invalid json', () => {
-    const data = new Map<string, string>();
-    const prev = (globalThis as { localStorage?: unknown }).localStorage;
-    Object.defineProperty(globalThis, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => data.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          data.set(key, value);
-        },
-      },
-    });
-    try {
-      const target = { machine: null, cwd: '/repo' };
-      const checkingStorage = createArchivedOrderStorage(() => true);
-      checkingStorage.save(target, ['ignored']);
-      expect(data.size).toBe(0);
-      expect(checkingStorage.load(target)).toEqual([]);
-
-      const storage = createArchivedOrderStorage(() => false);
-      data.set(archivedStorageKey(target), '{bad json');
-      expect(storage.load(target)).toEqual([]);
-
-      storage.save(target, ['a', 'b', 'a']);
-      expect(storage.load(target)).toEqual(['a', 'b']);
-    } finally {
-      if (prev === undefined) {
-        delete (globalThis as { localStorage?: unknown }).localStorage;
-      } else {
-        Object.defineProperty(globalThis, 'localStorage', {
-          configurable: true,
-          value: prev,
-        });
-      }
-    }
   });
 });

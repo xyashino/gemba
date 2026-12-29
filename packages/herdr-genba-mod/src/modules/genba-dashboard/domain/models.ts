@@ -50,6 +50,7 @@ export type OrderItem = {
   priority?: string;
   prNumber?: number | null;
   prUrl?: string | null;
+  prOutcome?: string | null;
   waitingOn?: WaitingOnInfo | null;
   body?: string;
 };
@@ -254,7 +255,6 @@ export type DashboardState = {
   checksBySlug: Record<string, CheckRow>;
   orderDetails: Record<string, OrderDetail>;
   loadingDetailSlug: string | null;
-  archivedSlugs: string[];
   inbox: InboxData | null;
   incidents: IncidentItem[];
   stats: StatsData | null;
@@ -264,6 +264,7 @@ export type DashboardState = {
   lastEventSeq: number | null;
   targetGeneration: number;
   lastChecksAt: number | null;
+  lastSyncAt: number | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;
   newOrderField: ModalField;

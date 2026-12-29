@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   awaitingInboxFiles,
   filterHistoryOrders,
+  hasOpenPr,
   partitionOrdersForBoard,
   queuedAwaitingLabel,
 } from '../domain/board.ts';
 import type { InboxFile, OrderItem } from '../domain/models.ts';
 
-const order = (slug: string, status: string): OrderItem => ({ slug, status });
+const order = (
+  slug: string,
+  status: string,
+  extra: Partial<OrderItem> = {},
+): OrderItem => ({ slug, status, ...extra });
 
 describe('board domain', () => {
   it('partitions active orders into kanban columns and finished orders into history newest-first', () => {
@@ -17,7 +22,7 @@ describe('board domain', () => {
       order('r-1', 'running'),
       order('b-1', 'blocked'),
       order('c-1', 'closed'),
-      order('d-1', 'delivered'),
+      order('d-1', 'delivered', { prNumber: 42, prOutcome: 'open' }),
       order('x-1', 'cancelled'),
       order('q-2', 'queued'),
       order('m-2', 'merged'),
@@ -49,7 +54,7 @@ describe('board domain', () => {
     expect(result.history).toEqual([]);
   });
 
-  it('filters archived history orders by status without mutating input', () => {
+  it('filters history orders by status without mutating input', () => {
     const history: OrderItem[] = [
       order('m-2', 'merged'),
       order('x-1', 'cancelled'),
@@ -72,25 +77,39 @@ describe('board domain', () => {
     ).toEqual(['x-1']);
   });
 
-  it('moves archived delivered orders from board columns into history without touching active non-delivered orders', () => {
+  it('keeps only delivered orders with open PRs in Delivered and moves others to history', () => {
     const orders: OrderItem[] = [
-      order('d-1', 'delivered'),
-      order('d-2', 'delivered'),
+      order('d-local', 'delivered', { prNumber: null, prOutcome: null }),
+      order('d-merged', 'delivered', { prNumber: 10, prOutcome: 'merged' }),
+      order('d-closed', 'delivered', { prNumber: 11, prOutcome: 'closed' }),
+      order('d-open', 'delivered', { prNumber: 12, prOutcome: 'open' }),
+      order('d-legacy-open', 'delivered', { prNumber: 13 }),
       order('q-1', 'queued'),
-      order('r-1', 'running'),
       order('m-1', 'merged'),
     ];
 
-    const result = partitionOrdersForBoard(orders, ['d-1', 'q-1', 'r-1']);
+    const result = partitionOrdersForBoard(orders);
 
+    expect(hasOpenPr(orders[0]!)).toBe(false);
+    expect(hasOpenPr(orders[1]!)).toBe(false);
+    expect(hasOpenPr(orders[2]!)).toBe(false);
+    expect(hasOpenPr(orders[3]!)).toBe(true);
+    expect(hasOpenPr(orders[4]!)).toBe(true);
     expect(result.activeCount).toBe(3);
-    expect(result.columns.delivered.map((o) => o.slug)).toEqual(['d-2']);
+    expect(result.columns.delivered.map((o) => o.slug)).toEqual([
+      'd-legacy-open',
+      'd-open',
+    ]);
     expect(result.columns.queued.map((o) => o.slug)).toEqual(['q-1']);
-    expect(result.columns.running.map((o) => o.slug)).toEqual(['r-1']);
-    expect(result.history.map((o) => o.slug)).toEqual(['m-1', 'd-1']);
+    expect(result.history.map((o) => o.slug)).toEqual([
+      'm-1',
+      'd-closed',
+      'd-merged',
+      'd-local',
+    ]);
     expect(
       filterHistoryOrders(result.history, 'delivered').map((o) => o.slug),
-    ).toEqual(['d-1']);
+    ).toEqual(['d-closed', 'd-merged', 'd-local']);
   });
 
   it('filters out known inbox files and sorts awaiting files', () => {

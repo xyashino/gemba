@@ -123,6 +123,11 @@ export const parseCreatedSlug = (stdout: string): string | null => {
     : null;
 };
 
+export const parseSyncUpdatedCount = (stdout: string): number => {
+  const parsed = parseJson<{ updated?: unknown[] }>(stdout);
+  return Array.isArray(parsed?.updated) ? parsed.updated.length : 0;
+};
+
 export const parseActivityEvents = (stdout: string): ActivityEvent[] =>
   normalizeActivityEvents(parseJson<unknown>(stdout));
 

@@ -17,7 +17,6 @@ export const renderTabs = (
   const { state } = facade;
   const { activeCount, history } = partitionOrdersForBoard(
     state.queue?.orders ?? [],
-    state.archivedSlugs,
   );
   const awaitingCount = awaitingInboxFiles(state.inbox?.files).length;
   const incCount = state.incidents.length;

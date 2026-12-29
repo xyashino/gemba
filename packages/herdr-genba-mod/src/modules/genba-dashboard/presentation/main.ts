@@ -26,7 +26,6 @@ import {
   isConnectionBusySending,
 } from '../domain/connection-fsm.ts';
 import type { DashboardTarget, OrderItem } from '../domain/models.ts';
-import { createArchivedOrderStorage } from '../integration/archived-storage.ts';
 import { createGenbaClient } from '../integration/genba-client.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
 import { renderActivity } from './activity-view.ts';
@@ -72,16 +71,10 @@ export default class GenbaDashboard extends View {
       openExternalUrl,
     );
     const client = createGenbaClient({ execLocal: exec });
-    this.facade = createDashboardFacade(
-      store,
-      repo,
-      resolveTarget,
-      {
-        client,
-        getMachines: () => readSharedMachines(shared(SHARED_MACHINES_KEY)),
-      },
-      createArchivedOrderStorage(checking),
-    );
+    this.facade = createDashboardFacade(store, repo, resolveTarget, {
+      client,
+      getMachines: () => readSharedMachines(shared(SHARED_MACHINES_KEY)),
+    });
   }
 
   init(_props: unknown, cx: ViewContext): void {

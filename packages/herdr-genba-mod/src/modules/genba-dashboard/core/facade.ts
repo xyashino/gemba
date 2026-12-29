@@ -23,10 +23,6 @@ import type {
   StatsRange,
   StatusFilter,
 } from '../domain/models.ts';
-import {
-  createArchivedOrderStorage,
-  type ArchivedOrderStorage,
-} from '../integration/archived-storage.ts';
 import type { GenbaClient } from '../integration/genba-client.ts';
 import { parseSnapshot } from '../integration/mappers.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
@@ -110,8 +106,6 @@ export type DashboardFacade = {
   selectHistoryPage: (page: number) => void;
   selectStatsRange: (range: StatsRange, notify: () => void) => Promise<void>;
   toggleOrder: (slug: string, notify: () => void) => Promise<void>;
-  archiveOrder: (slug: string) => void;
-  unarchiveOrder: (slug: string) => void;
   selectInboxPath: (path: string) => void;
   armConfirm: (key: string | null) => void;
   openNewOrder: () => void;
@@ -159,7 +153,6 @@ export const createDashboardFacade = (
   repo: DashboardRepository,
   resolveTarget: () => DashboardTarget,
   options: FacadeOptions | EventsLoopDeps = {},
-  archivedStorage: ArchivedOrderStorage = createArchivedOrderStorage(),
 ): DashboardFacade => {
   const opts: FacadeOptions =
     'client' in options ||
@@ -189,6 +182,9 @@ export const createDashboardFacade = (
     getSnapshotSupported: () => snapshotSupported,
     setSnapshotSupported: (next) => {
       snapshotSupported = next;
+    },
+    markPendingRefresh: () => {
+      pendingRefresh = true;
     },
     clearPendingRefresh: () => {
       pendingRefresh = false;
@@ -554,8 +550,6 @@ export const createDashboardFacade = (
     await refreshDashboard(store, repo, notify, refreshOpts, runtime);
   };
 
-  store.state.archivedSlugs = archivedStorage.load(currentTarget());
-
   return {
     get state() {
       return store.state;
@@ -601,9 +595,6 @@ export const createDashboardFacade = (
         machine: target.machine ?? null,
         cwd: target.cwd ?? null,
       };
-      store.state.archivedSlugs = archivedStorage.load(
-        store.state.selectedTarget,
-      );
       store.state.targetPickerOpen = false;
       store.state.page = 0;
       store.state.selectedSlug = null;
@@ -622,6 +613,7 @@ export const createDashboardFacade = (
       store.state.version = null;
       store.state.lastEventSeq = null;
       store.state.lastChecksAt = null;
+      store.state.lastSyncAt = null;
       store.state.prPreview = null;
       store.state.connection = transitionConnection(store.state.connection, {
         type: 'disconnect',
@@ -687,26 +679,6 @@ export const createDashboardFacade = (
       } else {
         notify();
       }
-    },
-    archiveOrder: (slug) => {
-      if (store.state.archivedSlugs.includes(slug)) return;
-      store.state.archivedSlugs = [...store.state.archivedSlugs, slug];
-      if (store.state.selectedSlug === slug) {
-        store.state.selectedSlug = null;
-      }
-      store.state.confirmKey = null;
-      archivedStorage.save(currentTarget(), store.state.archivedSlugs);
-    },
-    unarchiveOrder: (slug) => {
-      if (!store.state.archivedSlugs.includes(slug)) return;
-      store.state.archivedSlugs = store.state.archivedSlugs.filter(
-        (item) => item !== slug,
-      );
-      if (store.state.selectedSlug === slug) {
-        store.state.selectedSlug = null;
-      }
-      store.state.confirmKey = null;
-      archivedStorage.save(currentTarget(), store.state.archivedSlugs);
     },
     selectInboxPath: (path) => {
       store.state.selectedInboxPath =

@@ -277,8 +277,6 @@ const renderKanbanCard = (
   const canPreview =
     Boolean(order.prNumber) &&
     (order.status === 'delivered' || order.status === 'blocked');
-  const canArchive = order.status === 'delivered';
-
   return v_flex()
     .id(`order-${order.slug}`)
     .w_full()
@@ -378,16 +376,6 @@ const renderKanbanCard = (
           ),
         )
         .child(div().flex_1())
-        .when(canArchive, (el) =>
-          el.child(
-            button(`card-archive-${order.slug}`, 'Archive', p, (e, cx) => {
-              e?.stop_propagation?.();
-              cx.stop_propagation();
-              facade.archiveOrder(order.slug);
-              cx.notify();
-            }),
-          ),
-        )
         .when(canPreview, (el) =>
           el.child(
             button(
@@ -420,7 +408,6 @@ const renderSelectedDetail = (
     order.status === 'running' ||
     order.status === 'blocked';
   const canRebase = order.status === 'delivered' && Boolean(order.prNumber);
-  const canArchive = order.status === 'delivered';
   const canPreview =
     Boolean(order.prNumber) &&
     (order.status === 'delivered' || order.status === 'blocked');
@@ -508,14 +495,6 @@ const renderSelectedDetail = (
           ),
         )
         .child(div().flex_1())
-        .when(canArchive, (row) =>
-          row.child(
-            button(`archive-${order.slug}`, 'Archive', p, (_e, cx) => {
-              facade.archiveOrder(order.slug);
-              cx.notify();
-            }),
-          ),
-        )
         .when(canPreview, (row) =>
           row.child(
             button(`preview-pr-${order.slug}`, 'Preview PR', p, (_e, cx) =>
@@ -637,7 +616,7 @@ export const renderQueue = (
   const { machine } = facade.target();
   const orders = state.queue?.orders ?? [];
   const cells = state.queue?.cells ?? [];
-  const { columns } = partitionOrdersForBoard(orders, state.archivedSlugs);
+  const { columns } = partitionOrdersForBoard(orders);
   const awaitingFiles = awaitingInboxFiles(state.inbox?.files);
   const readyAwaitingFiles = awaitingFiles.filter((f) => f.state === 'ready');
   const selectedOrder = state.selectedSlug

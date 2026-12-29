@@ -10,6 +10,7 @@ import {
   EVENTS_WAIT_EXEC_BUFFER_MS,
   PR_ACTION_TIMEOUT_MS,
   PR_REBASE_TIMEOUT_MS,
+  PR_SYNC_TIMEOUT_MS,
   PULL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
 import type {
@@ -26,6 +27,7 @@ export type DashboardRepository = {
   getIncidents: () => Promise<ExecResult | null>;
   getStats: (range: StatsRange) => Promise<ExecResult | null>;
   getChecks: () => Promise<ExecResult | null>;
+  syncPrs: () => Promise<ExecResult | null>;
   getActivity: (limit?: number) => Promise<ExecResult | null>;
   getSnapshot: (opts: SnapshotOptions) => Promise<ExecResult>;
   waitEvents: (sinceSeq: number, timeoutMs: number) => Promise<ExecResult>;
@@ -58,6 +60,8 @@ export const createDashboardRepository = (
       ).catch(() => null),
     getChecks: () =>
       runGenba(['checks', '--json'], CHECKS_TIMEOUT_MS).catch(() => null),
+    syncPrs: () =>
+      runGenba(['sync', '--json'], PR_SYNC_TIMEOUT_MS).catch(() => null),
     getActivity: (limit = ACTIVITY_LIMIT) =>
       runGenba(['watch', '--once', '--limit', String(limit), '--json']).catch(
         () => null,

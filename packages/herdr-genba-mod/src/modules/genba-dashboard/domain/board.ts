@@ -21,11 +21,16 @@ const isKanbanColumn = (status: string): status is KanbanColumnId =>
   status === 'blocked' ||
   status === 'delivered';
 
+export const hasOpenPr = (
+  order: Pick<OrderItem, 'prNumber' | 'prOutcome'>,
+): boolean =>
+  typeof order.prNumber === 'number' &&
+  order.prNumber > 0 &&
+  (order.prOutcome === undefined || order.prOutcome === 'open');
+
 export const partitionOrdersForBoard = (
   orders: readonly OrderItem[],
-  archivedSlugs: readonly string[] = [],
 ): BoardPartition => {
-  const archivedSet = new Set(archivedSlugs);
   const columns: Record<KanbanColumnId, OrderItem[]> = {
     queued: [],
     running: [],
@@ -38,8 +43,13 @@ export const partitionOrdersForBoard = (
   for (let i = orders.length - 1; i >= 0; i -= 1) {
     const order = orders[i];
     if (!order) continue;
-    if (order.status === 'delivered' && archivedSet.has(order.slug)) {
-      history.push(order);
+    if (order.status === 'delivered') {
+      if (hasOpenPr(order)) {
+        columns.delivered.push(order);
+        activeCount += 1;
+      } else {
+        history.push(order);
+      }
     } else if (isKanbanColumn(order.status)) {
       columns[order.status].push(order);
       activeCount += 1;
