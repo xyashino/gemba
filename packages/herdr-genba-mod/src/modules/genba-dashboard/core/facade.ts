@@ -183,6 +183,9 @@ export const createDashboardFacade = (
     setSnapshotSupported: (next) => {
       snapshotSupported = next;
     },
+    markPendingRefresh: () => {
+      pendingRefresh = true;
+    },
     clearPendingRefresh: () => {
       pendingRefresh = false;
     },
@@ -610,6 +613,7 @@ export const createDashboardFacade = (
       store.state.version = null;
       store.state.lastEventSeq = null;
       store.state.lastChecksAt = null;
+      store.state.lastSyncAt = null;
       store.state.prPreview = null;
       store.state.connection = transitionConnection(store.state.connection, {
         type: 'disconnect',
@@ -668,6 +672,7 @@ export const createDashboardFacade = (
     toggleOrder: async (slug, notify) => {
       const next = store.state.selectedSlug === slug ? null : slug;
       store.state.selectedSlug = next;
+      store.state.selectedInboxPath = null;
       store.state.confirmKey = null;
       if (next) {
         await loadOrderDetail(store, repo, next, notify);
@@ -676,7 +681,12 @@ export const createDashboardFacade = (
       }
     },
     selectInboxPath: (path) => {
-      store.state.selectedInboxPath = path;
+      store.state.selectedInboxPath =
+        store.state.selectedInboxPath === path ? null : path;
+      if (store.state.selectedInboxPath) {
+        store.state.selectedSlug = null;
+      }
+      store.state.confirmKey = null;
     },
     armConfirm: (key) => {
       store.state.confirmKey = key;

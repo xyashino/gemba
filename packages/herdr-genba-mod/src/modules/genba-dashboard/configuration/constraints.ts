@@ -1,6 +1,7 @@
 export const REFRESH_MS = 10000;
 export const FALLBACK_REFRESH_MS = 30000;
 export const CHECKS_REFRESH_MS = 30000;
+export const PR_SYNC_REFRESH_MS = 30000;
 export const ACTIVITY_REFRESH_MS = 3000;
 export const VISIBILITY_PAUSE_MS = 5000;
 export const RECONNECT_BACKOFF_MS = 2000;
@@ -14,6 +15,7 @@ export const EVENTS_WAIT_IDLE_MS = 1000;
 export const ACTIVITY_LIMIT = 50;
 export const DEFAULT_TIMEOUT_MS = 15000;
 export const CHECKS_TIMEOUT_MS = 20000;
+export const PR_SYNC_TIMEOUT_MS = 20000;
 export const PULL_TIMEOUT_MS = 30000;
 export const PR_ACTION_TIMEOUT_MS = 30000;
 export const PR_REBASE_TIMEOUT_MS = 60000;
@@ -42,6 +44,7 @@ export const KANBAN_COLUMNS = [
 
 export const HISTORY_FILTERS = [
   'all',
+  'delivered',
   'merged',
   'closed',
   'cancelled',
@@ -60,7 +63,6 @@ export const TABS = [
   { id: 'queue', label: 'Queue' },
   { id: 'history', label: 'History' },
   { id: 'activity', label: 'Live' },
-  { id: 'inbox', label: 'Inbox' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'stats', label: 'Stats' },
 ] as const;

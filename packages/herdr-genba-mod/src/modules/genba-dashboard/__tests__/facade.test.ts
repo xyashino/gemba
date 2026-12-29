@@ -88,6 +88,9 @@ const createMockRepo = (
   getIncidents: vi.fn(async () => ok([])),
   getStats: vi.fn(async () => ok({ totals: { orders: 1, jobs: 2 } })),
   getChecks: vi.fn(async () => ok([{ slug: 'add-feature', state: 'passing' }])),
+  syncPrs: vi.fn(async () =>
+    ok({ updated: [], open: [], stacked: [], skipped: [] }),
+  ),
   getActivity: vi.fn(async () => ok([])),
   getSnapshot: vi.fn(async () => ok(snapshotPayload())),
   waitEvents: vi.fn(async () => ok({ seq: 1, timedOut: true, events: [] })),
@@ -303,11 +306,13 @@ describe('dashboard facade', () => {
 
     await facade.refresh(notify);
     await facade.toggleOrder('old-order', notify);
+    expect(facade.state.selectedSlug).toBe('old-order');
+    expect(facade.state.orderDetails['old-order']).toBeDefined();
+
     facade.selectInboxPath('orders/old.md');
     facade.toggleTargetPicker();
 
-    expect(facade.state.selectedSlug).toBe('old-order');
-    expect(facade.state.orderDetails['old-order']).toBeDefined();
+    expect(facade.state.selectedSlug).toBeNull();
     expect(facade.state.selectedInboxPath).toBe('orders/old.md');
     expect(facade.state.targetPickerOpen).toBe(true);
 
@@ -1029,5 +1034,129 @@ describe('dashboard facade', () => {
       machine: 'vps-1',
       cwd: '/srv/a',
     });
+  });
+
+  it('auto-syncs open delivered PRs on refresh and reloads snapshot when PRs merge', async () => {
+    const store = createDashboardStore();
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 1,
+            queue: {
+              desired: 2,
+              cells: [{ cellId: 'cell-1', state: 'idle' }],
+              orders: [
+                {
+                  slug: 'add-feature',
+                  status: 'delivered',
+                  prNumber: 42,
+                  prOutcome: 'open',
+                },
+              ],
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 2,
+            queue: {
+              desired: 2,
+              cells: [{ cellId: 'cell-1', state: 'idle' }],
+              orders: [
+                {
+                  slug: 'add-feature',
+                  status: 'merged',
+                  prNumber: 42,
+                  prOutcome: 'merged',
+                },
+              ],
+            },
+          }),
+        ),
+      );
+    const syncPrs = vi
+      .fn<DashboardRepository['syncPrs']>()
+      .mockResolvedValueOnce(
+        ok({
+          updated: [{ slug: 'add-feature', status: 'merged' }],
+          open: [],
+          stacked: [],
+          skipped: [],
+        }),
+      );
+    const repo = createMockRepo({ getSnapshot, syncPrs });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    await flushMicrotasks();
+
+    expect(syncPrs).toHaveBeenCalledTimes(1);
+    expect(getSnapshot).toHaveBeenCalledTimes(2);
+    expect(facade.state.queue?.orders?.[0]?.status).toBe('merged');
+  });
+
+  it('skips PR sync when no delivered order has an open PR', async () => {
+    const store = createDashboardStore();
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 1,
+            queue: {
+              desired: 1,
+              cells: [],
+              orders: [
+                { slug: 'local-only', status: 'delivered', prNumber: null },
+                { slug: 'already-merged', status: 'merged', prNumber: 7 },
+              ],
+            },
+          }),
+        ),
+      );
+    const syncPrs = vi.fn<DashboardRepository['syncPrs']>(async () =>
+      ok({ updated: [], open: [], stacked: [], skipped: [] }),
+    );
+    const repo = createMockRepo({ getSnapshot, syncPrs });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    await flushMicrotasks();
+
+    expect(syncPrs).not.toHaveBeenCalled();
+  });
+
+  it('keeps only one detail panel selected between orders and inbox files', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    facade.selectInboxPath('orders/next.md');
+    expect(facade.state.selectedInboxPath).toBe('orders/next.md');
+    expect(facade.state.selectedSlug).toBeNull();
+
+    await facade.toggleOrder('add-feature', () => {});
+    expect(facade.state.selectedSlug).toBe('add-feature');
+    expect(facade.state.selectedInboxPath).toBeNull();
+
+    facade.selectInboxPath('orders/next.md');
+    expect(facade.state.selectedInboxPath).toBe('orders/next.md');
+    expect(facade.state.selectedSlug).toBeNull();
+
+    facade.selectInboxPath('orders/next.md');
+    expect(facade.state.selectedInboxPath).toBeNull();
   });
 });

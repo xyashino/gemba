@@ -1,4 +1,11 @@
-import type { HistoryFilter, KanbanColumnId, OrderItem } from './models.ts';
+import { sortInboxFiles } from './format.ts';
+import type {
+  CellSummary,
+  HistoryFilter,
+  InboxFile,
+  KanbanColumnId,
+  OrderItem,
+} from './models.ts';
 
 const HISTORY_STATUS_SET = new Set<string>(['merged', 'closed', 'cancelled']);
 
@@ -13,6 +20,13 @@ const isKanbanColumn = (status: string): status is KanbanColumnId =>
   status === 'running' ||
   status === 'blocked' ||
   status === 'delivered';
+
+export const hasOpenPr = (
+  order: Pick<OrderItem, 'prNumber' | 'prOutcome'>,
+): boolean =>
+  typeof order.prNumber === 'number' &&
+  order.prNumber > 0 &&
+  (order.prOutcome === undefined || order.prOutcome === 'open');
 
 export const partitionOrdersForBoard = (
   orders: readonly OrderItem[],
@@ -29,7 +43,14 @@ export const partitionOrdersForBoard = (
   for (let i = orders.length - 1; i >= 0; i -= 1) {
     const order = orders[i];
     if (!order) continue;
-    if (isKanbanColumn(order.status)) {
+    if (order.status === 'delivered') {
+      if (hasOpenPr(order)) {
+        columns.delivered.push(order);
+        activeCount += 1;
+      } else {
+        history.push(order);
+      }
+    } else if (isKanbanColumn(order.status)) {
       columns[order.status].push(order);
       activeCount += 1;
     } else if (HISTORY_STATUS_SET.has(order.status)) {
@@ -47,3 +68,19 @@ export const filterHistoryOrders = (
   filter === 'all'
     ? history.slice()
     : history.filter((order) => order.status === filter);
+
+export const awaitingInboxFiles = (
+  files: readonly InboxFile[] | undefined,
+): InboxFile[] =>
+  sortInboxFiles((files ?? []).filter((file) => file.state !== 'known'));
+
+export const queuedAwaitingLabel = (
+  order: Pick<OrderItem, 'waitingOn'>,
+  cells: readonly CellSummary[] | undefined,
+): string => {
+  if (order.waitingOn) {
+    return `waiting on ${order.waitingOn.slug} (${order.waitingOn.status})`;
+  }
+  const hasIdleCell = (cells ?? []).some((cell) => cell.state === 'idle');
+  return hasIdleCell ? 'awaiting' : 'awaiting cell';
+};

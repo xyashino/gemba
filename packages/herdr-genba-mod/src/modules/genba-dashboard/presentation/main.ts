@@ -31,7 +31,6 @@ import { createDashboardRepository } from '../integration/repository.ts';
 import { renderActivity } from './activity-view.ts';
 import { renderHeader, renderTargetPopover } from './header.ts';
 import { renderHistory } from './history-view.ts';
-import { renderInbox } from './inbox-view.ts';
 import { renderIncidents } from './incidents-view.ts';
 import { renderNewOrderModal } from './new-order-modal.ts';
 import { renderPrPreview } from './pr-preview-modal.ts';
@@ -370,11 +369,9 @@ export default class GenbaDashboard extends View {
             )
           : state.tab === 'activity'
             ? renderActivity(this.facade, p)
-            : state.tab === 'inbox'
-              ? renderInbox(this.facade, p)
-              : state.tab === 'incidents'
-                ? renderIncidents(this.facade, p)
-                : renderStats(this.facade, p);
+            : state.tab === 'incidents'
+              ? renderIncidents(this.facade, p)
+              : renderStats(this.facade, p);
 
     return div()
       .relative()

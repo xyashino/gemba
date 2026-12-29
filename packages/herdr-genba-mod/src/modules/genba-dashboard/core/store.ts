@@ -36,6 +36,7 @@ export const createDashboardStore = (): DashboardStore => ({
     lastEventSeq: null,
     targetGeneration: 0,
     lastChecksAt: null,
+    lastSyncAt: null,
     prPreview: null,
     newOrderOpen: false,
     newOrderField: 'title',

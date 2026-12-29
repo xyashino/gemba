@@ -1,8 +1,13 @@
 import {
   ACTIVITY_LIMIT,
   CHECKS_REFRESH_MS,
+  PR_SYNC_REFRESH_MS,
 } from '../../configuration/constraints.ts';
-import { transitionConnection } from '../../domain/connection-fsm.ts';
+import { hasOpenPr } from '../../domain/board.ts';
+import {
+  isConnectionLoading,
+  transitionConnection,
+} from '../../domain/connection-fsm.ts';
 import {
   errorOutputOf,
   isSnapshotUnsupported,
@@ -14,6 +19,7 @@ import {
   parseQueue,
   parseSnapshot,
   parseStats,
+  parseSyncUpdatedCount,
 } from '../../integration/mappers.ts';
 import type { DashboardRepository } from '../../integration/repository.ts';
 import type { DashboardStore } from '../store.ts';
@@ -26,6 +32,7 @@ export type RefreshOptions = {
 export type RefreshRuntime = {
   getSnapshotSupported: () => boolean | null;
   setSnapshotSupported: (supported: boolean | null) => void;
+  markPendingRefresh?: () => void;
   clearPendingRefresh?: () => void;
 };
 
@@ -76,11 +83,53 @@ const scheduleChecksRefresh = (
   });
 };
 
+const hasDeliveredOpenPr = (store: DashboardStore): boolean =>
+  (store.state.queue?.orders ?? []).some(
+    (order) => order.status === 'delivered' && hasOpenPr(order),
+  );
+
+const schedulePrSync = (
+  store: DashboardStore,
+  repo: DashboardRepository,
+  notify: () => void,
+  generation: number,
+  forceSync: boolean,
+  runtime: RefreshRuntime,
+): void => {
+  if (!hasDeliveredOpenPr(store)) return;
+  const now = Date.now();
+  if (
+    !forceSync &&
+    store.state.lastSyncAt !== null &&
+    now - store.state.lastSyncAt < PR_SYNC_REFRESH_MS
+  ) {
+    return;
+  }
+  store.state.lastSyncAt = now;
+  void repo.syncPrs().then((syncRes) => {
+    if (store.state.targetGeneration !== generation) return;
+    if (!syncRes || syncRes.code !== 0) return;
+    if (parseSyncUpdatedCount(syncRes.stdout) <= 0) return;
+    if (isConnectionLoading(store.state.connection) || store.state.busy) {
+      runtime.markPendingRefresh?.();
+      return;
+    }
+    void refreshDashboard(
+      store,
+      repo,
+      notify,
+      { forceSnapshot: true },
+      runtime,
+    );
+  });
+};
+
 const refreshLegacy = async (
   store: DashboardStore,
   repo: DashboardRepository,
   notify: () => void,
   generation: number,
+  runtime: RefreshRuntime,
 ): Promise<void> => {
   const [verRes, queueRes, inboxRes, incRes, statsRes, checksRes] =
     await Promise.all([
@@ -130,6 +179,7 @@ const refreshLegacy = async (
     seq: store.state.lastEventSeq ?? 0,
     activity: 'streaming',
   });
+  schedulePrSync(store, repo, notify, generation, false, runtime);
   if (store.state.selectedSlug) {
     await loadOrderDetail(store, repo, store.state.selectedSlug, notify);
   }
@@ -228,7 +278,7 @@ export const refreshDashboard = async (
   notify();
   try {
     if (runtime.getSnapshotSupported() === false) {
-      await refreshLegacy(store, repo, notify, generation);
+      await refreshLegacy(store, repo, notify, generation, runtime);
       return;
     }
     const res = await repo.getSnapshot({
@@ -241,7 +291,7 @@ export const refreshDashboard = async (
       if (isSnapshotUnsupported(res.code, res.stdout, res.stderr)) {
         runtime.setSnapshotSupported(false);
         store.state.lastEventSeq = null;
-        await refreshLegacy(store, repo, notify, generation);
+        await refreshLegacy(store, repo, notify, generation, runtime);
         return;
       }
       throw new Error(
@@ -279,6 +329,14 @@ export const refreshDashboard = async (
       notify,
       generation,
       Boolean(opts.forceChecks),
+    );
+    schedulePrSync(
+      store,
+      repo,
+      notify,
+      generation,
+      Boolean(opts.forceChecks),
+      runtime,
     );
     if (!parsed.unchanged && store.state.selectedSlug) {
       await loadOrderDetail(store, repo, store.state.selectedSlug, notify);
