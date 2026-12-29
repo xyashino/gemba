@@ -39,4 +39,4 @@ verifiedAt: a3fba28
   - `createTransport` maps fetch failures to `ApiUnreachableError`, non-OK responses to `ApiError(status, type, message)` (falling back to `'unknown'` on non-JSON bodies), and defaults timeout to `120_000ms`.
   - `createCliFactoryClient.events.stream(signal, { since? })` suppresses errors only when `signal.aborted` is true.
   - `createCellFactoryClient` exposes `claim`, `trackRunner`, `recordEvent`, and `completeJob`; `heartbeat` is omitted because no heartbeat route or contract exists in `packages/factory`.
-- Related: [genba snapshot and events wait cursor contract](./20261228-164909-snapshot-and-events-wait.md) and [decision](../../decisions/20261229-170037-contracts-add-snapshot-and-factory-client.md).
+- Related: [factory-client consumers and SSE](./20261229-172500-factory-client-consumers-and-sse.md) and [decision](../../decisions/20261229-170037-contracts-add-snapshot-and-factory-client.md).

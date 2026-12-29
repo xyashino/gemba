@@ -37,8 +37,13 @@ sources:
   - packages/runners/package.json
   - packages/eda/package.json
   - packages/factory/src/adapters/eda/event-bus.adapter.ts
+  - packages/factory-client/package.json
+  - packages/herdr-genba-mod/package.json
   - .genba/memory/decisions/20261220-213800-genba-add-factory-events-outbox.md
-verifiedAt: 5d54aa0
+  - .genba/memory/decisions/20261229-170037-contracts-add-snapshot-and-factory-client.md
+  - .genba/memory/decisions/20261229-174500-genba-clean-cli-and-persist-runs.md
+  - .genba/memory/decisions/20261229-190800-genba-add-pluggable-turso-store-port.md
+verifiedAt: 3905337
 ---
 
 # Architecture and Tooling
@@ -78,10 +83,12 @@ Only `apps/genba` exists; `apps/hub` and `apps/web` are planned ([Migration Plan
 | **0: Kits & OS**     | `packages/os-kit`                                                            | OS primitives & ports: `fs`, `lock`, `pid-file`, `process/spawn`, `process/self`, `clock`, `herdr-workspaces`                                                                                                                                                                          |
 | **0: Kits & OS**     | `packages/forge`                                                           | Unified git + gh/glab client (`createForge` with `markers: { prefix, issueLabel }`; subpaths `client`, `body`, `cli`, `git`, `gh`, `glab`, `detect`, `types`); needs only `@repo/os-kit`                                                                                                 |
 | **0: Kits & OS**     | `packages/runners`                                                         | Headless and interactive runner adapters, `RunnerCatalogPort` (`runtimes`, `models`), `RunnerPort`, `exec`, `pane-exec` (`runPaneSpec`), and `childEnvOf`; needs only `@repo/os-kit` and `zod`                                                                                              |
-| **1: Shared Domain** | `packages/contracts`                                                       | Unified wire schemas (`orders`, `jobs`, `incidents`, `operator`, `factory`, `hub`, `enums`)                                                                                                                                                                                            |
+| **1: Shared Domain** | `packages/contracts`                                                       | Unified wire schemas (`orders`, `jobs`, `incidents`, `operator`, `factory`, `events`, `hub`, `enums`)                                                                                                                                                                                   |
+| **1: Shared Domain** | `packages/factory-client`                                                  | Zero-Node-IO typed Factory HTTP/SSE client (`@repo/factory-client`, subpath exports, no barrel `index.ts`); depends only on `@repo/contracts` and `zod`                                                                                                                                 |
 | **1: Shared Domain** | `packages/line`                                                            | Pure blueprint & shared conventions: `line`, `stations`, `order`, `manifest`, `branch`, `cells`, `runtime-paths`, `timeline`, `memory`, `secrets` (zero IO)                                                                                                                            |
-| **2: Runtimes**      | `packages/factory`                                                         | Local control plane: Hono server (`app.ts`, `start.ts`), `embedded.ts`, Drizzle SQLite store, pure scheduler (`domain/schedule.ts`), procedures, Cell supervisor & cell homes                                                                                                          |
+| **2: Runtimes**      | `packages/factory`                                                         | Local control plane: Hono server (`app.ts`, `start.ts`), `embedded.ts`, async `StorePort` (SQLite + optional Turso/libsql adapters, `store-push`), pure scheduler (`domain/schedule.ts`), procedures, Cell supervisor & cell homes                                                        |
 | **2: Runtimes**      | `packages/cell`                                                            | Worker runtime: Cell loop, worktree lifecycle & changeover hooks, stations (`operator`, `inspection`, `mechanic`, `deliver`, `escalate`, `memory`), `ROLE.md` guards, adapters, git and gh/glab PR/andon via `@repo/forge`, runners via `@repo/runners`, read-only `@repo/cell/probes` |
+| **2: UI Mods**       | `packages/herdr-genba-mod`                                                 | Embedded `herdr-app` mods (`genba-auto-rename`, `genba-dashboard`, `sheet-side-genba`, `sheet-tabs-genba`); uses `@repo/factory-client`                                                                                                                                                |
 | **Tooling**          | `packages/nitpick`, `packages/oxlint-config`, `packages/typescript-config` | Optional AI rules/skills checker (never imported by `apps/genba`, `factory`, or `cell`) and shared configs                                                                                                                                                                             |
 
 ## Package Dependency Graph & Forbidden Edges
@@ -150,7 +157,8 @@ packages/factory/src/
 │   ├── auth/               # token-auth.adapter.ts
 │   ├── eda/                # event-bus.adapter.ts (@repo/eda + SQLite outbox)
 │   ├── memory/             # event-bus.adapter.ts (in-memory EventBus)
-│   ├── sqlite/             # store.ts
+│   ├── sqlite/             # store.ts (default local SQLite StorePort)
+│   ├── turso/              # store.ts, push.ts (optional libsql/Turso StorePort + idempotent push)
 │   └── hono/               # routes, middlewares, error-handlers
 ├── bootstrap/              # transport.ts: createFactoryCore() + createTransport() composition root
 ├── config.ts               # Limits and timings
@@ -170,11 +178,10 @@ packages/factory/src/
 packages/cell/src/
 ├── domain/                 # Role parsing, guidance, memory check, pr-body, pr-template, quota
 ├── builtin/                # Built-in ROLE.md templates (builder, doctor, kaizen, mechanic, planner)
-├── ports/                  # git, forge, operator, loopback-api
+├── ports/                  # git, forge, operator
 ├── adapters/
 │   ├── forge/              # gh / glab router + auth/PR probes
-│   ├── operator-endpoint/  # per-job loopback server for `genba operator`
-│   └── http/               # loopback-api client talking to Factory
+│   └── operator-endpoint/  # per-job loopback server for `genba operator`
 ├── runtime/
 │   ├── loop.ts             # Claim -> run -> archive -> report
 │   ├── worktree.ts         # Order worktree lifecycle & changeover hooks
@@ -199,11 +206,11 @@ apps/genba/src/
 ├── builtin/                # Embedded line templates: lines/*.yml (`with { type: 'text' }`)
 ├── domain/                 # detect-project.ts, exit-codes.ts
 ├── operator/               # `genba operator <verb>` zero-state client + exit mapping
-├── standalone/             # `genba run --once` and `genba rebase` wiring (@repo/factory/embedded + @repo/cell)
+├── standalone/             # `genba order run --once`, `pr rebase`, `memory consolidate`, `store push` wiring
 ├── cli/
-│   ├── commands/           # checks, clean, daemon, doctor, incidents, init, orders, sync, test, update, watch-full
-│   ├── services/           # cleaner, concurrency, doctor-probes, factory-queries, orders-reader, timeline-reader
-│   ├── context.ts, daemon-link.ts, main.ts, output.ts
+│   ├── commands/           # checks, clean, config, daemon, doctor, endpoint, herdr, incidents, init, orders, pr, stats, sync, test, tunnel, update, watch-full
+│   ├── services/           # cleaner, concurrency, doctor-probes, factory-queries, issue-orders-sync, issue-poller, orders-publish, orders-reader, timeline-reader, tunnel-cache, tunnel-manager
+│   ├── commands-registry.ts, context.ts, daemon-link.ts, main.ts, output.ts
 └── bin.ts                  # Dynamic `await import(...)` dispatch keeping `genba operator` light
 ```
 
@@ -234,5 +241,7 @@ apps/genba/src/
 - Binary embeds `git rev-parse HEAD` as `GENBA_BUILD_COMMIT` and checkout root as `GENBA_SOURCE_DIR` (`apps/genba/package.json`).
 - Release workflow (`.github/workflows/release.yml`) triggers on `v*` tags (dry-run on `workflow_dispatch`), builds `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, and `windows-x64.exe` with Bun 1.4.4, defines `GENBA_SOURCE_DIR=""` (no CI checkout path), smoke-checks native targets (`--help`), and publishes binaries with two-space `SHA256SUMS` matching `scripts/install-release.sh` (which installs POSIX targets: `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`).
 - `@repo/genba#build` sets `cache: false` in `turbo.json`: [keep it uncached](../notes/build/genba-build-uncached.md) so unchanged-tree commits do not replay old stamp.
-- `genba update [--repo <path>] [--force] [--no-restart]` runs `git pull --ff-only`, `bun install --frozen-lockfile`, `bun run build` in checkout (`--repo`, else `GENBA_REPO`, else `GENBA_SOURCE_DIR`), then atomically replaces binary via `<target>.new`.
+- `genba update [--check] [--json] [--repo <path>] [--force] [--no-restart]` updates from GitHub Releases when `repo === undefined && sourceDir === null` (verifies `SHA256SUMS`; Windows swaps via `<target>.old`), or runs `git pull --ff-only`, `bun install --frozen-lockfile`, `bun run build` in a local checkout (`--repo`, else `GENBA_REPO`, else `GENBA_SOURCE_DIR`), then atomically replaces binary via `<target>.new`.
 - Refuses source run, dirty checkout, or non-`main` branch (`--force` overrides branch and forces rebuild when `HEAD` matches). Idle daemon restarts at saved cell count; busy cells keep old daemon unless `--force`.
+- `.gitignore` does not ignore `*.bun-build`; check `git status` for stray Bun compile artifacts in `apps/genba/` before committing.
+- `repo/no-comments` is currently `'off'` in `packages/oxlint-config/base.ts` ([rule quirks](../notes/lint/20261228-171201-repo-no-comments-rule.md)).

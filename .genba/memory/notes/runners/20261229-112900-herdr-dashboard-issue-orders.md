@@ -9,7 +9,6 @@ sources:
   - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/mappers.ts
   - packages/herdr-genba-mod/src/modules/genba-dashboard/core/actions/new-order.ts
   - packages/herdr-genba-mod/src/modules/genba-dashboard/core/actions/order-actions.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/inbox-view.ts
   - .genba/memory/decisions/20261229-112224-runners-update-dashboard-issue-orders.md
 verifiedAt: 8bda2a4
 ---

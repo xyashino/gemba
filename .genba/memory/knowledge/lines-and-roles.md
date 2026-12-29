@@ -76,7 +76,8 @@ sources:
   - .genba/memory/decisions/20261227-162442-runners-add-herdr-keep-recovery.md
   - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
   - .genba/memory/decisions/20261227-164611-runners-add-model-pricing-table.md
-verifiedAt: 081d9fa
+  - .genba/memory/decisions/20261229-174500-genba-clean-cli-and-persist-runs.md
+verifiedAt: 3905337
 ---
 # Lines, Roles, and Cell Runtime
 
@@ -99,8 +100,8 @@ Target repos own `.genba/config.json` and `.genba/lines/<name>.yml`; `.genba/rol
 
 CLI versioning & migration:
 - `genba --version` / `-v`: prints `GENBA_VERSION` (embedded from `apps/genba/package.json` at build time, `dev` in source mode) plus 7-char `GENBA_BUILD_COMMIT` when built.
-- `genba doctor`: reports `version` check and `config` check; warns when raw `.genba/config.json` has `configVersion < CONFIG_VERSION` with `genba config migrate` hint.
-- `genba config migrate [--dry-run] [--json]`: runs `migrateManifestConfig` + `parseRepoManifest` and rewrites `.genba/config.json` idempotently when outdated.
+- `genba doctor`: reports `version` check and `config` check; warns when raw `.genba/config.json` has `configVersion < CONFIG_VERSION` with `genba doctor --fix` hint.
+- `genba doctor --fix [--dry-run]`: runs `migrateManifestConfig` + `parseRepoManifest` and rewrites `.genba/config.json` idempotently when outdated.
 
 ## Template Lines & Line Format
 
@@ -155,6 +156,7 @@ Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit cod
 - Agent status, blocked detection & silent-idle nudge: `RunSpec.onStatus` emits deduplicated `(status, turn, msg)` transitions (`working`, `idle`, `done`, `blocked`, `error`) from `herdr-core` (`events.subscribe`, snapshot sync, `terminal.get` fallback; forwarded by `routing.ts`, ignored by `headless.ts`). `station-operator.ts` logs redacted `agent status` notes via `job.note`, rebinds the callback on warm retries via `WarmSession.setStatusHandler`, debounces `blocked` for `BLOCKED_DEBOUNCE_MS = 3_000` (cancelled if status leaves `blocked` or report is accepted), and races it in `ProcessEnd`/`raceEnd`/`runTracked`. On sustained `blocked`, warm sessions abort before reading `step.log` so `terminal.read` (`lines: 500`) captures the screen tail: `turn === 0` returns `env_error` (skips Mechanic) and `turn > 0` returns `blocked` (Draft PR + Andon handoff), both with redacted tail. For silent `idle`/`done` with `turn > 0` and no accepted report, `createStatusObserver` waits `IDLE_NUDGE_SETTLE_MS = 5_000` (cancelled on status change or accept) and sends at most `MAX_IDLE_NUDGES = 1` reminder via `runner.send` (`{ ifStatus: 'idle' }` for `idle`, plain `send` for `done`; [hc send --if quirk](../notes/runners/hc-send-if-status.md)), logging `agent idle nudge`. A second silent `idle`/`done` after another settle delay resolves `silent_idle` in `ProcessEnd`/`raceEnd`/`runTracked`, aborts warm sessions before reading `step.log`, and returns `failed` with redacted tail.
 - Warm retries: `loop.ts` owns `WarmSessionHolder` lifecycle (`context.ts`, `MAX_WARM_RETRIES = 2`), parking live sessions across `inspection` stations and tearing down before a different order, different operator station, `mechanic`, `deliver`, `escalate`, stop signal, or loop exit. `station-operator.ts` tracks `WarmSession.lastStatus` and reuses an eligible session (same order/station/runner/model/profile/permission, non-empty feedback, under cap) without logging raw feedback text: when `lastStatus === 'idle'`, it tries `send(..., { ifStatus: 'idle' })` first to skip `interrupt`; if rejected or status is not `idle`, it falls back to `interrupt` + plain `send`; absent/`false` `send` or hitting the cap falls back to cold `abort` + `start`. `headless.ts` stays cold-only.
 - `genba watch --full [--clear] [--cell <name>] [--order <slug>]` replays saved Cell entries then streams live (no daemon needed). `--clear` emits `\x1b[2J\x1b[3J\x1b[H` before the header only on a TTY; `logsCommandOf` passes it for `herdr` `logs` tabs, and `genba watch --clear` without `--full` is rejected.
+- `genba herdr install-mod [--home <dir>] [--layout <name>] [--sidebar] [--dry-run] [--json]` installs embedded `herdr-app` mods (`genba-auto-rename`, `genba-dashboard`, and with `--sidebar`, `sheet-side-genba` / `sheet-tabs-genba`). `genba-dashboard` uses `@repo/factory-client` over `genba tunnel` with legacy CLI polling removed ([slim architecture note](../notes/runners/20261229-183800-herdr-dashboard-slim-architecture.md)).
 - `archive()` copies `.cell/<station>/` and hook logs (excluding `*.sh*`, secrets redacted, mode `0o600`) to `.genba-local/runs/<orderId>/<stationId>/<jobId>/` best-effort per directory and per file before reporting or aborting (`loop.ts`). Missing `step.log` and `gate.log` are skipped silently; other read/write errors record an `archive failed` timeline note and continue. Unexpected errors and aborts (`CellStopped` or aborted signal) with a non-empty message also write redacted `error.txt` (`0o600`).
 - On delivery or escalation, Cell writes `.genba-local/runs/<orderId>/summary.md` (order, report, commit message up to 2000 chars redacted, and `failures.log` notes).
 

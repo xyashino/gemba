@@ -6,13 +6,13 @@ sources:
   - packages/factory/src/adapters/turso/store.ts
   - packages/factory/src/adapters/turso/push.ts
   - packages/factory/src/bootstrap/transport.ts
-  - packages/factory/src/db/migrations/0008_multi_vps_targeting.sql
+  - packages/factory/src/db/migrations/0009_multi_vps_targeting.sql
   - apps/genba/src/standalone/store-push.ts
 paths:
   - packages/factory/src/application/ports/store.port.ts
   - packages/factory/src/adapters/turso/**
   - packages/factory/src/bootstrap/transport.ts
-  - packages/factory/src/db/migrations/0008_multi_vps_targeting.sql
+  - packages/factory/src/db/migrations/0009_multi_vps_targeting.sql
   - apps/genba/src/standalone/store-push.ts
 verifiedAt: a9b9202
 ---

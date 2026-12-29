@@ -19,7 +19,7 @@ verifiedAt: 19458be
 # herdr genba-dashboard slim architecture without legacy fallbacks
 
 - Legacy CLI polling paths removed: `core/actions/events-loop.ts`, `ACTIVITY_REFRESH_MS`, `EVENTS_WAIT_*`, `refreshLegacy`, `refreshActivity`, and `snapshotSupported` gating.
-  - Supersedes legacy polling details in [live activity note](./20261228-112417-herdr-dashboard-live-activity.md) and [snapshot/events-wait note](./20261228-165921-herdr-dashboard-snapshot-events-wait.md).
+  - Supersedes legacy polling details in [live activity note](./20261228-112417-herdr-dashboard-live-activity.md).
   - `activity` tab click in `presentation/tabs.ts` now calls `facade.refresh(notify, { forceSnapshot: true })`.
 - `integration/repository.ts` keeps only local CLI/git/forge calls (`getChecks`, `syncPrs`, `getOrderDetail`, `getPrView`, `mergePr`, `rebasePr`, `pullRepo`, `openUrl`); `getSnapshot` returns `{ code: 2, stdout: '', stderr: 'snapshot removed' }`.
 - `isUnsupportedCommand` is inlined in `integration/genba-client.ts` strictly for `genba tunnel` capability probing.

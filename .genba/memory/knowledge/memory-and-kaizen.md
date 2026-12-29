@@ -25,8 +25,13 @@ sources:
   - apps/genba/src/cli/services/doctor-probes.ts
   - .genba/memory/decisions/20261214-200833-genba-replace-dream-with-memory-flags.md
   - .genba/memory/decisions/20261219-231635-genba-run-kaizen-before-pr-create.md
+  - apps/genba/src/standalone/memory-consolidate.ts
+  - apps/genba/src/builtin/lines/memory-consolidate.yml
+  - packages/cell/src/builtin/roles/builtin/consolidator/ROLE.md
   - .genba/memory/decisions/20261220-115847-genba-add-config-versioning.md
-verifiedAt: fa6c61e
+  - .genba/memory/decisions/20261227-153640-genba-make-kaizen-append-only.md
+  - .genba/memory/decisions/20261228-110500-genba-add-memory-consolidate.md
+verifiedAt: 3905337
 ---
 # Memory and Kaizen
 
@@ -58,7 +63,8 @@ See [Index](./index.md) and [Lines, Roles, and Cell Runtime](./lines-and-roles.m
 
 - `runMemoryAutoUpdate` (`station-memory.ts`) runs the `kaizen` operator (`manifest.operators.kaizen ?? DEFAULT_OPERATORS.kaizen`) in the order worktree during `runDeliverStation` only when `deliversOf(job)` is `true` and `deliver.to === 'new-pr'`, after template validation, initial outgoing secret scan, and order file removal.
 - Inputs: order title/body, changed paths, `failures.log` entries, potentially stale memory pages (`matchingMemoryPages`), and full diff since `workspace.baseSha`.
-- Built-in `kaizen` (`packages/cell/src/builtin/roles/builtin/kaizen/ROLE.md`) sets `requireDiff: false` and `allowPaths: ['.genba/memory/**']` — trivial changes finish without edits.
+- Built-in `kaizen` (`packages/cell/src/builtin/roles/builtin/kaizen/ROLE.md`) is append-only (`appendOnly: true`, `requireDiff: false`, allows only `.genba/memory/notes/**` and `.genba/memory/decisions/**`, forbids `knowledge/**`) — trivial changes finish without edits ([append-only kaizen note](../notes/memory/20261227-155000-kaizen-append-only.md)).
+- `genba memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]` runs a single-writer `consolidator` line off `baseRef` to compile unconsolidated `notes/` and `decisions/` into `knowledge/`, bump `verifiedAt`, and fix broken/superseded sources (never edits `decisions/`; skips nested `kaizen` via `skipMemoryAutoUpdate`) ([memory consolidate note](../notes/memory/20261228-111409-memory-consolidate.md)).
 - Edits are committed on the same order branch (`docs(memory): update repo memory`). If `kaizen` blocks, fails, or hits `env_error`, `runMemoryAutoUpdate` resets the worktree to `beforeSha`, discards changes, and delivers the PR with a warning.
 - `runDeliverStation` records `beforeMemorySha`, re-runs `outgoingFindings` on commits added by `kaizen` before `pushBranch`, and rolls back (`resetHard` + `discardChanges`) to `beforeMemorySha` if that scan, `pushBranch`, or `publishPr` fails (only when `kaizen` produced a commit).
 
@@ -69,7 +75,7 @@ See [Index](./index.md) and [Lines, Roles, and Cell Runtime](./lines-and-roles.m
   - Missing `title`/`summary`/`sources` on `knowledge/` or `notes/`, or missing `summary`/`why` on `decisions/`, fail.
   - Non-repo `sources` (URLs, PR numbers, `.genba-local/`, missing files) on `knowledge/` or `notes/` fail (historical `decisions/` are exempt).
   - `knowledge/` or `notes/` pages citing a `decisions/` record replaced via `supersedes` fail.
-  - `doctor` warns when `git diff --stat <verifiedAt>..HEAD -- <paths>` is non-empty.
+  - `doctor` warns when `git diff --stat <verifiedAt>..HEAD -- <paths>` is non-empty (suggesting `genba memory consolidate`).
 - Pitfalls:
   - `doctor` silently skips staleness if `git diff <verifiedAt>..HEAD` fails — set `verifiedAt` to a commit reachable on base (`git merge-base --is-ancestor <sha> origin/main`).
   - `parseMemoryPage` uses YAML `failsafe` schema (`packages/line/src/memory.ts`) so all-digit short SHAs keep leading zeros.

@@ -6,7 +6,6 @@ sources:
   - packages/cell/src/runtime/deps.ts
   - packages/cell/src/runtime/main.ts
   - apps/genba/src/cli/daemon-link.ts
-  - apps/genba/src/cli/commands/snapshot.ts
   - apps/genba/src/cli/services/factory-queries.ts
   - apps/genba/src/standalone/local-api.ts
   - apps/genba/src/standalone/main.ts
@@ -27,7 +26,7 @@ verifiedAt: 1ef306f
 - `packages/cell/src/adapters/http/loopback-api.ts` and `packages/cell/src/ports/loopback-api.port.ts` deleted.
   - Cell runtime (`loop.ts`, `deps.ts`, `main.ts`) and `apps/genba/src/standalone/*` use `CellFactoryClient` / `createCellFactoryClient` and `@repo/factory-client/errors`.
   - CLI (`daemon-link.ts`, `commands/*`, `services/*`, `main.ts`) uses `CliFactoryClient` / `createCliFactoryClient` and `@repo/factory-client/errors`.
-- `genba snapshot` makes 1 Factory call: `api.snapshot({ sinceSeq, statsSince })` (returns `{ unchanged: true, seq }` when unchanged). Local `activity` and best-effort `inbox` remain attached client-side. Supersedes the multi-call flow in [genba snapshot and events wait cursor contract](./20261228-164909-snapshot-and-events-wait.md).
+- `genba snapshot` (later removed in CLI cleanup) made 1 Factory call: `api.snapshot({ sinceSeq, statsSince })` (returns `{ unchanged: true, seq }` when unchanged). Local `activity` and best-effort `inbox` remained attached client-side.
 - `genba-client.ts` (`packages/herdr-genba-mod`) dropped hand-rolled `parseSsePayload` and uses `createCliFactoryClient.events.stream`.
   - Fixes bug where `seq` was read from JSON `data.seq` instead of SSE `id: <seq>` header.
   - Wraps `fetch` to detect `response.ok && response.body === null` and fall back to polling `/api/v1/snapshot?sinceSeq=<n>`.

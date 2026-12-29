@@ -27,7 +27,9 @@ sources:
   - .genba/memory/decisions/20261218-230709-genba-add-rebaser-role-and-rebase-line.md
   - .genba/memory/decisions/20261219-231635-genba-run-kaizen-before-pr-create.md
   - .genba/memory/decisions/20261220-143700-genba-add-rebase-pr-label.md
-verifiedAt: b637068
+  - .genba/memory/decisions/20261229-103921-genba-add-forge-issue-apis.md
+  - .genba/memory/decisions/20261229-105500-genba-replace-file-orders-with-issues.md
+verifiedAt: 3905337
 ---
 # Forge Delivery and Safety
 
@@ -40,11 +42,12 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - CI lookup (`ForgePort.getPrChecks`) reads `statusCheckRollup` on `gh` (`SKIPPED` = pass) and head pipeline jobs on `glab` (ignores retried/skipped jobs).
 - PR info lookup (`ForgePort.getPrInfo`) maps `gh` `UNKNOWN` and `glab` `checking`/`unchecked`/`cannot_be_merged_recheck` `detailed_merge_status` to `mergeable: 'unknown'`; `glab` `has_conflicts` or `conflict` maps to `'conflicting'`.
 - `PublishPrSpec` supports optional `preserveTitle`, `labels`, and `removeLabels` (`packages/forge/src/types.ts`, forwarded by `createForgeRouter`). `gh` uses `label create` + `gh api` POST/DELETE on `issues/<id>/labels` (ignoring 404 on DELETE); `glab` uses `label create` + `mr update --label/--unlabel`. Label `ForgeError`s record warnings instead of failing delivery.
-- `genba test pr` tests real forge create/update flows; never run in CI (needs write token and leaves test PR/issue).
+- `genba doctor --test-pr` tests real forge create/update flows; never run in CI (needs write token and leaves test PR/issue).
+- Issue APIs (`listIssues`, `getIssue`, `createIssue`, `commentIssue`, `updateIssueLabels`) run `beforePublish` secret scanning ([issue API quirks](../notes/forge/20261229-104612-issue-api-quirks.md)).
 
-## Order File Removal & Decision Records
+## Closing Issues & Decision Records
 
-- After secret scan and before push, `deliver` removes tracked `orders/<slug>.md` in its own `chore(orders)` commit so delivered orders do not re-import (`station-deliver.ts`), unless `job.skipOrderRemoval` is set or `deliver.to === 'branch'`. `GitPort.removeTracked` leaves untracked orders alone and commits with `--no-verify`.
+- Orders backed by forge issues (`order.issueNumber`) append `\n\nCloses #<n>` inside the PR body `fit(budget)` and sync `genba:running`, `genba:delivered`, and `genba:blocked` labels best-effort (label failures warn only). `station-deliver.ts` no longer deletes tracked `orders/<slug>.md`.
 - When `deliver.to === 'branch'`, `deliver` pushes the branch (using `.cell/replaces` or `job.replacesSha` for force-with-lease) and skips `publishPr`; `deliver.commit` is optional in line YAML.
 - `requireAdr` needs one new file under `<memory>/decisions/`; delivered PR `Decision` section lists new entries there.
 
@@ -69,7 +72,7 @@ Default sections: `Summary` (`## Objective` else first paragraph else title), `C
 
 ## Blocked-Work Handoff (`Escalate`)
 
-- Opens/updates Draft PR/MR + `genba:andon` issue with `Work Order`, `Completed` stations, failure/diagnosis, `Incident` id, and `Resume` command (`run --once` omits `Resume`). Not templated.
+- Opens/updates Draft PR/MR; when `order.issueNumber` is set, posts scrubbed escalation directly via `forge.commentIssue`; otherwise falls back to `genba:andon` issue with `Work Order`, `Completed` stations, failure/diagnosis, `Incident` id, and `Resume` command (`run --once` omits `Resume`). Not templated.
 - Non-rebase orders title Draft PRs `chore(genba): WIP <order.title>`. Rebase orders (`line === 'rebase'` or `slug` starting with `rebase-pr-`) set `preserveTitle: true`, skip the `WIP` prefix, and attach `genba:rebase` (`1D76DB`). `glab` still omits `--title` when `preserveTitle` is set and draft state is unchanged.
 - `scrubLocalPaths` (`pr-body.ts`) strips ANSI codes, replaces repo root with `<repo>`, `/home/<user>`/`/Users/<user>`/`/root` prefixes with `~`, known OS absolute paths with `[local path]`, `user@host` with `[user@host]`, and `.cell/` paths with `genba run file`. Best effort: bare hostnames and custom roots are not scrubbed.
 - Doctor and mechanic reports must stay self-contained without `.cell/` paths or operator commands.

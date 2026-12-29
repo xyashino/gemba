@@ -28,4 +28,4 @@ verifiedAt: cef5db8
   - Running `--json` reads `CLI_TOKEN_FILE` from `stateDirOf(link.health.repoRoot)` (empty string if missing) and prints `{ state: "running", repoRoot, port, url, token, eventSeq }`.
   - Running plain text prints `running  <url>  port=<port>  seq=<eventSeq>` and omits `token`.
   - Stopped prints `{ state: "stopped", repoRoot }` (`--json`) or `stopped  <repoRoot>`, exit `0`.
-- Related: [genba snapshot and events wait cursor contract](./20261228-164909-snapshot-and-events-wait.md) and [decision](../../decisions/20261228-223806-genba-add-tunnel-endpoint-sse-flush.md).
+- Related: [snapshot API and factory-client](./20261229-171350-snapshot-api-and-factory-client.md) and [decision](../../decisions/20261228-223806-genba-add-tunnel-endpoint-sse-flush.md).
