@@ -1,3 +1,4 @@
+import { unlinkSync } from 'node:fs';
 import {
   ORDER_PRIORITIES,
   ORDER_TYPES,
@@ -14,6 +15,7 @@ import {
 import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
 import { stringify } from 'yaml';
 import { EXIT } from '#domain/exit-codes.ts';
+import { BUILTIN_LINES } from '../../builtin/registry.ts';
 import type { CliDeps } from '../context.ts';
 import {
   CliError,
@@ -34,6 +36,13 @@ import {
   submitOrderBatch,
   syncFetchedIssueOrders,
 } from '../services/issue-orders-sync.ts';
+import {
+  OrdersPublishError,
+  existingIssuesBySlugOf,
+  planOrdersPublish,
+  validateOrdersForPublish,
+} from '../services/orders-publish.ts';
+import { ordersFolderOf, readOrderEntries } from '../services/orders-reader.ts';
 
 const POLL_MS = 500;
 const INTERRUPTED_EXIT = 130;
@@ -92,6 +101,36 @@ export type CreateOptions = {
   json: boolean;
 };
 
+export type PublishOptions = {
+  dryRun: boolean;
+  delete: boolean;
+  import: boolean;
+  json: boolean;
+};
+
+export type PublishCreatedItem = {
+  slug: string;
+  title: string;
+  issueNumber: number;
+  issueUrl: string;
+  parentIssueNumber: number | null;
+  file: string;
+};
+
+export type PublishSkippedItem = {
+  slug: string;
+  issueNumber: number;
+  reason: string;
+  file: string;
+};
+
+export type PublishResult = {
+  created: PublishCreatedItem[];
+  skipped: PublishSkippedItem[];
+  deleted: string[];
+  imported: number;
+};
+
 export type RunCommandOptions = {
   noDeliver?: boolean;
 };
@@ -102,6 +141,8 @@ type OrderDraftMeta = {
   type?: OrderType;
   priority: OrderPriority;
   parent?: string;
+  dependsOn?: string;
+  plan?: string;
   status: string;
 };
 
@@ -126,7 +167,9 @@ const renderIssueBody = (meta: OrderDraftMeta, body: string): string => {
       line: meta.line,
       ...(meta.type !== undefined ? { type: meta.type } : {}),
       priority: meta.priority,
+      ...(meta.dependsOn !== undefined ? { depends_on: meta.dependsOn } : {}),
       ...(meta.parent !== undefined ? { parent: meta.parent } : {}),
+      ...(meta.plan !== undefined ? { plan: meta.plan } : {}),
       status: meta.status,
     },
     { lineWidth: 0 },
@@ -517,6 +560,222 @@ export const runCreate = async (
       ? `created #${created.number} ${created.url} (imported ${imported}, updated ${updated}, already known ${skipped})`
       : `created #${created.number} ${created.url}`,
   );
+  return EXIT.ok;
+};
+
+export const runPublish = async (
+  deps: CliDeps,
+  paths: readonly string[],
+  options: PublishOptions,
+): Promise<number> => {
+  const root = await repoRootOf(deps);
+  const manifest = await manifestOf(deps, root);
+  const targetPaths = paths.length === 0 ? [await ordersFolderOf(deps)] : paths;
+  const entries = await readOrderEntries(deps, targetPaths);
+  const validLines = [
+    ...new Set([...listLineNames(root), ...Object.keys(BUILTIN_LINES)]),
+  ];
+  try {
+    validateOrdersForPublish(entries, validLines);
+  } catch (error) {
+    if (error instanceof OrdersPublishError) {
+      throw new CliError(error.message);
+    }
+    throw error;
+  }
+  const forge = deps.forgeOf(manifest);
+  const openIssues = await forge.listIssues(root, {
+    label: manifest.orders.label,
+    state: 'open',
+  });
+  const existingBySlug = existingIssuesBySlugOf(
+    openIssues,
+    manifest.defaults.line,
+  );
+  let plan: ReturnType<typeof planOrdersPublish>;
+  try {
+    plan = planOrdersPublish({ entries, validLines, existingBySlug });
+  } catch (error) {
+    if (error instanceof OrdersPublishError) {
+      throw new CliError(error.message);
+    }
+    throw error;
+  }
+
+  if (options.dryRun) {
+    const skipped: PublishSkippedItem[] = plan.steps
+      .filter((step) => step.action === 'skip')
+      .map((step) => ({
+        slug: step.slug,
+        issueNumber: step.issueNumber,
+        reason: step.reason,
+        file: step.file,
+      }));
+    if (options.json) {
+      deps.out(
+        JSON.stringify(
+          {
+            dryRun: true,
+            plan: plan.steps.map((step) =>
+              step.action === 'skip'
+                ? {
+                    action: 'skip',
+                    slug: step.slug,
+                    issueNumber: step.issueNumber,
+                    reason: step.reason,
+                    file: step.file,
+                  }
+                : {
+                    action: 'create',
+                    slug: step.slug,
+                    title: step.title,
+                    parentSlug: step.parentSlug,
+                    parentIssueNumber: step.parentIssueNumber,
+                    file: step.file,
+                  },
+            ),
+            created: [],
+            skipped,
+            deleted: [],
+            imported: 0,
+          },
+          null,
+          2,
+        ),
+      );
+      return EXIT.ok;
+    }
+    for (const step of plan.steps) {
+      if (step.action === 'skip') {
+        deps.out(
+          `dry-run: skip ${step.slug} (#${step.issueNumber}, ${step.reason})`,
+        );
+      } else {
+        const parentNote =
+          step.parentIssueNumber !== null
+            ? ` parent #${step.parentIssueNumber}`
+            : step.parentSlug !== null
+              ? ` parent ${step.parentSlug}`
+              : '';
+        deps.out(`dry-run: create ${step.slug}${parentNote}`);
+      }
+    }
+    return EXIT.ok;
+  }
+
+  const issueBySlug = new Map(existingBySlug);
+  const created: PublishCreatedItem[] = [];
+  const skipped: PublishSkippedItem[] = [];
+  const deleted: string[] = [];
+
+  for (const step of plan.steps) {
+    if (step.action === 'skip') {
+      skipped.push({
+        slug: step.slug,
+        issueNumber: step.issueNumber,
+        reason: step.reason,
+        file: step.file,
+      });
+      continue;
+    }
+    const parentIssueNumber =
+      step.parentSlug === null
+        ? null
+        : (issueBySlug.get(step.parentSlug) ?? null);
+    const issueBody = renderIssueBody(
+      {
+        slug: step.order.slug,
+        line: step.order.line,
+        type: step.order.type ?? undefined,
+        priority: step.order.priority,
+        dependsOn:
+          parentIssueNumber === null ? undefined : `#${parentIssueNumber}`,
+        plan: step.order.planId ?? undefined,
+        status: step.order.status,
+      },
+      step.order.body,
+    );
+    const issue = await forge.createIssue({
+      cwd: root,
+      title: step.order.title,
+      body: issueBody,
+      labels: [
+        {
+          name: manifest.orders.label,
+          color: ORDER_LABEL_COLOR,
+          description: ORDER_LABEL_DESCRIPTION,
+        },
+      ],
+    });
+    issueBySlug.set(step.slug, issue.number);
+    created.push({
+      slug: step.slug,
+      title: step.title,
+      issueNumber: issue.number,
+      issueUrl: issue.url,
+      parentIssueNumber,
+      file: step.file,
+    });
+    if (options.delete) {
+      unlinkSync(step.file);
+      deleted.push(step.file);
+    }
+  }
+
+  let imported = 0;
+  if (options.import && created.length > 0) {
+    const issueNumbers = [
+      ...new Set([
+        ...created.map((item) => item.issueNumber),
+        ...created.flatMap((item) =>
+          item.parentIssueNumber === null ? [] : [item.parentIssueNumber],
+        ),
+      ]),
+    ];
+    const { rawIssues, isFullSync } = await fetchIssueOrders(
+      root,
+      manifest,
+      forge,
+      issueNumbers,
+    );
+    const { api } = await ensureDaemon(deps);
+    try {
+      const outcome = await syncFetchedIssueOrders({
+        api,
+        defaultLine: manifest.defaults.line,
+        rawIssues,
+        isFullSync,
+      });
+      imported = outcome.imported;
+    } catch (error) {
+      if (error instanceof IssueOrderSyncError) {
+        throw new CliError(error.message);
+      }
+      throw error;
+    }
+  }
+
+  const result: PublishResult = { created, skipped, deleted, imported };
+  if (options.json) {
+    deps.out(JSON.stringify(result, null, 2));
+    return EXIT.ok;
+  }
+  for (const item of created) {
+    const parentNote =
+      item.parentIssueNumber === null
+        ? ''
+        : ` (depends_on #${item.parentIssueNumber})`;
+    deps.out(`created #${item.issueNumber} ${item.slug}${parentNote}`);
+  }
+  for (const item of skipped) {
+    deps.out(`skipped ${item.slug} (#${item.issueNumber}, ${item.reason})`);
+  }
+  if (deleted.length > 0) {
+    deps.out(`deleted ${deleted.length} file(s)`);
+  }
+  if (options.import) {
+    deps.out(`imported ${imported}`);
+  }
   return EXIT.ok;
 };
 

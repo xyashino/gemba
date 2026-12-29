@@ -7,6 +7,11 @@ import type { CliDeps } from '../context.ts';
 import { CliError, manifestOf, repoRootOf } from '../context.ts';
 import { listSorted } from '../fs.ts';
 
+export type OrderFileEntry = {
+  file: string;
+  order: ParsedOrder;
+};
+
 const filesOf = (deps: CliDeps, path: string): string[] => {
   const full = resolve(deps.cwd, path);
   if (!existsSync(full)) {
@@ -49,10 +54,10 @@ export const ordersFolderOf = async (deps: CliDeps): Promise<string> => {
   return folder;
 };
 
-export const readOrders = async (
+export const readOrderEntries = async (
   deps: CliDeps,
   paths: readonly string[],
-): Promise<ParsedOrder[]> => {
+): Promise<OrderFileEntry[]> => {
   const manifest = await manifestOf(deps, await repoRootOf(deps));
   const files = paths.flatMap((path) => filesOf(deps, path));
   if (files.length === 0) {
@@ -60,11 +65,14 @@ export const readOrders = async (
   }
   return files.map((file) => {
     try {
-      return parseOrderMarkdown(
-        basename(file, extname(file)),
-        readFileSync(file, 'utf8'),
-        manifest.defaults.line,
-      );
+      return {
+        file,
+        order: parseOrderMarkdown(
+          basename(file, extname(file)),
+          readFileSync(file, 'utf8'),
+          manifest.defaults.line,
+        ),
+      };
     } catch (error) {
       throw new CliError(
         `invalid order ${file}: ${error instanceof Error ? error.message : String(error)}`,
@@ -72,3 +80,9 @@ export const readOrders = async (
     }
   });
 };
+
+export const readOrders = async (
+  deps: CliDeps,
+  paths: readonly string[],
+): Promise<ParsedOrder[]> =>
+  (await readOrderEntries(deps, paths)).map(({ order }) => order);

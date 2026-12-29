@@ -14,6 +14,7 @@ import {
   runImport,
   runInbox,
   runOrder,
+  runPublish,
   runQueue,
   runRun,
 } from './commands/orders.ts';
@@ -62,6 +63,8 @@ Orders:
                                create a forge order issue and optionally import it
   order import [<issue>...] [--json]
                                sync open labeled issues, or import the given issue numbers
+  order publish [<path>...] [--dry-run] [--delete] [--import] [--json]
+                               publish local orders/*.md files as forge issues in dependency order
   order run <#issue|issue> [--no-deliver]
                                queue one order issue on the daemon and follow it to the end
   order cancel <slug>          cancel an order
@@ -337,6 +340,22 @@ const commandsList = (): readonly CommandEntry[] => [
     { json: { type: 'boolean', default: false } },
     (deps, { values, positionals }) =>
       runImport(deps, positionals, { json: Boolean(values.json) }),
+  ),
+  defineCommand(
+    ['order', 'publish'],
+    {
+      'dry-run': { type: 'boolean', default: false },
+      delete: { type: 'boolean', default: false },
+      import: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      runPublish(deps, positionals, {
+        dryRun: Boolean(values['dry-run']),
+        delete: Boolean(values.delete),
+        import: Boolean(values.import),
+        json: Boolean(values.json),
+      }),
   ),
   defineCommand(
     ['order', 'run'],
