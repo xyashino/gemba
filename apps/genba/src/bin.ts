@@ -28,14 +28,17 @@ const dispatch = async (argv: string[]): Promise<number> => {
     case 'operator':
       return runOperatorVerb(rest);
     case '__daemon': {
-      const [{ startFactory }, { selfCommand }] = await Promise.all([
-        import('@repo/factory/start'),
-        import('@repo/os-kit/process/self'),
-      ]);
+      const [{ startFactory }, { selfCommand }, { startDaemonIssuePoller }] =
+        await Promise.all([
+          import('@repo/factory/start'),
+          import('@repo/os-kit/process/self'),
+          import('./cli/services/issue-poller.ts'),
+        ]);
       return startFactory({
         repoRoot: process.cwd(),
         selfCommand: selfCommand(),
         cellVerb: '__cell',
+        onStarted: (info) => startDaemonIssuePoller(info),
       });
     }
     case '__cell': {

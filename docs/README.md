@@ -21,7 +21,7 @@ All detailed architecture, runtime boundaries, lines/roles, delivery, and memory
 - **Repo-agnostic engine**: binary ships templates for Lines (`fast`, `standard`, `feature`) and roles (`planner`, `builder`, `doctor`, `mechanic`, `kaizen`); each repo owns its copies in `.genba/`.
 - **Repo memory**: `.genba/memory/` holds committed knowledge pages, notes, and decision records. When `memory.autoUpdate` is enabled, `kaizen` updates memory inside the order MR before delivery.
 - **Lower token waste**: Surgical role context, live `genba operator done` guards.
-- **Forge-native**: Opens PR/MR on delivery; pushes WIP Draft PR + `genba:andon` Issue on escalation (`gh` / `glab`).
+- **Forge-native**: Orders live as GitHub/GitLab Issues (`orders.label`, default `genba:order`), managed via `genba orders create`, `genba orders inbox`, `genba orders import`, and `genba run #42`. Optional `orders.pollIntervalSeconds > 0` enables background polling in the daemon; `orders.syncStatusLabels` controls status label sync. Opens PR/MR on delivery; pushes WIP Draft PR + `genba:andon` Issue on escalation (`gh` / `glab`).
 - **herdr-core backend**: `"herdr": "core"` runs agent terminals in `herdr-core` (`hc`).
 
 ## Glossary

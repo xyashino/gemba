@@ -28,13 +28,17 @@ cd your-repo
 genba init                     # writes .genba/ config, lines and roles
 genba doctor
 genba test pr                  # opens and updates a real PR and issue; close both after
-genba run order.md             # one order, to a pull request
-genba run order.md --once      # same, without daemon or queue
+genba run #42                 # one issue order, to a pull request
+genba run order.md --once      # local markdown order, without daemon or queue
 ```
 
-Order file: markdown, optional frontmatter (`title`, `line`, `priority`, `depends_on`). File name is the slug.
+Work orders: GitHub/GitLab Issues labeled `genba:order` (configurable via `orders.label`), with optional YAML frontmatter (`slug`, `line`, `type`, `priority`, `depends_on: "#<n>"`, `plan`).
 
-Queue mode: `genba orders import` (queues `orders/*.md`, or `genba orders import <path>...`), `genba start 3`, `genba watch` (`--full` for detailed Cell history), `genba queue`, `genba sync` (records merged or closed PRs), `genba checks` (CI of delivered PRs), `genba incident`, `genba clean`, `genba stop`. When `memory.autoUpdate` is enabled in `.genba/config.json`, `kaizen` updates `.genba/memory/` inside each delivered MR. `genba --help` lists all commands.
+Queue mode: `genba orders create --title "..." --line standard` (creates a labeled issue; add `--import` to queue immediately), `genba orders inbox` (lists open labeled issues and their sync state), `genba orders import` (syncs open labeled issues, or `genba orders import #42 #43`), `genba start 3`, `genba watch` (`--full` for detailed Cell history), `genba queue`, `genba sync` (records merged or closed PRs), `genba checks` (CI of delivered PRs), `genba incident`, `genba clean`, `genba stop`.
+
+Config `.genba/config.json` `orders` options: `label` (default `"genba:order"`), `syncStatusLabels` (default `true`), `pollIntervalSeconds` (default `0`; set `> 0` for opt-in background issue polling in the daemon).
+
+When `memory.autoUpdate` is enabled in `.genba/config.json`, `kaizen` updates `.genba/memory/` inside each delivered MR. `genba --help` lists all commands.
 
 In this repo, `genba doctor` warns when the binary lags behind the checked out sources.
 
