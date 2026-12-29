@@ -163,6 +163,8 @@ declare module 'herdr' {
   export function panes(): HerdrPane[];
   export function props(): Record<string, unknown> | null | undefined;
   export function run(command: string, args?: Record<string, unknown>): void;
+  export function setShared(key: string, value: unknown): void;
+  export function shared(key: string): unknown;
   export function spaces(): HerdrSpace[];
   export function terminals(): HerdrTerminal[];
   export function theme(): HerdrTheme | null | undefined;

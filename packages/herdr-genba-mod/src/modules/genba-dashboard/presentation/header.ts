@@ -5,6 +5,12 @@ import { spaces } from 'herdr';
 import { REBASE_TIMEOUT_MS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
+import {
+  canStartFactory,
+  connectionStatusLabel,
+  isConnectionLive,
+  isMachineGated,
+} from '../domain/connection-fsm.ts';
 import { summarizeRebase } from '../domain/format.ts';
 import {
   discoverTargets,
@@ -152,9 +158,15 @@ export const renderHeader = (
   const cellCount = state.queue?.desired ?? cells.length;
   const busyLabel = state.busy
     ? `${state.busy}...`
-    : state.loading
-      ? 'Loading...'
+    : facade.isLoading
+      ? connectionStatusLabel(state.connection)
       : null;
+  const connLabel = connectionStatusLabel(state.connection);
+  const connColor = isConnectionLive(state.connection)
+    ? p.hisui
+    : isMachineGated(state.connection) || state.connection.state === 'error'
+      ? p.shu
+      : p.kin;
 
   return v_flex()
     .w_full()
@@ -231,6 +243,14 @@ export const renderHeader = (
                 .when(Boolean(busyLabel), (el) =>
                   el.child(
                     div().text_size(10.5).text_color(p.kin).child(busyLabel),
+                  ),
+                )
+                .when(!busyLabel, (el) =>
+                  el.child(
+                    div()
+                      .text_size(10.5)
+                      .text_color(connColor)
+                      .child(connLabel),
                   ),
                 ),
             ),
@@ -348,16 +368,18 @@ export const renderHeader = (
         )
         .child(
           state.queue === null
-            ? button(
-                'genba-start',
-                'Start',
-                p,
-                (_e, cx) =>
-                  runAsync(cx, (notify) =>
-                    facade.act('Start', ['start'], notify),
-                  ),
-                { disabled: Boolean(state.busy), active: true },
-              )
+            ? canStartFactory(state.connection)
+              ? button(
+                  'genba-start',
+                  'Start',
+                  p,
+                  (_e, cx) =>
+                    runAsync(cx, (notify) =>
+                      facade.act('Start', ['start'], notify),
+                    ),
+                  { disabled: Boolean(state.busy), active: true },
+                )
+              : div()
             : confirmButton(
                 facade,
                 'genba-stop',

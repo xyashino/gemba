@@ -2,6 +2,7 @@ import {
   ACTIVITY_LIMIT,
   CHECKS_REFRESH_MS,
 } from '../../configuration/constraints.ts';
+import { transitionConnection } from '../../domain/connection-fsm.ts';
 import {
   errorOutputOf,
   isSnapshotUnsupported,
@@ -20,6 +21,22 @@ import type { DashboardStore } from '../store.ts';
 export type RefreshOptions = {
   forceChecks?: boolean;
   forceSnapshot?: boolean;
+};
+
+export type RefreshRuntime = {
+  getSnapshotSupported: () => boolean | null;
+  setSnapshotSupported: (supported: boolean | null) => void;
+  clearPendingRefresh?: () => void;
+};
+
+const defaultRuntime = (): RefreshRuntime => {
+  let supported: boolean | null = null;
+  return {
+    getSnapshotSupported: () => supported,
+    setSnapshotSupported: (next) => {
+      supported = next;
+    },
+  };
 };
 
 const pruneSelectedInboxPath = (store: DashboardStore): void => {
@@ -108,6 +125,11 @@ const refreshLegacy = async (
   if (checksMap) {
     store.state.checksBySlug = checksMap;
   }
+  store.state.connection = transitionConnection(store.state.connection, {
+    type: 'connected',
+    seq: store.state.lastEventSeq ?? 0,
+    activity: 'streaming',
+  });
   if (store.state.selectedSlug) {
     await loadOrderDetail(store, repo, store.state.selectedSlug, notify);
   }
@@ -148,9 +170,23 @@ export const refreshActivity = async (
   repo: DashboardRepository,
   notify: () => void,
 ): Promise<void> => {
-  if (store.state.activityLoading) return;
+  if (
+    store.state.connection.state === 'live' &&
+    store.state.connection.activity === 'sending'
+  ) {
+    return;
+  }
   const generation = store.state.targetGeneration;
-  store.state.activityLoading = true;
+  const prevActivity =
+    store.state.connection.state === 'live'
+      ? store.state.connection.activity
+      : null;
+  if (prevActivity !== null) {
+    store.state.connection = transitionConnection(store.state.connection, {
+      type: 'set_activity',
+      activity: 'sending',
+    });
+  }
   try {
     const res = await repo.getActivity();
     if (store.state.targetGeneration !== generation) return;
@@ -159,7 +195,12 @@ export const refreshActivity = async (
     }
   } finally {
     if (store.state.targetGeneration === generation) {
-      store.state.activityLoading = false;
+      if (prevActivity !== null) {
+        store.state.connection = transitionConnection(store.state.connection, {
+          type: 'set_activity',
+          activity: prevActivity,
+        });
+      }
       notify();
     }
   }
@@ -170,14 +211,23 @@ export const refreshDashboard = async (
   repo: DashboardRepository,
   notify: () => void,
   opts: RefreshOptions = {},
+  runtime: RefreshRuntime = defaultRuntime(),
 ): Promise<void> => {
   const generation = store.state.targetGeneration;
-  store.state.loading = true;
+  store.state.connection =
+    store.state.connection.state === 'live'
+      ? transitionConnection(store.state.connection, {
+          type: 'set_activity',
+          activity: 'sending',
+        })
+      : transitionConnection(store.state.connection, {
+          type: 'machine_ready',
+        });
   store.state.error = null;
-  store.state.pendingRefresh = false;
+  runtime.clearPendingRefresh?.();
   notify();
   try {
-    if (store.state.snapshotSupported === false) {
+    if (runtime.getSnapshotSupported() === false) {
       await refreshLegacy(store, repo, notify, generation);
       return;
     }
@@ -189,7 +239,7 @@ export const refreshDashboard = async (
     if (store.state.targetGeneration !== generation) return;
     if (res.code !== 0) {
       if (isSnapshotUnsupported(res.code, res.stdout, res.stderr)) {
-        store.state.snapshotSupported = false;
+        runtime.setSnapshotSupported(false);
         store.state.lastEventSeq = null;
         await refreshLegacy(store, repo, notify, generation);
         return;
@@ -206,8 +256,9 @@ export const refreshDashboard = async (
     if (!parsed) {
       throw new Error('Failed to parse genba snapshot --json output');
     }
-    store.state.snapshotSupported = true;
-    store.state.lastEventSeq = parsed.seq;
+    runtime.setSnapshotSupported(true);
+    const nextSeq = Math.max(store.state.lastEventSeq ?? 0, parsed.seq);
+    store.state.lastEventSeq = nextSeq;
     if (!parsed.unchanged) {
       store.state.version = parsed.version ?? null;
       store.state.queue = parsed.queue;
@@ -217,6 +268,11 @@ export const refreshDashboard = async (
       store.state.stats = parsed.stats ?? null;
       store.state.activity = parsed.activity ?? [];
     }
+    store.state.connection = transitionConnection(store.state.connection, {
+      type: 'connected',
+      seq: nextSeq,
+      activity: 'streaming',
+    });
     scheduleChecksRefresh(
       store,
       repo,
@@ -229,11 +285,15 @@ export const refreshDashboard = async (
     }
   } catch (err) {
     if (store.state.targetGeneration === generation) {
-      store.state.error = err instanceof Error ? err.message : String(err);
+      const message = err instanceof Error ? err.message : String(err);
+      store.state.error = message;
+      store.state.connection = transitionConnection(store.state.connection, {
+        type: 'fail',
+        message,
+      });
     }
   } finally {
     if (store.state.targetGeneration === generation) {
-      store.state.loading = false;
       notify();
     }
   }

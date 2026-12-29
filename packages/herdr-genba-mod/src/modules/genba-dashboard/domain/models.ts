@@ -220,6 +220,20 @@ export type KeyInput = {
   };
 };
 
+export type LiveActivity = 'streaming' | 'sending' | 'paused';
+
+export type ConnectionState =
+  | { state: 'disconnected' }
+  | { state: 'checking_machine' }
+  | { state: 'machine_offline'; reason: string }
+  | { state: 'needs_login'; command: string }
+  | { state: 'discovering' }
+  | { state: 'no_daemon' }
+  | { state: 'tunneling' }
+  | { state: 'live'; seq: number; activity: LiveActivity }
+  | { state: 'reconnecting'; attempt: number; reason: string }
+  | { state: 'error'; message: string };
+
 export type DashboardState = {
   selectedTarget: DashboardTarget | null;
   targetPickerOpen: boolean;
@@ -232,7 +246,7 @@ export type DashboardState = {
   selectedSlug: string | null;
   selectedInboxPath: string | null;
   confirmKey: string | null;
-  loading: boolean;
+  connection: ConnectionState;
   busy: string | null;
   error: string | null;
   notice: string | null;
@@ -245,12 +259,9 @@ export type DashboardState = {
   stats: StatsData | null;
   activity: ActivityEvent[];
   activityFilter: ActivityFilter;
-  activityLoading: boolean;
   version: string | null;
   lastEventSeq: number | null;
-  snapshotSupported: boolean | null;
   targetGeneration: number;
-  pendingRefresh: boolean;
   lastChecksAt: number | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;

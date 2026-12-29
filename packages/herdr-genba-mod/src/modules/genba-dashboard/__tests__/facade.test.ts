@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult } from 'herdr';
+import { RECONNECT_BACKOFF_MS } from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
@@ -130,9 +131,14 @@ describe('dashboard facade', () => {
     expect(repo.getIncidents).not.toHaveBeenCalled();
     expect(repo.getStats).not.toHaveBeenCalled();
     expect(repo.getVersion).not.toHaveBeenCalled();
-    expect(facade.state.loading).toBe(false);
+    expect(facade.isLoading).toBe(false);
     expect(facade.state.error).toBeNull();
-    expect(facade.state.snapshotSupported).toBe(true);
+    expect(facade.snapshotSupported).toBe(true);
+    expect(facade.state.connection).toEqual({
+      state: 'live',
+      seq: 1,
+      activity: 'streaming',
+    });
     expect(facade.state.lastEventSeq).toBe(1);
     expect(facade.state.version).toBe('0.1.1 (abc1234)');
     expect(facade.state.queue?.orders).toHaveLength(1);
@@ -184,7 +190,7 @@ describe('dashboard facade', () => {
     }));
 
     await facade.refresh(() => {});
-    expect(facade.state.snapshotSupported).toBe(false);
+    expect(facade.snapshotSupported).toBe(false);
     expect(facade.state.queue).toBeNull();
     expect(facade.state.error).toBe('daemon unreachable');
 
@@ -328,7 +334,7 @@ describe('dashboard facade', () => {
     expect(facade.state.selectedSlug).toBeNull();
     expect(facade.state.selectedInboxPath).toBeNull();
     expect(facade.state.lastEventSeq).toBeNull();
-    expect(facade.state.snapshotSupported).toBeNull();
+    expect(facade.snapshotSupported).toBeNull();
     expect(facade.state.error).toBe('remote unreachable');
     expect(getSnapshot).toHaveBeenCalledTimes(2);
   });
@@ -499,7 +505,7 @@ describe('dashboard facade', () => {
 
     store.state.busy = 'Merge';
     expect(await facade.stepEvents(notify)).toBe('continue');
-    expect(facade.state.pendingRefresh).toBe(true);
+    expect(facade.pendingRefresh).toBe(true);
     expect(getSnapshot).toHaveBeenCalledTimes(2);
 
     expect(await facade.stepEvents(notify)).toBe('backoff');
@@ -536,7 +542,7 @@ describe('dashboard facade', () => {
     );
     expect(await waiting).toBe('continue');
     expect(facade.state.lastEventSeq).toBe(20);
-    expect(facade.state.pendingRefresh).toBe(false);
+    expect(facade.pendingRefresh).toBe(false);
   });
 
   it('refreshes activity events and updates filter without crashing on failure', async () => {
@@ -569,13 +575,459 @@ describe('dashboard facade', () => {
 
     expect(facade.state.tab).toBe('activity');
     expect(facade.state.activityFilter).toBe('order');
-    expect(facade.state.activityLoading).toBe(false);
     expect(facade.state.activity).toHaveLength(1);
     expect(facade.state.activity[0]?.cellId).toBe('cell_1');
     expect(notify).toHaveBeenCalled();
 
     await facade.refreshActivity(notify);
-    expect(facade.state.activityLoading).toBe(false);
     expect(facade.state.activity).toHaveLength(1);
+  });
+
+  it('gates offline and needs_login remote machines without calling factory', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-off', cwd: '/srv/app' }),
+      {
+        getMachines: () => [
+          {
+            name: 'vps-off',
+            target: 'vps-off',
+            state: 'unreachable',
+            why: 'connection refused',
+            hasGenba: true,
+          },
+          {
+            name: 'vps-auth',
+            target: 'vps-auth',
+            state: 'needs_login',
+            hasGenba: false,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    expect(facade.state.connection).toEqual({
+      state: 'machine_offline',
+      reason: 'connection refused',
+    });
+    expect(repo.getSnapshot).not.toHaveBeenCalled();
+
+    await facade.selectTarget(
+      { machine: 'vps-auth', cwd: '/srv/app' },
+      () => {},
+    );
+    expect(facade.state.connection).toEqual({
+      state: 'needs_login',
+      command: 'hc machine login vps-auth',
+    });
+    expect(repo.getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('disconnects old tunnel on target switch and pauses/resumes cleanly', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 2,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-1', cwd: '/srv/a' }),
+      {
+        client,
+        getMachines: () => [
+          {
+            name: 'vps-1',
+            target: 'vps-1',
+            state: 'connected',
+            hasGenba: true,
+          },
+          {
+            name: 'vps-2',
+            target: 'vps-2',
+            state: 'connected',
+            hasGenba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    expect(client.connect).toHaveBeenCalledWith({
+      machine: 'vps-1',
+      cwd: '/srv/a',
+    });
+    expect(facade.state.connection).toEqual({
+      state: 'live',
+      seq: 2,
+      activity: 'streaming',
+    });
+
+    await facade.pause(() => {});
+    expect(facade.isPaused).toBe(true);
+    expect(facade.state.connection).toEqual({
+      state: 'live',
+      seq: 2,
+      activity: 'paused',
+    });
+    expect(client.disconnect).toHaveBeenCalledWith({
+      machine: 'vps-1',
+      cwd: '/srv/a',
+    });
+
+    await facade.resume(() => {});
+    expect(facade.isPaused).toBe(false);
+    expect(client.connect).toHaveBeenCalledTimes(2);
+
+    await facade.selectTarget({ machine: 'vps-2', cwd: '/srv/b' }, () => {});
+    expect(client.disconnect).toHaveBeenCalledTimes(2);
+    expect(client.connect).toHaveBeenLastCalledWith({
+      machine: 'vps-2',
+      cwd: '/srv/b',
+    });
+  });
+
+  it('applies pure agent events incrementally without reloading queue, inbox, or stats', async () => {
+    const store = createDashboardStore();
+    const waitEvents = vi.fn<DashboardRepository['waitEvents']>(async () =>
+      ok({
+        seq: 2,
+        timedOut: false,
+        events: [
+          {
+            seq: 2,
+            event: {
+              timestamp: '2026-12-28T10:05:00.000Z',
+              kind: 'agent_turn',
+              orderSlug: 'add-feature',
+              cellId: 'cell-1',
+              summary: 'editing file',
+            },
+          },
+        ],
+      }),
+    );
+    const repo = createMockRepo({ waitEvents });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    store.state.orderDetails['add-feature'] = {
+      steps: [{ stationId: 'build', status: 'running' }],
+    };
+
+    expect(await facade.stepEvents(() => {})).toBe('continue');
+    expect(repo.getSnapshot).toHaveBeenCalledTimes(1);
+    expect(facade.state.activity[0]?.kind).toBe('agent_turn');
+    expect(facade.state.activity[0]?.summary).toBe('editing file');
+    expect(facade.state.orderDetails['add-feature']).toBeUndefined();
+    expect(facade.state.lastEventSeq).toBe(2);
+  });
+
+  it('recovers from 401/ECONNREFUSED stream errors by reconnecting with backoff and resuming', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const sleep = vi.fn(async () => {});
+    let capturedError: ((reason: string) => void) | undefined;
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi
+        .fn()
+        .mockResolvedValueOnce({
+          status: 'connected' as const,
+          url: 'http://127.0.0.1:41234',
+          eventSeq: 4,
+        })
+        .mockResolvedValueOnce({
+          status: 'connected' as const,
+          url: 'http://127.0.0.1:41235',
+          eventSeq: 6,
+        }),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(
+        async (
+          _sinceSeq: number,
+          handlers: { onRecoverableError: (reason: string) => void },
+        ) => {
+          capturedError = handlers.onRecoverableError;
+        },
+      ),
+    };
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-1', cwd: '/srv/a' }),
+      {
+        client,
+        sleep,
+        getMachines: () => [
+          {
+            name: 'vps-1',
+            target: 'vps-1',
+            state: 'connected',
+            hasGenba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    expect(facade.state.lastEventSeq).toBe(4);
+    expect(capturedError).toBeDefined();
+
+    capturedError!('Unauthorized (401)');
+    await flushMicrotasks();
+
+    expect(sleep).toHaveBeenCalledWith(
+      RECONNECT_BACKOFF_MS,
+      expect.any(AbortSignal),
+    );
+    expect(client.connect).toHaveBeenCalledTimes(2);
+    expect(facade.state.connection).toEqual({
+      state: 'live',
+      seq: 6,
+      activity: 'streaming',
+    });
+  });
+
+  it('caps reconnect attempts with re-entrancy guard and falls back to error', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const sleep = vi.fn(async () => {});
+    let capturedError: ((reason: string) => void) | undefined;
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 1,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(
+        async (
+          _sinceSeq: number,
+          handlers: { onRecoverableError: (reason: string) => void },
+        ) => {
+          capturedError = handlers.onRecoverableError;
+        },
+      ),
+    };
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-1', cwd: '/srv/a' }),
+      {
+        client,
+        sleep,
+        maxReconnectAttempts: 2,
+        getMachines: () => [
+          {
+            name: 'vps-1',
+            target: 'vps-1',
+            state: 'connected',
+            hasGenba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    capturedError!('ECONNREFUSED');
+    capturedError!('duplicate-ignored');
+    await flushMicrotasks();
+    expect(sleep).toHaveBeenNthCalledWith(
+      1,
+      RECONNECT_BACKOFF_MS,
+      expect.any(AbortSignal),
+    );
+
+    capturedError!('ECONNREFUSED');
+    await flushMicrotasks();
+    expect(sleep).toHaveBeenNthCalledWith(
+      2,
+      RECONNECT_BACKOFF_MS * 2,
+      expect.any(AbortSignal),
+    );
+
+    capturedError!('ECONNREFUSED');
+    await flushMicrotasks();
+    expect(client.connect).toHaveBeenCalledTimes(3);
+    expect(facade.state.error).toBe('ECONNREFUSED');
+    expect(facade.state.connection).toEqual({
+      state: 'error',
+      message: 'ECONNREFUSED',
+    });
+  });
+
+  it('falls back to legacy refresh when reconnect returns unsupported', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const sleep = vi.fn(async () => {});
+    let capturedError: ((reason: string) => void) | undefined;
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi
+        .fn()
+        .mockResolvedValueOnce({
+          status: 'connected' as const,
+          url: 'http://127.0.0.1:41234',
+          eventSeq: 2,
+        })
+        .mockResolvedValueOnce({ status: 'unsupported' as const }),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(
+        async (
+          _sinceSeq: number,
+          handlers: { onRecoverableError: (reason: string) => void },
+        ) => {
+          capturedError = handlers.onRecoverableError;
+        },
+      ),
+    };
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-1', cwd: '/srv/a' }),
+      {
+        client,
+        sleep,
+        getMachines: () => [
+          {
+            name: 'vps-1',
+            target: 'vps-1',
+            state: 'connected',
+            hasGenba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    capturedError!('ECONNREFUSED');
+    await flushMicrotasks();
+
+    expect(repo.getSnapshot).toHaveBeenCalledTimes(2);
+    expect(facade.state.connection).toEqual({
+      state: 'live',
+      seq: 2,
+      activity: 'streaming',
+    });
+  });
+
+  it('keeps error state and skips stream when initial refresh fails after tunnel connect', async () => {
+    const store = createDashboardStore();
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(fail('snapshot boom', 1));
+    const repo = createMockRepo({ getSnapshot });
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 3,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-1', cwd: '/srv/a' }),
+      {
+        client,
+        getMachines: () => [
+          {
+            name: 'vps-1',
+            target: 'vps-1',
+            state: 'connected',
+            hasGenba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+
+    expect(facade.state.error).toBe('snapshot boom');
+    expect(facade.state.connection).toEqual({
+      state: 'error',
+      message: 'snapshot boom',
+    });
+    expect(client.subscribeEvents).not.toHaveBeenCalled();
+  });
+
+  it('disconnects active stream, transitions to disconnected, and calls client disconnect', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    let streamSignal: AbortSignal | undefined;
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 2,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(
+        async (_sinceSeq: number, _handlers: unknown, signal: AbortSignal) => {
+          streamSignal = signal;
+        },
+      ),
+    };
+    const notify = vi.fn();
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-1', cwd: '/srv/a' }),
+      {
+        client,
+        getMachines: () => [
+          {
+            name: 'vps-1',
+            target: 'vps-1',
+            state: 'connected',
+            hasGenba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(notify);
+    expect(streamSignal?.aborted).toBe(false);
+
+    await facade.disconnect(notify);
+
+    expect(streamSignal?.aborted).toBe(true);
+    expect(facade.state.connection).toEqual({ state: 'disconnected' });
+    expect(client.disconnect).toHaveBeenCalledWith({
+      machine: 'vps-1',
+      cwd: '/srv/a',
+    });
   });
 });
