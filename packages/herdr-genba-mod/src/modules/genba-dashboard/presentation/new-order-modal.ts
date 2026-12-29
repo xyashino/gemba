@@ -9,7 +9,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ORDER_PRIORITIES } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
-import { slugifyTitle } from '../domain/format.ts';
+import { formatIssueRef, slugifyTitle } from '../domain/format.ts';
 import type { ModalField } from '../domain/models.ts';
 import { button, runAsync } from './primitives.ts';
 
@@ -133,7 +133,7 @@ export const renderNewOrderModal = (
                 .text_size(14)
                 .font_semibold()
                 .text_color(p.ink)
-                .child('New Order'),
+                .child('Create Issue Order'),
             )
             .child(div().flex_1())
             .child(
@@ -159,7 +159,7 @@ export const renderNewOrderModal = (
             facade,
             modalFocus,
             'field-slug',
-            'Slug (optional)',
+            'Slug override (optional)',
             'slug',
             derivedSlug || 'auto-from-title',
             p,
@@ -223,45 +223,59 @@ export const renderNewOrderModal = (
         )
         .child(
           v_flex()
-            .gap(4)
+            .gap(6)
             .child(
-              div()
-                .text_size(11)
-                .text_color(p.muted)
-                .child('Parent (optional)'),
+              renderTextField(
+                facade,
+                modalFocus,
+                'field-parent',
+                'Depends on (optional, #<issue> or slug)',
+                'parent',
+                '#42 or order-slug',
+                p,
+              ),
             )
-            .child(
-              h_flex()
-                .gap(6)
-                .flex_wrap()
-                .max_h(72)
-                .overflow_y_scroll()
-                .child(
-                  button(
-                    'parent-none',
-                    'none',
-                    p,
-                    (_e, cx) => {
-                      facade.setNewOrderParent('');
-                      cx.notify();
-                    },
-                    { active: !state.newOrderDraft.parent },
-                  ),
-                )
-                .children(
-                  knownOrders.map((order) =>
+            .when(knownOrders.length > 0, (el) =>
+              el.child(
+                h_flex()
+                  .gap(6)
+                  .flex_wrap()
+                  .max_h(72)
+                  .overflow_y_scroll()
+                  .child(
                     button(
-                      `parent-${order.slug}`,
-                      order.slug,
+                      'parent-none',
+                      'none',
                       p,
                       (_e, cx) => {
-                        facade.setNewOrderParent(order.slug);
+                        facade.setNewOrderParent('');
                         cx.notify();
                       },
-                      { active: state.newOrderDraft.parent === order.slug },
+                      { active: !state.newOrderDraft.parent },
                     ),
+                  )
+                  .children(
+                    knownOrders.map((order) => {
+                      const ref = formatIssueRef(order.issueNumber);
+                      const value = ref ?? order.slug;
+                      const label = ref ? `${ref} ${order.slug}` : order.slug;
+                      return button(
+                        `parent-${order.slug}`,
+                        label,
+                        p,
+                        (_e, cx) => {
+                          facade.setNewOrderParent(value);
+                          cx.notify();
+                        },
+                        {
+                          active:
+                            state.newOrderDraft.parent === value ||
+                            state.newOrderDraft.parent === order.slug,
+                        },
+                      );
+                    }),
                   ),
-                ),
+              ),
             ),
         )
         .child(
@@ -316,8 +330,8 @@ export const renderNewOrderModal = (
               button(
                 'modal-submit',
                 state.busy === 'Create order'
-                  ? 'Creating...'
-                  : 'Create & Queue',
+                  ? 'Creating issue...'
+                  : 'Create Issue & Queue',
                 p,
                 (_e, cx) =>
                   runAsync(cx, (notify) => facade.submitNewOrder(notify)),

@@ -115,6 +115,8 @@ export const inboxTone = (p: Palette, state: string): Tone => {
   switch (state) {
     case 'ready':
       return { fg: p.hisui, bg: p.hisuiSoft };
+    case 'updated':
+      return { fg: p.aizome, bg: p.aizomeSoft };
     case 'invalid':
       return { fg: p.shu, bg: p.shuSoft };
     case 'not_queued':

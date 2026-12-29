@@ -11,12 +11,18 @@ import type { Palette } from '../configuration/palette.ts';
 import { inboxTone, statusTone } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import {
-  awaitingInboxFiles,
+  awaitingInboxIssues,
   partitionOrdersForBoard,
   queuedAwaitingLabel,
 } from '../domain/board.ts';
-import { summarizeRebase } from '../domain/format.ts';
-import type { CellSummary, InboxFile, OrderItem } from '../domain/models.ts';
+import {
+  formatIssueRef,
+  isImportableInboxIssue,
+  isSafeHttpUrl,
+  summarizeImport,
+  summarizeRebase,
+} from '../domain/format.ts';
+import type { CellSummary, InboxIssue, OrderItem } from '../domain/models.ts';
 import { button, confirmButton, runAsync } from './primitives.ts';
 
 const spaceForCell = (
@@ -32,15 +38,19 @@ const spaceForCell = (
 
 const renderAwaitingCard = (
   facade: DashboardFacade,
-  file: InboxFile,
+  issue: InboxIssue,
   p: Palette,
 ): ElementBuilder => {
   const { state } = facade;
-  const selected = state.selectedInboxPath === file.path;
-  const tone = inboxTone(p, file.state);
+  const selected = state.selectedInboxIssue === issue.issueNumber;
+  const tone = inboxTone(p, issue.state);
+  const canImport = isImportableInboxIssue(issue);
+  const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
+  const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
+  const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
 
   return v_flex()
-    .id(`awaiting-${file.slug}`)
+    .id(`awaiting-${issue.issueNumber}`)
     .w_full()
     .flex_none()
     .p(10)
@@ -52,7 +62,7 @@ const renderAwaitingCard = (
     .cursor_pointer()
     .hover((s) => s.bg(p.panelHover))
     .on_click((_e, cx) => {
-      facade.selectInboxPath(file.path);
+      facade.selectInboxIssue(issue.issueNumber);
       cx.notify();
     })
     .child(
@@ -69,7 +79,26 @@ const renderAwaitingCard = (
             .text_size(11.5)
             .font_medium()
             .text_color(p.ink)
-            .child(file.slug),
+            .child(issue.slug),
+        )
+        .child(
+          div()
+            .id(`awaiting-issue-${issue.issueNumber}`)
+            .flex_none()
+            .text_size(10)
+            .font_medium()
+            .text_color(issueUrl ? p.kin : p.dim)
+            .when(Boolean(issueUrl), (node) =>
+              node
+                .cursor_pointer()
+                .hover((s) => s.text_color(p.ink))
+                .on_click((e, cx) => {
+                  e?.stop_propagation?.();
+                  cx.stop_propagation();
+                  facade.openUrl(issueUrl!);
+                }),
+            )
+            .child(issueUrl ? `${issueRef} ↗` : issueRef),
         )
         .child(
           div()
@@ -80,7 +109,7 @@ const renderAwaitingCard = (
             .bg(tone.bg)
             .text_size(9.5)
             .text_color(tone.fg)
-            .child(file.state),
+            .child(issue.state),
         ),
     )
     .child(
@@ -88,8 +117,8 @@ const renderAwaitingCard = (
         .w_full()
         .truncate()
         .text_size(11)
-        .text_color(file.error ? p.shu : p.muted)
-        .child(file.error ?? file.title ?? file.path),
+        .text_color(issue.error ? p.shu : p.muted)
+        .child(issue.error ?? issue.title ?? `#${issue.issueNumber}`),
     )
     .child(
       h_flex()
@@ -97,7 +126,7 @@ const renderAwaitingCard = (
         .gap(6)
         .items_center()
         .flex_wrap()
-        .when(Boolean(file.line), (el) =>
+        .when(Boolean(issue.line), (el) =>
           el.child(
             div()
               .px(5)
@@ -108,24 +137,25 @@ const renderAwaitingCard = (
               .bg(p.inset)
               .text_size(9.5)
               .text_color(p.dim)
-              .child(file.line ?? ''),
+              .child(issue.line ?? ''),
           ),
         )
         .child(div().flex_1())
-        .when(file.state === 'ready', (el) =>
+        .when(canImport, (el) =>
           el.child(
             button(
-              `awaiting-add-${file.slug}`,
-              'Add',
+              `awaiting-add-${issue.issueNumber}`,
+              actionLabel,
               p,
               (e, cx) => {
                 e?.stop_propagation?.();
                 cx.stop_propagation();
                 runAsync(cx, (notify) =>
                   facade.act(
-                    `Add ${file.slug}`,
-                    ['orders', 'import', file.path],
+                    `${actionLabel} #${issue.issueNumber}`,
+                    ['orders', 'import', `#${issue.issueNumber}`, '--json'],
                     notify,
+                    { formatNotice: summarizeImport },
                   ),
                 );
               },
@@ -138,10 +168,14 @@ const renderAwaitingCard = (
 
 const renderSelectedInboxDetail = (
   facade: DashboardFacade,
-  file: InboxFile,
+  issue: InboxIssue,
   p: Palette,
 ): ElementBuilder => {
-  const tone = inboxTone(p, file.state);
+  const tone = inboxTone(p, issue.state);
+  const canImport = isImportableInboxIssue(issue);
+  const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
+  const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
+  const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
 
   return v_flex()
     .w_full()
@@ -166,36 +200,37 @@ const renderSelectedInboxDetail = (
             .bg(tone.bg)
             .text_size(10.5)
             .text_color(tone.fg)
-            .child(file.state),
+            .child(issue.state),
         )
         .child(
           div()
             .text_size(12.5)
             .font_medium()
             .text_color(p.ink)
-            .child(file.slug),
+            .child(issue.slug),
         )
-        .when(Boolean(file.title), (row) =>
+        .when(Boolean(issue.title), (row) =>
           row.child(
             div()
               .text_size(12)
               .text_color(p.muted)
-              .child(file.title ?? ''),
+              .child(issue.title ?? ''),
           ),
         )
         .child(div().flex_1())
-        .when(file.state === 'ready', (row) =>
+        .when(canImport, (row) =>
           row.child(
             button(
-              `awaiting-detail-add-${file.slug}`,
-              'Add',
+              `awaiting-detail-add-${issue.issueNumber}`,
+              actionLabel,
               p,
               (_e, cx) =>
                 runAsync(cx, (notify) =>
                   facade.act(
-                    `Add ${file.slug}`,
-                    ['orders', 'import', file.path],
+                    `${actionLabel} #${issue.issueNumber}`,
+                    ['orders', 'import', `#${issue.issueNumber}`, '--json'],
                     notify,
+                    { formatNotice: summarizeImport },
                   ),
                 ),
               { active: true, disabled: Boolean(facade.state.busy) },
@@ -203,10 +238,15 @@ const renderSelectedInboxDetail = (
           ),
         )
         .child(
-          button(`awaiting-detail-close-${file.slug}`, 'Close', p, (_e, cx) => {
-            facade.selectInboxPath(file.path);
-            cx.notify();
-          }),
+          button(
+            `awaiting-detail-close-${issue.issueNumber}`,
+            'Close',
+            p,
+            (_e, cx) => {
+              facade.selectInboxIssue(issue.issueNumber);
+              cx.notify();
+            },
+          ),
         ),
     )
     .child(
@@ -218,21 +258,32 @@ const renderSelectedInboxDetail = (
         .child(
           div()
             .text_color(p.dim)
-            .child(`Line: ${file.line ?? '-'}`),
+            .child(`Line: ${issue.line ?? '-'}`),
         )
         .child(
           div()
             .text_color(p.dim)
-            .child(`Priority: ${file.priority ?? '-'}`),
+            .child(`Priority: ${issue.priority ?? '-'}`),
         )
         .child(
           div()
             .text_color(p.dim)
-            .child(`Parent: ${file.parentSlug ?? '-'}`),
+            .child(`Parent: ${issue.parentSlug ?? '-'}`),
         )
-        .child(div().text_color(p.dim).child(file.path)),
+        .child(
+          div()
+            .id(`awaiting-detail-issue-${issue.issueNumber}`)
+            .text_color(issueUrl ? p.kin : p.dim)
+            .when(Boolean(issueUrl), (node) =>
+              node
+                .cursor_pointer()
+                .hover((s) => s.text_color(p.ink))
+                .on_click(() => facade.openUrl(issueUrl!)),
+            )
+            .child(issueUrl ? `Issue ${issueRef} ↗` : `Issue ${issueRef}`),
+        ),
     )
-    .when(Boolean(file.error), (el) =>
+    .when(Boolean(issue.error), (el) =>
       el.child(
         div()
           .p(8)
@@ -242,7 +293,7 @@ const renderSelectedInboxDetail = (
           .bg(p.shuSoft)
           .text_size(11)
           .text_color(p.shu)
-          .child(file.error ?? ''),
+          .child(issue.error ?? ''),
       ),
     )
     .child(
@@ -256,7 +307,7 @@ const renderSelectedInboxDetail = (
         .bg(p.inset)
         .text_size(11.5)
         .text_color(p.muted)
-        .child((file.body ?? '').slice(0, 1800) || '(no body)'),
+        .child((issue.body ?? '').slice(0, 1800) || '(no body)'),
     );
 };
 
@@ -277,6 +328,9 @@ const renderKanbanCard = (
   const canPreview =
     Boolean(order.prNumber) &&
     (order.status === 'delivered' || order.status === 'blocked');
+  const issueRef = formatIssueRef(order.issueNumber);
+  const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
+  const prUrl = isSafeHttpUrl(order.prUrl) ? order.prUrl : null;
   return v_flex()
     .id(`order-${order.slug}`)
     .w_full()
@@ -308,14 +362,46 @@ const renderKanbanCard = (
             .text_color(p.ink)
             .child(order.slug),
         )
+        .when(Boolean(issueRef), (el) =>
+          el.child(
+            div()
+              .id(`card-issue-${order.slug}`)
+              .flex_none()
+              .text_size(10.5)
+              .font_medium()
+              .text_color(issueUrl ? p.muted : p.dim)
+              .when(Boolean(issueUrl), (node) =>
+                node
+                  .cursor_pointer()
+                  .hover((s) => s.text_color(p.ink))
+                  .on_click((e, cx) => {
+                    e?.stop_propagation?.();
+                    cx.stop_propagation();
+                    facade.openUrl(issueUrl!);
+                  }),
+              )
+              .child(issueUrl ? `${issueRef} ↗` : issueRef),
+          ),
+        )
         .when(Boolean(order.prNumber), (el) =>
           el.child(
             div()
+              .id(`card-pr-${order.slug}`)
               .flex_none()
               .text_size(10.5)
               .font_medium()
               .text_color(p.kin)
-              .child(`#${order.prNumber}`),
+              .when(Boolean(prUrl), (node) =>
+                node
+                  .cursor_pointer()
+                  .hover((s) => s.text_color(p.ink))
+                  .on_click((e, cx) => {
+                    e?.stop_propagation?.();
+                    cx.stop_propagation();
+                    facade.openUrl(prUrl!);
+                  }),
+              )
+              .child(`PR #${order.prNumber}`),
           ),
         ),
     )
@@ -411,6 +497,8 @@ const renderSelectedDetail = (
   const canPreview =
     Boolean(order.prNumber) &&
     (order.status === 'delivered' || order.status === 'blocked');
+  const issueRef = formatIssueRef(order.issueNumber);
+  const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
 
   return v_flex()
     .w_full()
@@ -480,6 +568,21 @@ const renderSelectedDetail = (
               .text_size(10.5)
               .text_color(p.kin)
               .child(`waiting on ${waitingOn!.slug} (${waitingOn!.status})`),
+          ),
+        )
+        .when(Boolean(issueRef), (row) =>
+          row.child(
+            div()
+              .id(`issue-url-${order.slug}`)
+              .text_size(11)
+              .text_color(issueUrl ? p.kin : p.muted)
+              .when(Boolean(issueUrl), (node) =>
+                node
+                  .cursor_pointer()
+                  .hover((s) => s.text_color(p.ink))
+                  .on_click(() => facade.openUrl(issueUrl!)),
+              )
+              .child(issueUrl ? `Issue ${issueRef} ↗` : `Issue ${issueRef}`),
           ),
         )
         .when(Boolean(order.prUrl), (row) =>
@@ -617,16 +720,20 @@ export const renderQueue = (
   const orders = state.queue?.orders ?? [];
   const cells = state.queue?.cells ?? [];
   const { columns } = partitionOrdersForBoard(orders);
-  const awaitingFiles = awaitingInboxFiles(state.inbox?.files);
-  const readyAwaitingFiles = awaitingFiles.filter((f) => f.state === 'ready');
+  const awaitingIssues = awaitingInboxIssues(state.inbox?.issues);
+  const importableAwaitingIssues = awaitingIssues.filter(
+    isImportableInboxIssue,
+  );
   const selectedOrder = state.selectedSlug
     ? (KANBAN_COLUMNS.flatMap((col) => columns[col.id]).find(
         (o) => o.slug === state.selectedSlug,
       ) ?? null)
     : null;
-  const selectedInboxFile =
-    !selectedOrder && state.selectedInboxPath
-      ? (awaitingFiles.find((f) => f.path === state.selectedInboxPath) ?? null)
+  const selectedInboxIssue =
+    !selectedOrder && state.selectedInboxIssue !== null
+      ? (awaitingIssues.find(
+          (issue) => issue.issueNumber === state.selectedInboxIssue,
+        ) ?? null)
       : null;
 
   return v_flex()
@@ -720,7 +827,7 @@ export const renderQueue = (
                     .child('Awaiting'),
                 )
                 .child(div().flex_1())
-                .when(readyAwaitingFiles.length > 0, (el) =>
+                .when(importableAwaitingIssues.length > 0, (el) =>
                   el.child(
                     button(
                       'awaiting-add-all',
@@ -733,9 +840,13 @@ export const renderQueue = (
                             [
                               'orders',
                               'import',
-                              ...readyAwaitingFiles.map((f) => f.path),
+                              ...importableAwaitingIssues.map(
+                                (issue) => `#${issue.issueNumber}`,
+                              ),
+                              '--json',
                             ],
                             notify,
+                            { formatNotice: summarizeImport },
                           ),
                         ),
                       { active: true, disabled: Boolean(state.busy) },
@@ -751,7 +862,7 @@ export const renderQueue = (
                     .text_size(10)
                     .font_medium()
                     .text_color(p.muted)
-                    .child(String(awaitingFiles.length)),
+                    .child(String(awaitingIssues.length)),
                 ),
             )
             .child(
@@ -761,18 +872,18 @@ export const renderQueue = (
                 .p(8)
                 .gap(7)
                 .overflow_y_scroll()
-                .when(awaitingFiles.length === 0, (el) =>
+                .when(awaitingIssues.length === 0, (el) =>
                   el.child(
                     div()
                       .p(12)
                       .text_size(11)
                       .text_color(p.dim)
-                      .child('No awaiting files.'),
+                      .child('No awaiting issues.'),
                   ),
                 )
                 .children(
-                  awaitingFiles.map((file) =>
-                    renderAwaitingCard(facade, file, p),
+                  awaitingIssues.map((issue) =>
+                    renderAwaitingCard(facade, issue, p),
                   ),
                 ),
             ),
@@ -859,7 +970,7 @@ export const renderQueue = (
         renderSelectedDetail(facade, selectedOrder!, p, onOpenPrPreview),
       ),
     )
-    .when(Boolean(selectedInboxFile), (el) =>
-      el.child(renderSelectedInboxDetail(facade, selectedInboxFile!, p)),
+    .when(Boolean(selectedInboxIssue), (el) =>
+      el.child(renderSelectedInboxDetail(facade, selectedInboxIssue!, p)),
     );
 };

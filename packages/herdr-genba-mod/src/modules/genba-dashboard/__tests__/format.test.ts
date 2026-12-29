@@ -3,13 +3,17 @@ import {
   emptyOrderDraft,
   evidencePathOf,
   formatCost,
+  formatCreatedOrderNotice,
   formatDuration,
+  formatIssueRef,
   formatNumber,
   isImageFile,
+  isImportableInboxIssue,
   isSafeHttpUrl,
   keyTextOf,
   slugifyTitle,
-  sortInboxFiles,
+  sortInboxIssues,
+  summarizeImport,
   summarizeRebase,
   validateOrderDraft,
 } from '../domain/format.ts';
@@ -48,19 +52,51 @@ describe('dashboard formatters and validation', () => {
     expect(summarizeRebase('not json')).toBe('Rebase ok');
   });
 
-  it('sorts inbox files by state priority then slug', () => {
-    const sorted = sortInboxFiles([
-      { path: 'c.md', slug: 'z-known', state: 'known' },
-      { path: 'b.md', slug: 'b-ready', state: 'ready' },
-      { path: 'a.md', slug: 'a-ready', state: 'ready' },
-      { path: 'd.md', slug: 'bad', state: 'invalid' },
+  it('sorts inbox issues by state priority including updated then slug', () => {
+    const sorted = sortInboxIssues([
+      { issueNumber: 4, issueUrl: null, slug: 'z-known', state: 'known' },
+      { issueNumber: 2, issueUrl: null, slug: 'b-ready', state: 'ready' },
+      { issueNumber: 1, issueUrl: null, slug: 'a-ready', state: 'ready' },
+      { issueNumber: 5, issueUrl: null, slug: 'edited', state: 'updated' },
+      { issueNumber: 3, issueUrl: null, slug: 'bad', state: 'invalid' },
     ]);
-    expect(sorted.map((f) => f.slug)).toEqual([
+    expect(sorted.map((i) => i.slug)).toEqual([
       'a-ready',
       'b-ready',
+      'edited',
       'bad',
       'z-known',
     ]);
+    expect(isImportableInboxIssue(sorted[0]!)).toBe(true);
+    expect(isImportableInboxIssue(sorted[2]!)).toBe(true);
+    expect(isImportableInboxIssue(sorted[3]!)).toBe(false);
+    expect(isImportableInboxIssue(sorted[4]!)).toBe(false);
+  });
+
+  it('formats issue references, created order notices, and import summaries', () => {
+    expect(formatIssueRef(42)).toBe('#42');
+    expect(formatIssueRef(null)).toBeNull();
+    expect(formatIssueRef(0)).toBeNull();
+    expect(
+      formatCreatedOrderNotice({
+        issueNumber: 55,
+        issueUrl: 'https://github.com/xyashino/genba/issues/55',
+        slug: 'my-order',
+      }),
+    ).toBe('Created #55 (my-order)');
+    expect(
+      formatCreatedOrderNotice({
+        issueNumber: null,
+        issueUrl: null,
+        slug: 'my-order',
+      }),
+    ).toBe('Created my-order');
+    expect(
+      summarizeImport(
+        JSON.stringify({ imported: 2, updated: 1, cancelled: 0 }),
+      ),
+    ).toBe('imported 2, updated 1');
+    expect(summarizeImport('bad')).toBe('Import ok');
   });
 
   it('validates order drafts and derives slugs from titles', () => {
@@ -99,6 +135,49 @@ describe('dashboard formatters and validation', () => {
       priority: 'medium',
       parent: '',
       body: '',
+    });
+    expect(
+      validateOrderDraft(
+        { ...emptyOrderDraft('standard'), title: 'Child', parent: '42' },
+        ['standard'],
+      ),
+    ).toEqual({
+      ok: true,
+      title: 'Child',
+      rawSlug: '',
+      slug: 'child',
+      line: 'standard',
+      priority: 'medium',
+      parent: '#42',
+      body: '',
+    });
+    expect(
+      validateOrderDraft(
+        {
+          ...emptyOrderDraft('standard'),
+          title: 'Child',
+          parent: 'parent-slug',
+        },
+        ['standard'],
+      ),
+    ).toEqual({
+      ok: true,
+      title: 'Child',
+      rawSlug: '',
+      slug: 'child',
+      line: 'standard',
+      priority: 'medium',
+      parent: 'parent-slug',
+      body: '',
+    });
+    expect(
+      validateOrderDraft(
+        { ...emptyOrderDraft('standard'), title: 'Child', parent: 'BAD REF!' },
+        ['standard'],
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Depends on must be a #<number> or lowercase kebab-case slug.',
     });
   });
 

@@ -9,6 +9,7 @@ import {
   filterHistoryOrders,
   partitionOrdersForBoard,
 } from '../domain/board.ts';
+import { formatIssueRef, isSafeHttpUrl } from '../domain/format.ts';
 import type { OrderItem } from '../domain/models.ts';
 import { button, runAsync } from './primitives.ts';
 
@@ -27,6 +28,8 @@ const renderHistoryRow = (
   const steps = Array.isArray(detail?.steps) ? detail.steps : [];
   const waitingOn = detail?.waitingOn ?? order.waitingOn ?? null;
   const canPreview = Boolean(order.prNumber);
+  const issueRef = formatIssueRef(order.issueNumber);
+  const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
 
   return v_flex()
     .w_full()
@@ -110,13 +113,33 @@ const renderHistoryRow = (
                 .text_color(p.dim)
                 .child(order.line ?? ''),
             )
+            .when(Boolean(issueRef), (el) =>
+              el.child(
+                div()
+                  .id(`history-issue-${order.slug}`)
+                  .text_size(11)
+                  .font_medium()
+                  .text_color(issueUrl ? p.muted : p.dim)
+                  .when(Boolean(issueUrl), (node) =>
+                    node
+                      .cursor_pointer()
+                      .hover((s) => s.text_color(p.ink))
+                      .on_click((e, cx) => {
+                        e?.stop_propagation?.();
+                        cx.stop_propagation();
+                        facade.openUrl(issueUrl!);
+                      }),
+                  )
+                  .child(issueUrl ? `${issueRef} ↗` : issueRef),
+              ),
+            )
             .when(Boolean(order.prNumber), (el) =>
               el.child(
                 div()
                   .text_size(11)
                   .font_medium()
                   .text_color(p.kin)
-                  .child(`#${order.prNumber}`),
+                  .child(`PR #${order.prNumber}`),
               ),
             ),
         ),
@@ -152,6 +175,23 @@ const renderHistoryRow = (
                     .text_color(p.kin)
                     .child(
                       `waiting on ${waitingOn!.slug} (${waitingOn!.status})`,
+                    ),
+                ),
+              )
+              .when(Boolean(issueRef), (row) =>
+                row.child(
+                  div()
+                    .id(`history-issue-url-${order.slug}`)
+                    .text_size(11)
+                    .text_color(issueUrl ? p.kin : p.muted)
+                    .when(Boolean(issueUrl), (node) =>
+                      node
+                        .cursor_pointer()
+                        .hover((s) => s.text_color(p.ink))
+                        .on_click(() => facade.openUrl(issueUrl!)),
+                    )
+                    .child(
+                      issueUrl ? `Issue ${issueRef} ↗` : `Issue ${issueRef}`,
                     ),
                 ),
               )

@@ -4,9 +4,10 @@ import {
   isSnapshotUnsupported,
   parseActivityEvents,
   parseChecksMap,
-  parseCreatedSlug,
+  parseCreatedOrder,
   parseEventsWait,
   parseFirstRebaseEntry,
+  parseInbox,
   parseIncidents,
   parsePrView,
   parseSnapshot,
@@ -39,22 +40,120 @@ describe('dashboard integration mappers', () => {
     ]);
   });
 
-  it('parses PR view, created slug, and first rebase entry safely', () => {
+  it('parses PR view, created order, and first rebase entry safely', () => {
     expect(parsePrView(JSON.stringify({ checks: {} }))).toBeNull();
     expect(
       parsePrView(
         JSON.stringify({ pr: { number: 12, title: 'Fix', state: 'open' } }),
       )?.pr.number,
     ).toBe(12);
-    expect(parseCreatedSlug(JSON.stringify({ slug: 'new-slug' }))).toBe(
-      'new-slug',
-    );
-    expect(parseCreatedSlug('{}')).toBeNull();
+    expect(
+      parseCreatedOrder(
+        JSON.stringify({
+          issueNumber: 55,
+          issueUrl: 'https://github.com/xyashino/genba/issues/55',
+          slug: 'new-slug',
+        }),
+      ),
+    ).toEqual({
+      issueNumber: 55,
+      issueUrl: 'https://github.com/xyashino/genba/issues/55',
+      slug: 'new-slug',
+    });
+    expect(parseCreatedOrder(JSON.stringify({ slug: 'new-slug' }))).toEqual({
+      issueNumber: null,
+      issueUrl: null,
+      slug: 'new-slug',
+    });
+    expect(parseCreatedOrder('{}')).toBeNull();
     expect(
       parseFirstRebaseEntry(
         JSON.stringify({ entries: [{ status: 'failed', reason: 'conflict' }] }),
       ),
     ).toEqual({ status: 'failed', reason: 'conflict' });
+  });
+
+  it('parses issue-backed inbox items across states and drops malformed entries', () => {
+    expect(parseInbox('not-json')).toBeNull();
+    expect(
+      parseInbox(
+        JSON.stringify({
+          daemonRunning: true,
+          label: 'genba:order',
+          lines: ['standard', 'fast'],
+          issues: [
+            {
+              issueNumber: 10,
+              issueUrl: 'https://github.com/xyashino/genba/issues/10',
+              slug: 'ready-order',
+              state: 'ready',
+              title: 'Ready order',
+              line: 'standard',
+              priority: 'high',
+            },
+            {
+              issueNumber: 11,
+              issueUrl: 'https://github.com/xyashino/genba/issues/11',
+              slug: 'updated-order',
+              state: 'updated',
+              title: 'Edited order',
+              line: 'fast',
+            },
+            {
+              issueNumber: 12,
+              issueUrl: 'https://github.com/xyashino/genba/issues/12',
+              slug: 'known-order',
+              state: 'known',
+            },
+            {
+              issueNumber: 13,
+              issueUrl: 'https://github.com/xyashino/genba/issues/13',
+              slug: '13',
+              state: 'invalid',
+              error: 'bad frontmatter',
+            },
+            { issueNumber: 0, state: 'ready' },
+            { slug: 'missing-number', state: 'ready' },
+          ],
+        }),
+      ),
+    ).toEqual({
+      daemonRunning: true,
+      label: 'genba:order',
+      lines: ['standard', 'fast'],
+      issues: [
+        {
+          issueNumber: 10,
+          issueUrl: 'https://github.com/xyashino/genba/issues/10',
+          slug: 'ready-order',
+          state: 'ready',
+          title: 'Ready order',
+          line: 'standard',
+          priority: 'high',
+        },
+        {
+          issueNumber: 11,
+          issueUrl: 'https://github.com/xyashino/genba/issues/11',
+          slug: 'updated-order',
+          state: 'updated',
+          title: 'Edited order',
+          line: 'fast',
+        },
+        {
+          issueNumber: 12,
+          issueUrl: 'https://github.com/xyashino/genba/issues/12',
+          slug: 'known-order',
+          state: 'known',
+        },
+        {
+          issueNumber: 13,
+          issueUrl: 'https://github.com/xyashino/genba/issues/13',
+          slug: '13',
+          state: 'invalid',
+          error: 'bad frontmatter',
+        },
+      ],
+    });
   });
 
   it('parses valid activity events and drops malformed entries', () => {
@@ -109,7 +208,7 @@ describe('dashboard integration mappers', () => {
           version: '0.2.0 (abc)\n',
           seq: 12,
           queue: { desired: 2, cells: [], orders: [] },
-          inbox: { lines: ['standard'], files: [] },
+          inbox: { lines: ['standard'], issues: [] },
           incidents: [{ id: 'inc-1' }],
           stats: { totals: { orders: 3 } },
           activity: [
@@ -128,7 +227,7 @@ describe('dashboard integration mappers', () => {
       version: '0.2.0 (abc)',
       seq: 12,
       queue: { desired: 2, cells: [], orders: [] },
-      inbox: { lines: ['standard'], files: [] },
+      inbox: { lines: ['standard'], issues: [] },
       incidents: [{ id: 'inc-1' }],
       stats: { totals: { orders: 3 } },
       activity: [

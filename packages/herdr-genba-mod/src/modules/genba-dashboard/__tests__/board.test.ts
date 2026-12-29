@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  awaitingInboxFiles,
+  awaitingInboxIssues,
   filterHistoryOrders,
   hasOpenPr,
   partitionOrdersForBoard,
   queuedAwaitingLabel,
 } from '../domain/board.ts';
-import type { InboxFile, OrderItem } from '../domain/models.ts';
+import type { InboxIssue, OrderItem } from '../domain/models.ts';
 
 const order = (
   slug: string,
@@ -112,15 +112,36 @@ describe('board domain', () => {
     ).toEqual(['d-closed', 'd-merged', 'd-local']);
   });
 
-  it('filters out known inbox files and sorts awaiting files', () => {
-    const files: InboxFile[] = [
-      { path: 'orders/done.md', slug: 'done', state: 'known' },
-      { path: 'orders/bad.md', slug: 'bad', state: 'invalid', error: 'bad' },
-      { path: 'orders/later.md', slug: 'later', state: 'not_queued' },
-      { path: 'orders/next.md', slug: 'next', state: 'ready' },
+  it('filters out known inbox issues and sorts awaiting issues', () => {
+    const issues: InboxIssue[] = [
+      {
+        issueNumber: 1,
+        issueUrl: 'https://github.com/xyashino/genba/issues/1',
+        slug: 'done',
+        state: 'known',
+      },
+      {
+        issueNumber: 2,
+        issueUrl: 'https://github.com/xyashino/genba/issues/2',
+        slug: 'bad',
+        state: 'invalid',
+        error: 'bad',
+      },
+      {
+        issueNumber: 3,
+        issueUrl: 'https://github.com/xyashino/genba/issues/3',
+        slug: 'later',
+        state: 'not_queued',
+      },
+      {
+        issueNumber: 4,
+        issueUrl: 'https://github.com/xyashino/genba/issues/4',
+        slug: 'next',
+        state: 'ready',
+      },
     ];
 
-    expect(awaitingInboxFiles(files).map((f) => f.slug)).toEqual([
+    expect(awaitingInboxIssues(issues).map((i) => i.slug)).toEqual([
       'next',
       'bad',
       'later',

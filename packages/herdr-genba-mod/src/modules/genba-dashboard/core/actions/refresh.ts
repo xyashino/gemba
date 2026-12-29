@@ -46,14 +46,14 @@ const defaultRuntime = (): RefreshRuntime => {
   };
 };
 
-const pruneSelectedInboxPath = (store: DashboardStore): void => {
+const pruneSelectedInboxIssue = (store: DashboardStore): void => {
   if (
-    store.state.selectedInboxPath &&
-    !(store.state.inbox?.files ?? []).some(
-      (f) => f.path === store.state.selectedInboxPath,
+    store.state.selectedInboxIssue !== null &&
+    !(store.state.inbox?.issues ?? []).some(
+      (issue) => issue.issueNumber === store.state.selectedInboxIssue,
     )
   ) {
-    store.state.selectedInboxPath = null;
+    store.state.selectedInboxIssue = null;
   }
 };
 
@@ -161,7 +161,7 @@ const refreshLegacy = async (
   store.state.queue = parsedQueue;
   store.state.inbox =
     inboxRes && inboxRes.code === 0 ? parseInbox(inboxRes.stdout) : null;
-  pruneSelectedInboxPath(store);
+  pruneSelectedInboxIssue(store);
   store.state.incidents =
     incRes && incRes.code === 0 ? parseIncidents(incRes.stdout) : [];
   store.state.stats =
@@ -313,7 +313,7 @@ export const refreshDashboard = async (
       store.state.version = parsed.version ?? null;
       store.state.queue = parsed.queue;
       store.state.inbox = parsed.inbox ?? null;
-      pruneSelectedInboxPath(store);
+      pruneSelectedInboxIssue(store);
       store.state.incidents = parsed.incidents ?? [];
       store.state.stats = parsed.stats ?? null;
       store.state.activity = parsed.activity ?? [];

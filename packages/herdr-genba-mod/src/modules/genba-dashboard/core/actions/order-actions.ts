@@ -22,6 +22,7 @@ export const runCliAction = async (
   store.state.busy = label;
   store.state.error = null;
   store.state.notice = null;
+  store.state.noticeUrl = null;
   notify();
   try {
     const res = await repo.runGenba(args, opts.timeout ?? DEFAULT_TIMEOUT_MS);
@@ -59,6 +60,7 @@ export const pullRepo = async (
   store.state.busy = 'Pull';
   store.state.error = null;
   store.state.notice = null;
+  store.state.noticeUrl = null;
   notify();
   try {
     const res = await repo.pullRepo();

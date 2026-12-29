@@ -1,8 +1,8 @@
-import { sortInboxFiles } from './format.ts';
+import { sortInboxIssues } from './format.ts';
 import type {
   CellSummary,
   HistoryFilter,
-  InboxFile,
+  InboxIssue,
   KanbanColumnId,
   OrderItem,
 } from './models.ts';
@@ -69,10 +69,10 @@ export const filterHistoryOrders = (
     ? history.slice()
     : history.filter((order) => order.status === filter);
 
-export const awaitingInboxFiles = (
-  files: readonly InboxFile[] | undefined,
-): InboxFile[] =>
-  sortInboxFiles((files ?? []).filter((file) => file.state !== 'known'));
+export const awaitingInboxIssues = (
+  issues: readonly InboxIssue[] | undefined,
+): InboxIssue[] =>
+  sortInboxIssues((issues ?? []).filter((issue) => issue.state !== 'known'));
 
 export const queuedAwaitingLabel = (
   order: Pick<OrderItem, 'waitingOn'>,

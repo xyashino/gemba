@@ -106,7 +106,7 @@ export type DashboardFacade = {
   selectHistoryPage: (page: number) => void;
   selectStatsRange: (range: StatsRange, notify: () => void) => Promise<void>;
   toggleOrder: (slug: string, notify: () => void) => Promise<void>;
-  selectInboxPath: (path: string) => void;
+  selectInboxIssue: (issueNumber: number) => void;
   armConfirm: (key: string | null) => void;
   openNewOrder: () => void;
   closeNewOrder: () => void;
@@ -598,10 +598,11 @@ export const createDashboardFacade = (
       store.state.targetPickerOpen = false;
       store.state.page = 0;
       store.state.selectedSlug = null;
-      store.state.selectedInboxPath = null;
+      store.state.selectedInboxIssue = null;
       store.state.confirmKey = null;
       store.state.error = null;
       store.state.notice = null;
+      store.state.noticeUrl = null;
       store.state.queue = null;
       store.state.checksBySlug = {};
       store.state.orderDetails = {};
@@ -672,7 +673,7 @@ export const createDashboardFacade = (
     toggleOrder: async (slug, notify) => {
       const next = store.state.selectedSlug === slug ? null : slug;
       store.state.selectedSlug = next;
-      store.state.selectedInboxPath = null;
+      store.state.selectedInboxIssue = null;
       store.state.confirmKey = null;
       if (next) {
         await loadOrderDetail(store, repo, next, notify);
@@ -680,10 +681,10 @@ export const createDashboardFacade = (
         notify();
       }
     },
-    selectInboxPath: (path) => {
-      store.state.selectedInboxPath =
-        store.state.selectedInboxPath === path ? null : path;
-      if (store.state.selectedInboxPath) {
+    selectInboxIssue: (issueNumber) => {
+      store.state.selectedInboxIssue =
+        store.state.selectedInboxIssue === issueNumber ? null : issueNumber;
+      if (store.state.selectedInboxIssue !== null) {
         store.state.selectedSlug = null;
       }
       store.state.confirmKey = null;
