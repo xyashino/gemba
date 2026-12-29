@@ -6,9 +6,11 @@ import {
   TUNNEL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
 import type { DashboardTarget } from '../domain/models.ts';
-import { isSnapshotUnsupported, parseJson } from './mappers.ts';
+import { parseJson } from './mappers.ts';
 
 const RECOVERABLE_ERROR_RE = /401|unauthori|econnrefused|connection refused/i;
+const UNKNOWN_CMD_RE =
+  /unknown command|unrecognized command|no such command|usage:\s*genba/i;
 
 export type LocalExecFn = (
   cmd: string,
@@ -101,6 +103,16 @@ const buildTunnelArgs = (
 const isRecoverableMessage = (msg: string): boolean =>
   RECOVERABLE_ERROR_RE.test(msg);
 
+const isUnsupportedCommand = (
+  code: number,
+  stdout: string,
+  stderr: string,
+): boolean => {
+  if (code === 0) return false;
+  if (UNKNOWN_CMD_RE.test(`${stderr}${stdout}`)) return true;
+  return code === 2;
+};
+
 export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
   const timeoutMs = deps.timeoutMs ?? TUNNEL_TIMEOUT_MS;
   const pollMs = deps.pollMs ?? TUNNEL_POLL_MS;
@@ -151,7 +163,7 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
         { timeout: timeoutMs },
       );
       if (res.code !== 0) {
-        if (isSnapshotUnsupported(res.code, res.stdout, res.stderr)) {
+        if (isUnsupportedCommand(res.code, res.stdout, res.stderr)) {
           tunnelSupported = false;
           return { status: 'unsupported' };
         }

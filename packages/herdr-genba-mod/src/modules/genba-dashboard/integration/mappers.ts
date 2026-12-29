@@ -2,7 +2,6 @@ import type {
   ActivityEvent,
   CheckRow,
   CreatedOrderResult,
-  EventsWaitResult,
   InboxData,
   InboxIssue,
   IncidentItem,
@@ -11,11 +10,7 @@ import type {
   QueueData,
   SnapshotResult,
   StatsData,
-  WaitedEvent,
 } from '../domain/models.ts';
-
-const UNKNOWN_CMD_RE =
-  /unknown command|unrecognized command|no such command|usage:\s*genba/i;
 
 export type RebaseEntry = {
   status?: string;
@@ -107,17 +102,6 @@ const normalizeInboxData = (parsed: unknown): InboxData | null => {
   };
 };
 
-export const isSnapshotUnsupported = (
-  code: number,
-  stdout: string,
-  stderr: string,
-): boolean => {
-  if (code === 0) return false;
-  const output = `${stderr}${stdout}`;
-  if (UNKNOWN_CMD_RE.test(output)) return true;
-  return code === 2;
-};
-
 export const parseJson = <T = unknown>(text: string): T | null => {
   try {
     return JSON.parse(text) as T;
@@ -134,20 +118,6 @@ export const errorOutputOf = (
   const msg = `${stderr}${stdout}`.trim();
   return msg || fallback;
 };
-
-export const parseQueue = (stdout: string): QueueData | null =>
-  parseJson<QueueData>(stdout);
-
-export const parseInbox = (stdout: string): InboxData | null =>
-  normalizeInboxData(parseJson<unknown>(stdout));
-
-export const parseIncidents = (stdout: string): IncidentItem[] => {
-  const parsed = parseJson<IncidentItem[]>(stdout);
-  return Array.isArray(parsed) ? parsed : [];
-};
-
-export const parseStats = (stdout: string): StatsData | null =>
-  parseJson<StatsData>(stdout);
 
 export const parseOrderDetail = (stdout: string): OrderDetail | null =>
   parseJson<OrderDetail>(stdout);
@@ -207,9 +177,6 @@ export const parseSyncUpdatedCount = (stdout: string): number => {
   return Array.isArray(parsed?.updated) ? parsed.updated.length : 0;
 };
 
-export const parseActivityEvents = (stdout: string): ActivityEvent[] =>
-  normalizeActivityEvents(parseJson<unknown>(stdout));
-
 export const parseSnapshot = (stdout: string): SnapshotResult | null => {
   const parsed = parseJson<unknown>(stdout);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -246,33 +213,5 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
     incidents,
     stats,
     activity: normalizeActivityEvents(raw.activity),
-  };
-};
-
-export const parseEventsWait = (stdout: string): EventsWaitResult | null => {
-  const parsed = parseJson<unknown>(stdout);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return null;
-  }
-  const raw = parsed as Record<string, unknown>;
-  if (
-    typeof raw.seq !== 'number' ||
-    !Number.isFinite(raw.seq) ||
-    typeof raw.timedOut !== 'boolean' ||
-    !Array.isArray(raw.events)
-  ) {
-    return null;
-  }
-  const events: WaitedEvent[] = [];
-  for (const item of raw.events) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    const entry = item as Record<string, unknown>;
-    if (typeof entry.seq !== 'number' || !Number.isFinite(entry.seq)) continue;
-    events.push({ seq: entry.seq, event: entry.event });
-  }
-  return {
-    seq: raw.seq,
-    timedOut: raw.timedOut,
-    events,
   };
 };
