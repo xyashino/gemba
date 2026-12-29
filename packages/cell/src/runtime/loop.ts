@@ -1,6 +1,7 @@
 import { join } from 'node:path';
-import { claimJobContract } from '@repo/contracts/jobs.contract';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
+import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import {
   DELIVER_STATION,
   ESCALATE_STATION,
@@ -10,8 +11,6 @@ import { timelinePathOf } from '@repo/line/cells';
 import { timelineLineOf } from '@repo/line/timeline';
 import { redactSecrets, redactStrings } from '@repo/line/secrets';
 import type { ClockPort } from '@repo/os-kit/ports/clock.port';
-import { ApiError, ApiUnreachableError } from '../ports/loopback-api.port.ts';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
 import type {
   CellDeps,
   JobContext,
@@ -45,7 +44,7 @@ const REPORT_TRIES = 5;
 
 export type LoopDeps = Omit<CellDeps, 'note'> & {
   cellId: string;
-  api: LoopbackApiPort;
+  api: CellFactoryClient;
   clock: ClockPort;
   log: (line: string) => void;
 };
@@ -99,11 +98,11 @@ const runStation = async (job: JobContext): Promise<StationRun> => {
 const report = async (
   deps: LoopDeps,
   jobId: string,
-  body: object,
+  body: Parameters<CellFactoryClient['completeJob']>[1],
 ): Promise<void> => {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await deps.api.request('POST', `/jobs/${jobId}/complete`, body);
+      await deps.api.completeJob(jobId, body);
       return;
     } catch (error) {
       // 409: the daemon already took the job back.
@@ -267,11 +266,7 @@ export const runCellLoop = async (input: LoopDeps): Promise<void> => {
   try {
     while (!deps.signal.aborted) {
       try {
-        const reply = claimJobContract.out[200].parse(
-          await deps.api.request('POST', '/cells/claims', {
-            cellId: deps.cellId,
-          }),
-        );
+        const reply = await deps.api.claim({ cellId: deps.cellId });
         unreachable = 0;
         if (reply.assignment === null) {
           await deps.clock.sleep(IDLE_MS);

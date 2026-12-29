@@ -1,4 +1,4 @@
-import { createLoopbackApi } from '../adapters/http/loopback-api.ts';
+import { createCellFactoryClient } from '@repo/factory-client/cell-client';
 import {
   CELL_TOKEN_ENV,
   DAEMON_URL_ENV,
@@ -15,7 +15,7 @@ export const runCell = async (cellId: string): Promise<number> => {
     console.error('genba __cell is started by the daemon only');
     return 1;
   }
-  const api = createLoopbackApi({ url, token });
+  const api = createCellFactoryClient({ url, token });
   const stop = new AbortController();
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => stop.abort());
@@ -27,7 +27,7 @@ export const runCell = async (cellId: string): Promise<number> => {
       api,
       signal: stop.signal,
       trackRunner: async (runner) => {
-        await api.request('POST', '/cells/runner', { runner });
+        await api.trackRunner({ runner });
       },
       log: (line) => console.log(`${new Date().toISOString()} ${line}`),
     }),

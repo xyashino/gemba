@@ -1,16 +1,13 @@
 import type { StatsBody } from '@repo/contracts/factory.contract';
-import { listIncidentsContract } from '@repo/contracts/incidents.contract';
 import type { Incident } from '@repo/contracts/incidents.contract';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError, repoRootOf, versionTextOf } from '../context.ts';
 import { requireDaemon } from '../daemon-link.ts';
 import type { Health } from '../daemon-link.ts';
-import { allOrders } from '../services/factory-queries.ts';
 import type { OrderSummary } from '../services/factory-queries.ts';
 import { readInboxResult, selectQueueOrders } from './orders.ts';
 import type { InboxResult } from './orders.ts';
-import { fetchStats } from './stats.ts';
 import {
   DEFAULT_SNAPSHOT_LIMIT,
   MAX_SNAPSHOT_LIMIT,
@@ -82,49 +79,46 @@ export const runSnapshot = async (
 ): Promise<number> => {
   const sinceSeq = parseSinceSeq(options.sinceSeq);
   const activityLimit = parseActivityLimit(options.activityLimit);
-  const { api, health } = await requireDaemon(deps);
-
-  if (sinceSeq !== undefined && sinceSeq === health.eventSeq) {
-    deps.out(
-      options.json
-        ? JSON.stringify({ unchanged: true, seq: health.eventSeq })
-        : `unchanged (seq ${health.eventSeq})`,
-    );
-    return EXIT.ok;
-  }
-
-  const [rawOrders, incidentsReply, stats, activity] = await Promise.all([
-    allOrders(api),
-    api
-      .request('GET', '/incidents?limit=100&openOnly=true')
-      .then((reply) => listIncidentsContract.out[200].parse(reply)),
-    fetchStats(api, { since: options.statsSince }),
+  const { api } = await requireDaemon(deps);
+  const [reply, activity] = await Promise.all([
+    api.snapshot({ sinceSeq, statsSince: options.statsSince }),
     repoRootOf(deps)
       .then((root) => readActivityEvents(root, {}, activityLimit))
       .catch(() => [] as ActivityEvent[]),
   ]);
 
-  const orders = selectQueueOrders(rawOrders, null);
-  const inbox = await readInboxResult(deps, rawOrders, true).catch(() => null);
+  if (reply.unchanged) {
+    deps.out(
+      options.json
+        ? JSON.stringify({ unchanged: true, seq: reply.seq })
+        : `unchanged (seq ${reply.seq})`,
+    );
+    return EXIT.ok;
+  }
+
+  const orders = selectQueueOrders(reply.orders, null);
+  const inbox = await readInboxResult(deps, reply.orders, true).catch(
+    () => null,
+  );
 
   const payload: SnapshotPayload = {
     version: versionTextOf(deps),
-    seq: health.eventSeq,
+    seq: reply.seq,
     health: {
-      repoRoot: health.repoRoot,
-      pid: health.pid,
-      desired: health.desired,
-      crashLoop: health.crashLoop,
-      cells: health.cells,
+      repoRoot: reply.health.repoRoot,
+      pid: reply.health.pid,
+      desired: reply.health.desired,
+      crashLoop: reply.health.crashLoop,
+      cells: reply.health.cells,
     },
     queue: {
-      desired: health.desired,
-      cells: health.cells,
+      desired: reply.health.desired,
+      cells: reply.health.cells,
       orders,
     },
     inbox,
-    incidents: incidentsReply.items,
-    stats,
+    incidents: reply.incidents,
+    stats: reply.stats,
     activity,
   };
 

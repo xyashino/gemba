@@ -25,6 +25,7 @@
         "@repo/cell": "workspace:*",
         "@repo/contracts": "workspace:*",
         "@repo/factory": "workspace:*",
+        "@repo/factory-client": "workspace:*",
         "@repo/herdr-genba-mod": "workspace:*",
         "@repo/line": "workspace:*",
         "@repo/os-kit": "workspace:*",
@@ -47,6 +48,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@repo/contracts": "workspace:*",
+        "@repo/factory-client": "workspace:*",
         "@repo/forge": "workspace:*",
         "@repo/line": "workspace:*",
         "@repo/os-kit": "workspace:*",
@@ -170,6 +172,9 @@
     "packages/herdr-genba-mod": {
       "name": "@repo/herdr-genba-mod",
       "version": "0.1.0",
+      "dependencies": {
+        "@repo/factory-client": "workspace:*",
+      },
       "devDependencies": {
         "@repo/oxlint-config": "workspace:*",
         "@repo/typescript-config": "workspace:*",

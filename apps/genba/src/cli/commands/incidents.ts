@@ -1,7 +1,4 @@
-import {
-  listIncidentsContract,
-  resolveIncidentContract,
-} from '@repo/contracts/incidents.contract';
+import { resolveIncidentContract } from '@repo/contracts/incidents.contract';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
@@ -14,9 +11,7 @@ export const runIncidentList = async (
   { all, json }: { all: boolean; json: boolean },
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  const { items } = listIncidentsContract.out[200].parse(
-    await api.request('GET', `/incidents?limit=100&openOnly=${!all}`),
-  );
+  const { items } = await api.incidents.list({ limit: 100, openOnly: !all });
   if (json) {
     deps.out(JSON.stringify(items, null, 2));
     return EXIT.ok;
@@ -57,11 +52,7 @@ export const runIncidentResolve = async (
     throw new CliError(`unknown resolution "${resolution}"`);
   }
   const { api } = await requireDaemon(deps);
-  await api.request(
-    'POST',
-    `/incidents/${encodeURIComponent(id)}/resolve`,
-    input.data,
-  );
+  await api.incidents.resolve(id, input.data);
   deps.out(`resolved ${id}: ${resolution}`);
   return EXIT.ok;
 };

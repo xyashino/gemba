@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createLoopbackApi } from '@repo/cell/adapters/http/loopback-api';
+import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import { createForgeRouter, createGitAdapter } from '@repo/cell/probes';
 import { parseRepoManifest } from '@repo/line/manifest';
 import type { RepoManifest } from '@repo/line/manifest';
@@ -85,7 +85,7 @@ export const startDaemonIssuePoller = ({
     git,
     config: { provider: manifest.git.provider, host: manifest.git.host },
   });
-  const api = createLoopbackApi({ url: daemonUrl, token: cliToken });
+  const api = createCliFactoryClient({ url: daemonUrl, token: cliToken });
   return startIssuePoller({
     intervalSeconds: manifest.orders.pollIntervalSeconds,
     warn,

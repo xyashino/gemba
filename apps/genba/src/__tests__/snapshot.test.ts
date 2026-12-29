@@ -5,8 +5,43 @@ import type { CliDeps } from '../cli/context.ts';
 import { CliError } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
 
+const EMPTY_STATS: StatsBody = {
+  filters: { line: null, since: null, sinceIso: null },
+  totals: {
+    orders: 1,
+    ordersByStatus: {
+      queued: 1,
+      running: 0,
+      blocked: 0,
+      delivered: 0,
+      merged: 0,
+      closed: 0,
+      cancelled: 0,
+    },
+    jobs: 0,
+    passedJobs: 0,
+    failedJobs: 0,
+    envErrorJobs: 0,
+    retries: 0,
+    flakyChecks: 0,
+    durationMs: 0,
+    costUsd: 0,
+    usage: {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    },
+    missingCostJobs: 0,
+    missingUsageJobs: 0,
+  },
+  byLine: [],
+  byRunnerModel: [],
+  topOrders: [],
+};
+
 const state = vi.hoisted(() => ({
-  paths: [] as string[],
+  calls: [] as Array<{ sinceSeq?: number; statsSince?: string } | undefined>,
   eventSeq: 7,
   failRepoRoot: false,
 }));
@@ -14,84 +49,59 @@ const state = vi.hoisted(() => ({
 vi.mock('../cli/daemon-link.ts', () => ({
   requireDaemon: async () => ({
     api: {
-      request: async (_method: string, path: string) => {
-        state.paths.push(path);
-        if (path.startsWith('/orders?')) {
+      snapshot: async (query?: { sinceSeq?: number; statsSince?: string }) => {
+        state.calls.push(query);
+        if (
+          query?.sinceSeq !== undefined &&
+          query.sinceSeq === state.eventSeq
+        ) {
           return {
-            code: 200,
-            items: [
-              {
-                id: 'ord-1',
-                slug: 'add-snapshot',
-                title: 'Add snapshot',
-                body: 'snapshot body',
-                line: 'fast',
-                type: 'feat',
-                priority: 'high',
-                status: 'queued',
-                parentSlug: null,
-                planId: null,
-                prUrl: null,
-                prNumber: null,
-                prOutcome: null,
-                createdAt: '2026-12-28T10:00:00.000Z',
-                updatedAt: '2026-12-28T10:00:00.000Z',
-                startedAt: null,
-                deliveredAt: null,
-                mergedAt: null,
-                waitingOn: null,
-              },
-            ],
-            nextCursor: null,
+            code: 200 as const,
+            unchanged: true as const,
+            seq: state.eventSeq,
           };
         }
-        if (path.startsWith('/incidents?')) {
-          return { code: 200, items: [], nextCursor: null };
-        }
-        if (path.startsWith('/stats')) {
-          const body: StatsBody = {
-            filters: { line: null, since: null, sinceIso: null },
-            totals: {
-              orders: 1,
-              ordersByStatus: {
-                queued: 1,
-                running: 0,
-                blocked: 0,
-                delivered: 0,
-                merged: 0,
-                closed: 0,
-                cancelled: 0,
-              },
-              jobs: 0,
-              passedJobs: 0,
-              failedJobs: 0,
-              envErrorJobs: 0,
-              retries: 0,
-              flakyChecks: 0,
-              durationMs: 0,
-              costUsd: 0,
-              usage: {
-                inputTokens: 0,
-                outputTokens: 0,
-                cacheReadTokens: 0,
-                cacheWriteTokens: 0,
-              },
-              missingCostJobs: 0,
-              missingUsageJobs: 0,
+        return {
+          code: 200 as const,
+          unchanged: false as const,
+          seq: state.eventSeq,
+          health: {
+            code: 200 as const,
+            repoRoot: '/tmp/repo',
+            pid: 42,
+            eventSeq: state.eventSeq,
+            desired: 1,
+            crashLoop: false,
+            cells: [],
+          },
+          orders: [
+            {
+              id: 'ord-1',
+              slug: 'add-snapshot',
+              title: 'Add snapshot',
+              body: 'snapshot body',
+              line: 'fast',
+              type: 'feat',
+              priority: 'high',
+              status: 'queued',
+              parentSlug: null,
+              planId: null,
+              issueNumber: null,
+              issueUrl: null,
+              prUrl: null,
+              prNumber: null,
+              prOutcome: null,
+              createdAt: '2026-12-28T10:00:00.000Z',
+              updatedAt: '2026-12-28T10:00:00.000Z',
+              startedAt: null,
+              deliveredAt: null,
+              mergedAt: null,
+              waitingOn: null,
             },
-            byLine: [],
-            byRunnerModel: [],
-            topOrders: [],
-          };
-          return { code: 200, ...body };
-        }
-        throw new Error(`unexpected path ${path}`);
-      },
-      events: async function* () {
-        yield* [];
-      },
-      eventStream: async function* () {
-        yield* [];
+          ],
+          incidents: [],
+          stats: EMPTY_STATS,
+        };
       },
     },
     health: {
@@ -131,7 +141,7 @@ const makeDeps = (out: string[] = []): CliDeps => ({
 });
 
 afterEach(() => {
-  state.paths = [];
+  state.calls = [];
   state.eventSeq = 7;
   state.failRepoRoot = false;
 });
@@ -167,9 +177,7 @@ describe('genba snapshot', () => {
       incidents: [],
       activity: [],
     });
-    expect(state.paths).toContain('/stats?since=7d');
-    expect(state.paths.some((p) => p.startsWith('/orders?'))).toBe(true);
-    expect(state.paths.some((p) => p.startsWith('/incidents?'))).toBe(true);
+    expect(state.calls).toEqual([{ sinceSeq: undefined, statsSince: '7d' }]);
   });
 
   it('short-circuits when --since-seq matches current eventSeq', async () => {
@@ -183,7 +191,7 @@ describe('genba snapshot', () => {
 
     expect(code).toBe(EXIT.ok);
     expect(JSON.parse(out.join('\n'))).toEqual({ unchanged: true, seq: 12 });
-    expect(state.paths).toEqual([]);
+    expect(state.calls).toEqual([{ sinceSeq: 12, statsSince: undefined }]);
   });
 
   it.each([
