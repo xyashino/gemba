@@ -1,7 +1,9 @@
 import { parseReply } from '@repo/contract-kit/reply';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { statsContract } from '../factory.contract.ts';
-import type { StatsBody } from '../factory.contract.ts';
+import { factoryEventSchema, sseEventFrameSchema } from '../events.contract.ts';
+import type { FactoryEvent, SseEventFrame } from '../events.contract.ts';
+import { snapshotContract, statsContract } from '../factory.contract.ts';
+import type { SnapshotReply, StatsBody } from '../factory.contract.ts';
 import {
   incidentSchema,
   resolveIncidentContract,
@@ -350,6 +352,172 @@ describe('stats contract', () => {
       code: 400,
       type: 'invalid',
       message: 'bad since',
+    });
+    expect(invalid.ok).toBe(true);
+  });
+});
+
+describe('events contract', () => {
+  it('validates all factory event types and optional factoryId', () => {
+    const types = [
+      'order',
+      'job_started',
+      'job_finished',
+      'job_requeued',
+      'incident',
+      'cells',
+      'agent',
+    ] as const;
+
+    for (const type of types) {
+      const event = factoryEventSchema.parse({
+        type,
+        at: '2026-12-29T10:00:00.000Z',
+        factoryId: 'factory-1',
+        order: 'add-login',
+        station: 'build',
+        status: 'running',
+        detail: 'attempt 1',
+      });
+      expect(event.type).toBe(type);
+      expect(event.factoryId).toBe('factory-1');
+      expectTypeOf(event).toEqualTypeOf<FactoryEvent>();
+    }
+
+    const minimal = factoryEventSchema.parse({
+      type: 'cells',
+      at: '2026-12-29T10:00:00.000Z',
+    });
+    expect(minimal.factoryId).toBeUndefined();
+    expect(
+      factoryEventSchema.safeParse({
+        type: 'unknown_event',
+        at: '2026-12-29T10:00:00.000Z',
+      }).success,
+    ).toBe(false);
+    expect(
+      factoryEventSchema.safeParse({
+        type: 'order',
+        at: '',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates SSE event frames with optional non-negative seq', () => {
+    const frame = sseEventFrameSchema.parse({
+      seq: 42,
+      data: { type: 'order', at: '2026-12-29T10:00:00.000Z', order: 'a' },
+    });
+    expect(frame.seq).toBe(42);
+    expectTypeOf(frame).toEqualTypeOf<SseEventFrame>();
+
+    expect(
+      sseEventFrameSchema.parse({
+        data: { type: 'cells', at: '2026-12-29T10:00:00.000Z' },
+      }).seq,
+    ).toBeUndefined();
+
+    expect(
+      sseEventFrameSchema.safeParse({
+        seq: -1,
+        data: { type: 'cells', at: '2026-12-29T10:00:00.000Z' },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('snapshot contract', () => {
+  it('parses sinceSeq query values and rejects invalid input', () => {
+    expect(snapshotContract.in.query.parse({})).toEqual({});
+    expect(snapshotContract.in.query.parse({ sinceSeq: '7' })).toEqual({
+      sinceSeq: 7,
+    });
+    expect(
+      snapshotContract.in.query.parse({ sinceSeq: 0, statsSince: '24h' }),
+    ).toEqual({
+      sinceSeq: 0,
+      statsSince: '24h',
+    });
+
+    for (const invalid of [
+      { sinceSeq: '' },
+      { sinceSeq: '-1' },
+      { sinceSeq: '1.5' },
+      { sinceSeq: 'abc' },
+      { statsSince: '' },
+    ]) {
+      expect(snapshotContract.in.query.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it('validates unchanged and full discriminated snapshot replies', () => {
+    const unchanged: SnapshotReply = snapshotContract.out[200].parse({
+      code: 200,
+      unchanged: true,
+      seq: 5,
+      factoryId: 'factory-a',
+    });
+    expect(unchanged.unchanged).toBe(true);
+    expect(unchanged.seq).toBe(5);
+
+    const full: SnapshotReply = snapshotContract.out[200].parse({
+      code: 200,
+      unchanged: false,
+      seq: 6,
+      health: {
+        repoRoot: '/repo',
+        pid: 123,
+        eventSeq: 6,
+        desired: 1,
+        crashLoop: false,
+        cells: [],
+      },
+      orders: [{ ...SAMPLE_ORDER, waitingOn: null }],
+      incidents: [],
+      stats: {
+        filters: { line: null, since: null, sinceIso: null },
+        totals: {
+          orders: 1,
+          ordersByStatus: {
+            queued: 0,
+            running: 0,
+            blocked: 0,
+            delivered: 1,
+            merged: 0,
+            closed: 0,
+            cancelled: 0,
+          },
+          jobs: 0,
+          passedJobs: 0,
+          failedJobs: 0,
+          envErrorJobs: 0,
+          retries: 0,
+          flakyChecks: 0,
+          durationMs: 0,
+          costUsd: 0,
+          usage: {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+          },
+          missingCostJobs: 0,
+          missingUsageJobs: 0,
+        },
+        byLine: [],
+        byRunnerModel: [],
+        topOrders: [],
+      },
+    });
+    expect(full.unchanged).toBe(false);
+    if (!full.unchanged) {
+      expect(full.orders).toHaveLength(1);
+    }
+
+    const invalid = parseReply(snapshotContract, 400, {
+      code: 400,
+      type: 'invalid',
+      message: 'bad query',
     });
     expect(invalid.ok).toBe(true);
   });
