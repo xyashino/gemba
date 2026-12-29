@@ -24,6 +24,11 @@ import { runSnapshot } from './commands/snapshot.ts';
 import { runStats } from './commands/stats.ts';
 import { runSync } from './commands/sync.ts';
 import { runTestPr } from './commands/test.ts';
+import {
+  runTunnelConnect,
+  runTunnelDisconnect,
+  runTunnelStatus,
+} from './commands/tunnel.ts';
 import { REPO_ENV, runUpdate } from './commands/update.ts';
 import { runWatchFull, runWatchSnapshot } from './commands/watch-full.ts';
 import { runOnce } from '../standalone/main.ts';
@@ -39,6 +44,12 @@ export const USAGE = `usage: genba <command>
                                migrate .genba/config.json to the latest configVersion
   doctor [--json]              check config, runners, forge login, daemon
   endpoint [--json]            print running daemon endpoint (--json includes token)
+  tunnel connect [--ssh <target>] [--cwd <path>] [--idle-ms <ms>] [--json]
+                               open or reuse a local/SSH loopback tunnel
+  tunnel status [--ssh <target>] [--cwd <path>] [--idle-ms <ms>] [--json]
+                               report cached tunnel state without spawning SSH
+  tunnel disconnect [--ssh <target>] [--cwd <path>] [--json]
+                               close a cached SSH tunnel and remove its entry
   herdr install-mod [--home <dir>] [--layout <name>] [--sidebar] [--dry-run] [--json]
                                install or update genba herdr-app mods (--sidebar adds grouped UI)
   test pr [--json]             open and update a real PR and issue (skips git hooks)
@@ -157,6 +168,58 @@ const commandsList = (): readonly CommandEntry[] => [
     (deps, { values, positionals }) =>
       positionals.length === 0
         ? runEndpoint(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['tunnel', 'connect'],
+    {
+      ssh: { type: 'string' },
+      cwd: { type: 'string' },
+      'idle-ms': { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runTunnelConnect(deps, {
+            ssh: stringOpt(values.ssh),
+            cwd: stringOpt(values.cwd),
+            idleMs: stringOpt(values['idle-ms']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['tunnel', 'status'],
+    {
+      ssh: { type: 'string' },
+      cwd: { type: 'string' },
+      'idle-ms': { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runTunnelStatus(deps, {
+            ssh: stringOpt(values.ssh),
+            cwd: stringOpt(values.cwd),
+            idleMs: stringOpt(values['idle-ms']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['tunnel', 'disconnect'],
+    {
+      ssh: { type: 'string' },
+      cwd: { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runTunnelDisconnect(deps, {
+            ssh: stringOpt(values.ssh),
+            cwd: stringOpt(values.cwd),
+            json: Boolean(values.json),
+          })
         : null,
   ),
   defineCommand(
