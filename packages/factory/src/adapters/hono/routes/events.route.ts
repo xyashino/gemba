@@ -55,10 +55,12 @@ const streamEvents = (c: Context<AppEnv>): Response => {
     };
     let lastSeq = cursor ?? -1;
     let replaying = cursor !== null;
+    let wroteEvent = false;
     const buffer: BufferedEvent[] = [];
     const writeEvent = (event: FactoryEvent, seq?: number): void => {
       if (seq !== undefined && seq <= lastSeq) return;
       if (seq !== undefined) lastSeq = seq;
+      wroteEvent = true;
       enqueue(() =>
         stream.writeSSE({
           ...(seq === undefined ? {} : { id: String(seq) }),
@@ -86,6 +88,9 @@ const streamEvents = (c: Context<AppEnv>): Response => {
       replaying = false;
       for (const item of buffer) writeEvent(item.event, item.seq);
       buffer.length = 0;
+      if (!wroteEvent) {
+        enqueue(() => stream.write(': connected\n\n'));
+      }
     }
     const keepalive = setInterval(
       () => enqueue(() => stream.write(': beat\n\n')),

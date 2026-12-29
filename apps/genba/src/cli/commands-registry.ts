@@ -5,6 +5,7 @@ import { runClean } from './commands/clean.ts';
 import { runConfigMigrate } from './commands/config.ts';
 import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
 import { runDoctor } from './commands/doctor.ts';
+import { runEndpoint } from './commands/endpoint.ts';
 import { runEventsWait } from './commands/events.ts';
 import { runHerdrInstallMod } from './commands/herdr.ts';
 import { runIncidentList, runIncidentResolve } from './commands/incidents.ts';
@@ -37,6 +38,7 @@ export const USAGE = `usage: genba <command>
   config migrate [--dry-run] [--json]
                                migrate .genba/config.json to the latest configVersion
   doctor [--json]              check config, runners, forge login, daemon
+  endpoint [--json]            print running daemon endpoint (--json includes token)
   herdr install-mod [--home <dir>] [--layout <name>] [--sidebar] [--dry-run] [--json]
                                install or update genba herdr-app mods (--sidebar adds grouped UI)
   test pr [--json]             open and update a real PR and issue (skips git hooks)
@@ -147,6 +149,14 @@ const commandsList = (): readonly CommandEntry[] => [
     (deps, { values, positionals }) =>
       positionals.length === 0
         ? runDoctor(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['endpoint'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runEndpoint(deps, { json: Boolean(values.json) })
         : null,
   ),
   defineCommand(
