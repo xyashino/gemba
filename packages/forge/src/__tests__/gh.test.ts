@@ -673,6 +673,175 @@ describe('gh client', () => {
     });
   });
 
+  describe('issue apis', () => {
+    it('lists issues with filters and maps OPEN/CLOSED states and null body', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'issue list': json([
+            {
+              number: 12,
+              url: ISSUE_URL,
+              title: 'Order 1',
+              body: null,
+              state: 'OPEN',
+              labels: [{ name: 'genba:order' }],
+              updatedAt: '2026-12-29T00:00:00Z',
+            },
+            {
+              number: 13,
+              url: 'https://github.com/acme/repo/issues/13',
+              title: 'Order 2',
+              body: 'Details',
+              state: 'CLOSED',
+              labels: [],
+              updatedAt: '2026-12-28T00:00:00Z',
+            },
+          ]),
+        }),
+      );
+
+      const result = await createGhClient(port).listIssues('/work/a', {
+        label: 'genba:order',
+        state: 'all',
+        limit: 50,
+      });
+
+      expect(result).toEqual([
+        {
+          number: 12,
+          url: ISSUE_URL,
+          title: 'Order 1',
+          body: '',
+          state: 'open',
+          labels: ['genba:order'],
+          updatedAt: '2026-12-29T00:00:00Z',
+        },
+        {
+          number: 13,
+          url: 'https://github.com/acme/repo/issues/13',
+          title: 'Order 2',
+          body: 'Details',
+          state: 'closed',
+          labels: [],
+          updatedAt: '2026-12-28T00:00:00Z',
+        },
+      ]);
+      expect(argValue(calls[0]!.args, '--state')).toBe('all');
+      expect(argValue(calls[0]!.args, '--label')).toBe('genba:order');
+      expect(argValue(calls[0]!.args, '--limit')).toBe('50');
+    });
+
+    it('fetches a single issue', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({
+          'issue view': json({
+            number: 12,
+            url: ISSUE_URL,
+            title: 'Order 1',
+            body: 'Body text',
+            state: 'OPEN',
+            labels: [{ name: 'genba:order' }],
+            updatedAt: '2026-12-29T00:00:00Z',
+          }),
+        }),
+      );
+
+      const result = await createGhClient(port).getIssue('/work/a', 12);
+
+      expect(result).toEqual({
+        number: 12,
+        url: ISSUE_URL,
+        title: 'Order 1',
+        body: 'Body text',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00Z',
+      });
+    });
+
+    it('creates an issue, ensures labels with --force, and warns on label create failure', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'label create': failed('token abc denied'),
+          'issue create': ok(`${ISSUE_URL}\n`),
+        }),
+      );
+
+      const result = await createGhClient(port, {
+        redact: (text) => text.replace('abc', '[redacted]'),
+      }).createIssue({
+        cwd: '/work/a',
+        title: 'Order 1',
+        body: 'Order body',
+        labels: [{ name: 'genba:order', color: '1D76DB' }],
+      });
+
+      expect(result.number).toBe(12);
+      expect(result.url).toBe(ISSUE_URL);
+      expect(result.warnings).toEqual([
+        'label "genba:order" not created: token [redacted] denied',
+      ]);
+      const labelCall = calls.find(
+        (call) => call.args.slice(0, 2).join(' ') === 'label create',
+      )!;
+      expect(labelCall.args).toContain('--force');
+    });
+
+    it('comments on an issue and redacts CLI errors', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'issue comment': ok() }),
+      );
+      await createGhClient(port).commentIssue('/work/a', 12, 'Note body');
+      expect(calls[0]!.args).toEqual([
+        'issue',
+        'comment',
+        '12',
+        '--body',
+        'Note body',
+      ]);
+
+      const failing = scriptedProcess(
+        repliesFor({ 'issue comment': failed('secret abc leaked') }),
+      );
+      await expect(
+        createGhClient(failing.port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).commentIssue('/work/a', 12, 'Note body'),
+      ).rejects.toThrow('secret [redacted] leaked');
+    });
+
+    it('sets issue labels via gh api, ignores 404 on delete, and warns on other failures', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'label create': ok(),
+          api: (call) => {
+            if (call.args.includes('POST')) return failed('HTTP 403');
+            if (call.args[1]?.endsWith('missing')) return failed('HTTP 404');
+            return failed('HTTP 500');
+          },
+        }),
+      );
+
+      const warnings = await createGhClient(port).setIssueLabels({
+        cwd: '/work/a',
+        issueNumber: 12,
+        add: [{ name: 'genba:order', color: '1D76DB' }],
+        remove: ['missing', 'broken'],
+      });
+
+      expect(warnings).toHaveLength(2);
+      expect(warnings[0]).toContain('labels not applied');
+      expect(warnings[1]).toContain('label "broken" not removed');
+      expect(
+        calls.some(
+          (call) =>
+            call.args[0] === 'api' &&
+            call.args[1] === 'repos/{owner}/{repo}/issues/12/labels/missing',
+        ),
+      ).toBe(true);
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when gh accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

@@ -75,6 +75,21 @@ const depsOf = (repo: string, installed: string[]): CliDeps => {
       upsertAndonIssue: async () => {
         throw new Error('not used by doctor');
       },
+      listIssues: async () => {
+        throw new Error('not used by doctor');
+      },
+      getIssue: async () => {
+        throw new Error('not used by doctor');
+      },
+      createIssue: async () => {
+        throw new Error('not used by doctor');
+      },
+      commentIssue: async () => {
+        throw new Error('not used by doctor');
+      },
+      setIssueLabels: async () => {
+        throw new Error('not used by doctor');
+      },
       getPrStatus: async () => {
         throw new Error('not used by doctor');
       },

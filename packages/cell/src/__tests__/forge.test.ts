@@ -845,4 +845,109 @@ describe('forge router', () => {
 
     await expect(attempt).rejects.toThrow('set git.provider');
   });
+
+  it('refuses secrets in createIssue and commentIssue before calling the CLI', async () => {
+    const fake = createFakeForge('gh');
+    const router = createForgeRouter({
+      process: fake.process,
+      git: { remoteUrl: async () => 'git@github.com:acme/app.git' },
+    });
+
+    await expect(
+      router.createIssue({
+        cwd: fake.cwd,
+        title: 'Order',
+        body: `token ${FAKE_GITHUB_TOKEN}`,
+      }),
+    ).rejects.toThrow('secret found');
+    await expect(
+      router.commentIssue(fake.cwd, 1, `token ${FAKE_GITHUB_TOKEN}`),
+    ).rejects.toThrow('secret found');
+    expect(fake.read().issues).toHaveLength(0);
+  });
+
+  it('routes issue read, create, comment, and label calls through the forge CLI', async () => {
+    const calls: { command: string; args: string[] }[] = [];
+    const issuePayload = JSON.stringify({
+      number: 5,
+      url: 'https://github.com/acme/app/issues/5',
+      title: 'Order 5',
+      body: 'Body',
+      state: 'OPEN',
+      labels: [{ name: 'genba:order' }],
+      updatedAt: '2026-12-29T00:00:00Z',
+    });
+    const processPort = {
+      run: async (command: string, args: readonly string[]) => {
+        calls.push({ command, args: [...args] });
+        const sub = args.slice(0, 2).join(' ');
+        if (sub === 'issue list') {
+          return { exitCode: 0, stdout: `[${issuePayload}]`, stderr: '' };
+        }
+        if (sub === 'issue view') {
+          return { exitCode: 0, stdout: issuePayload, stderr: '' };
+        }
+        if (sub === 'issue create') {
+          return {
+            exitCode: 0,
+            stdout: 'https://github.com/acme/app/issues/5\n',
+            stderr: '',
+          };
+        }
+        return { exitCode: 0, stdout: '[]', stderr: '' };
+      },
+      spawnDetached: () => {
+        throw new Error('unused');
+      },
+      isAlive: () => false,
+      parentPid: () => 0,
+      terminate: () => {},
+      forceKill: () => {},
+      signalGroup: () => {},
+      isGroupAlive: () => false,
+      commandOf: async () => null,
+      probeUrl: async () => false,
+    };
+    const router = createForgeRouter({
+      process: processPort,
+      git: { remoteUrl: async () => 'git@github.com:acme/app.git' },
+    });
+
+    const listed = await router.listIssues('/work', { label: 'genba:order' });
+    const fetched = await router.getIssue('/work', 5);
+    const created = await router.createIssue({
+      cwd: '/work',
+      title: 'Order 5',
+      body: 'Body',
+    });
+    await router.commentIssue('/work', 5, 'Comment text');
+    const warnings = await router.setIssueLabels({
+      cwd: '/work',
+      issueNumber: 5,
+      add: [{ name: 'genba:order', color: '1D76DB' }],
+      remove: ['genba:old'],
+    });
+
+    expect(listed).toHaveLength(1);
+    expect(fetched.number).toBe(5);
+    expect(created).toEqual({
+      number: 5,
+      url: 'https://github.com/acme/app/issues/5',
+      warnings: [],
+    });
+    expect(warnings).toEqual([]);
+    expect(
+      calls
+        .filter((call) => call.command === 'gh')
+        .map((call) => call.args.slice(0, 2).join(' ')),
+    ).toEqual([
+      'issue list',
+      'issue view',
+      'issue create',
+      'issue comment',
+      'label create',
+      'api repos/{owner}/{repo}/issues/5/labels',
+      'api repos/{owner}/{repo}/issues/5/labels/genba%3Aold',
+    ]);
+  });
 });

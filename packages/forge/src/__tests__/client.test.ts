@@ -55,6 +55,11 @@ const OPERATIONS: (keyof ForgeClient)[] = [
   'aheadBehind',
   'publishPr',
   'upsertIssue',
+  'listIssues',
+  'getIssue',
+  'createIssue',
+  'commentIssue',
+  'setIssueLabels',
   'getPrStatus',
   'getPrInfo',
   'getPrDetails',
@@ -91,6 +96,7 @@ const gitReplies = (remote: string | null) => (call: Call) => {
 };
 
 const forgeReplies = (call: Call) => {
+  if (call.args[0] === 'api') return ok('[]');
   const command = call.args.slice(0, 2).join(' ');
   switch (command) {
     case 'pr list':
@@ -104,6 +110,23 @@ const forgeReplies = (call: Call) => {
       return ok('[]');
     case 'issue create':
       return ok(`${ISSUE_URL}\n`);
+    case 'issue view':
+      return ok(
+        JSON.stringify({
+          number: 9,
+          url: ISSUE_URL,
+          title: 'Order 1',
+          body: 'Body',
+          state: 'OPEN',
+          labels: [{ name: 'genba:order' }],
+          updatedAt: '2026-12-29T00:00:00Z',
+        }),
+      );
+    case 'issue comment':
+    case 'issue note':
+    case 'label create':
+    case 'api':
+      return ok('[]');
     case 'auth status':
     case 'pr merge':
     case 'mr merge':
@@ -486,5 +509,58 @@ describe('forge client', () => {
     await glab.client.mergePr('/work/a', 3);
     expect(glabDetails.number).toBe(3);
     expect(binariesUsed(glab.calls)).toContain('glab');
+  });
+
+  it('blocks createIssue and commentIssue when beforePublish throws', async () => {
+    const { client, calls } = clientWith('git@github.com:acme/repo.git', {
+      beforePublish: () => {
+        throw new ForgeError('secret found');
+      },
+    });
+
+    await expect(
+      client.createIssue({
+        cwd: '/work/a',
+        title: 'Order',
+        body: 'Secret body',
+      }),
+    ).rejects.toThrow('secret found');
+    await expect(
+      client.commentIssue('/work/a', 9, 'Secret comment'),
+    ).rejects.toThrow('secret found');
+    expect(calls.some((call) => call.command === 'gh')).toBe(false);
+  });
+
+  it('delegates listIssues, getIssue, createIssue, commentIssue, and setIssueLabels through remoteAt', async () => {
+    const seen: unknown[] = [];
+    const { client, calls } = clientWith('git@github.com:acme/repo.git', {
+      beforePublish: (published) => {
+        seen.push(published);
+      },
+    });
+
+    expect(
+      await client.listIssues('/work/a', { label: 'genba:order' }),
+    ).toEqual([]);
+    expect((await client.getIssue('/work/a', 9)).number).toBe(9);
+    const created = await client.createIssue({
+      cwd: '/work/a',
+      title: 'Order',
+      body: 'Body',
+    });
+    expect(created.number).toBe(9);
+    await client.commentIssue('/work/a', 9, 'Hello');
+    expect(
+      await client.setIssueLabels({
+        cwd: '/work/a',
+        issueNumber: 9,
+        add: [{ name: 'genba:order', color: '1D76DB' }],
+      }),
+    ).toEqual([]);
+    expect(seen).toEqual([
+      { cwd: '/work/a', title: 'Order', body: 'Body' },
+      { cwd: '/work/a', issueNumber: 9, body: 'Hello' },
+    ]);
+    expect(binariesUsed(calls)).toContain('gh');
   });
 });

@@ -267,6 +267,21 @@ const stubForge = (prs: Record<number, PrInfo>): ForgePort => ({
   upsertAndonIssue: async () => {
     throw new Error('unused');
   },
+  listIssues: async () => {
+    throw new Error('unused');
+  },
+  getIssue: async () => {
+    throw new Error('unused');
+  },
+  createIssue: async () => {
+    throw new Error('unused');
+  },
+  commentIssue: async () => {
+    throw new Error('unused');
+  },
+  setIssueLabels: async () => {
+    throw new Error('unused');
+  },
   getPrStatus: async (_cwd, prNumber) => prs[prNumber]!.state,
   getPrInfo: async (_cwd, prNumber) => prs[prNumber]!,
   getPrDetails: async () => {

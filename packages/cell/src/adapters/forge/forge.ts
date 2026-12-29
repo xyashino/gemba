@@ -116,6 +116,16 @@ export const createForgeRouter = ({
         ),
       };
     },
+    listIssues: async (cwd, options) =>
+      (await resolveAt(cwd)).forge.listIssues(cwd, options),
+    getIssue: async (cwd, issueNumber) =>
+      (await resolveAt(cwd)).forge.getIssue(cwd, issueNumber),
+    createIssue: async (spec) =>
+      (await resolveAt(spec.cwd)).forge.createIssue(spec),
+    commentIssue: async (cwd, issueNumber, body) =>
+      (await resolveAt(cwd)).forge.commentIssue(cwd, issueNumber, body),
+    setIssueLabels: async (spec) =>
+      (await resolveAt(spec.cwd)).forge.setIssueLabels(spec),
     getPrStatus: async (cwd, prNumber) =>
       (await resolveAt(cwd)).forge.getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>

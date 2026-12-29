@@ -26,6 +26,20 @@ export const guardedForge = (forge: ForgePort): ForgePort => ({
     ]);
     return forge.upsertAndonIssue(spec);
   },
+  listIssues: (cwd, options) => forge.listIssues(cwd, options),
+  getIssue: (cwd, issueNumber) => forge.getIssue(cwd, issueNumber),
+  createIssue: async (spec) => {
+    refuse([
+      ...findSecrets('issue title', spec.title),
+      ...findSecrets('issue body', spec.body),
+    ]);
+    return forge.createIssue(spec);
+  },
+  commentIssue: async (cwd, issueNumber, body) => {
+    refuse(findSecrets('issue comment', body));
+    return forge.commentIssue(cwd, issueNumber, body);
+  },
+  setIssueLabels: (spec) => forge.setIssueLabels(spec),
   getPrStatus: (cwd, prNumber) => forge.getPrStatus(cwd, prNumber),
   getPrInfo: (cwd, prNumber) => forge.getPrInfo(cwd, prNumber),
   getPrDetails: (cwd, prNumber) => forge.getPrDetails(cwd, prNumber),

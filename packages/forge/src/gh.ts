@@ -17,6 +17,7 @@ import {
 } from './remote-ops.ts';
 import type {
   CheckOutcome,
+  ForgeIssue,
   IssueLabel,
   PrCheck,
   PrDetails,
@@ -33,9 +34,12 @@ const GH = 'gh';
 const PR_URL = /https:\/\/\S+\/pull\/(\d+)/;
 const ISSUE_URL = /https:\/\/\S+\/issues\/(\d+)/;
 const ISSUE_SCAN_LIMIT = '1000';
+const ISSUE_LIST_FIELDS = 'number,url,title,body,state,labels,updatedAt';
+const DEFAULT_ISSUE_LIMIT = 100;
 const BODY_LIMIT = Math.min(65_536, ARG_BYTES_LIMIT);
 const PASSING_CONCLUSIONS = ['SUCCESS', 'NEUTRAL', 'SKIPPED'];
 const PENDING_STATES = ['PENDING', 'EXPECTED'];
+const GH_ISSUE_STATE = { OPEN: 'open', CLOSED: 'closed' } as const;
 const PR_STATUS = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' } as const;
 const PR_MERGEABLE = {
   MERGEABLE: 'mergeable',
@@ -64,6 +68,15 @@ const issuesSchema = z.array(
     body: z.string().nullable(),
   }),
 );
+const issueDetailsSchema = z.object({
+  ...refShape,
+  title: z.string(),
+  body: z.string().nullable(),
+  state: z.enum(['OPEN', 'CLOSED']),
+  labels: z.array(z.object({ name: z.string() })),
+  updatedAt: z.string(),
+});
+const issueDetailsListSchema = z.array(issueDetailsSchema);
 const prStateSchema = z.object({
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
 });
@@ -130,6 +143,18 @@ const outcomeOf = (item: RollupItem): CheckOutcome => {
   return item.state === 'SUCCESS' ? 'passing' : 'failing';
 };
 
+const toForgeIssue = (
+  item: z.infer<typeof issueDetailsSchema>,
+): ForgeIssue => ({
+  number: item.number,
+  url: item.url,
+  title: item.title,
+  body: item.body ?? '',
+  state: GH_ISSUE_STATE[item.state],
+  labels: item.labels.map((label) => label.name),
+  updatedAt: item.updatedAt,
+});
+
 const checkOf = (item: RollupItem): PrCheck => ({
   name: item.__typename === 'CheckRun' ? item.name : item.context,
   outcome: outcomeOf(item),
@@ -181,8 +206,8 @@ export const createGhClient = (
     );
     return parseForgeJson(openPrsSchema, stdout, 'gh pr list')[0];
   };
-  const ensureLabel = async (cwd: string, label: IssueLabel): Promise<void> => {
-    await process.run(
+  const ensureLabelResult = (cwd: string, label: IssueLabel) =>
+    process.run(
       GH,
       [
         'label',
@@ -190,10 +215,13 @@ export const createGhClient = (
         label.name,
         '--color',
         label.color,
+        '--force',
         ...(label.description ? ['--description', label.description] : []),
       ],
       cwd,
     );
+  const ensureLabel = async (cwd: string, label: IssueLabel): Promise<void> => {
+    await ensureLabelResult(cwd, label);
   };
   const applyPrLabels = async (
     cwd: string,
@@ -370,6 +398,76 @@ export const createGhClient = (
           return createdRefOf(created, ISSUE_URL, 'gh issue create');
         },
       }),
+    listIssues: async (cwd, options = {}): Promise<ForgeIssue[]> => {
+      const state = options.state ?? 'open';
+      const limit = options.limit ?? DEFAULT_ISSUE_LIMIT;
+      const stdout = await gh(
+        [
+          'issue',
+          'list',
+          '--state',
+          state,
+          ...(options.label ? ['--label', options.label] : []),
+          '--limit',
+          String(limit),
+          '--json',
+          ISSUE_LIST_FIELDS,
+        ],
+        cwd,
+      );
+      return parseForgeJson(
+        issueDetailsListSchema,
+        stdout,
+        'gh issue list',
+      ).map(toForgeIssue);
+    },
+    getIssue: async (cwd, issueNumber): Promise<ForgeIssue> => {
+      const stdout = await gh(
+        ['issue', 'view', String(issueNumber), '--json', ISSUE_LIST_FIELDS],
+        cwd,
+      );
+      return toForgeIssue(
+        parseForgeJson(issueDetailsSchema, stdout, 'gh issue view'),
+      );
+    },
+    createIssue: async ({ cwd, title, body, labels = [] }) => {
+      const warnings: string[] = [];
+      for (const label of labels) {
+        const res = await ensureLabelResult(cwd, label);
+        if (res.exitCode !== 0) {
+          const detail = res.stderr.trim();
+          warnings.push(
+            `label "${label.name}" not created: ${redact ? redact(detail) : detail}`,
+          );
+        }
+      }
+      const stdout = await gh(
+        [
+          'issue',
+          'create',
+          ...labels.flatMap((label) => ['--label', label.name]),
+          '--title',
+          fitTitle(title),
+          ...bodyArgs('--body', body),
+        ],
+        cwd,
+      );
+      const created = createdRefOf(stdout, ISSUE_URL, 'gh issue create');
+      return { ...created, warnings };
+    },
+    commentIssue: async (cwd, issueNumber, body): Promise<void> => {
+      await gh(
+        ['issue', 'comment', String(issueNumber), ...bodyArgs('--body', body)],
+        cwd,
+      );
+    },
+    setIssueLabels: async ({ cwd, issueNumber, add = [], remove = [] }) => {
+      const id = String(issueNumber);
+      return [
+        ...(await applyPrLabels(cwd, id, add)),
+        ...(await removePrLabels(cwd, id, remove)),
+      ];
+    },
     getPrStatus: async (cwd, prNumber): Promise<PrOutcome> => {
       const stdout = await gh(
         ['pr', 'view', String(prNumber), '--json', 'state'],
