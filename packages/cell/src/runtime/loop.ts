@@ -28,7 +28,11 @@ import {
   recordFailure,
   writeRunSummary,
 } from './loop-archive.ts';
-import { runDeliverStation, runEscalation } from './station-deliver.ts';
+import {
+  runDeliverStation,
+  runEscalation,
+  syncIssueStatusLabels,
+} from './station-deliver.ts';
 import { runInspectionStation } from './station-inspection.ts';
 import { runMechanicStation } from './station-mechanic.ts';
 import { runOperatorStation } from './station-operator.ts';
@@ -177,13 +181,23 @@ const runJob = async (
       await deps.warmSession?.teardown();
     }
     deps.activeTarget?.set({ orderId: order.slug, stationId: job.stationId });
-    run = await runStation({
+    const jobContext: JobContext = {
       ...deps,
       note,
       assignment,
       manifest,
       line,
-    });
+    };
+    if (
+      job.stationId !== ESCALATE_STATION &&
+      job.stationId !== DELIVER_STATION
+    ) {
+      const labelWarnings = await syncIssueStatusLabels(jobContext, 'running');
+      for (const warning of labelWarnings) {
+        deps.log(`${order.slug} label warning: ${warning}`);
+      }
+    }
+    run = await runStation(jobContext);
   } catch (error) {
     // A stopping Cell reports nothing: the daemon requeues the job once this process is gone.
     if (error instanceof CellStopped || deps.signal.aborted) {

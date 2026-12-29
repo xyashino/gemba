@@ -29,6 +29,8 @@ const order: WorkOrder = {
   status: 'merged',
   parentSlug: 'add-users',
   planId: 'auth',
+  issueNumber: null,
+  issueUrl: null,
   prUrl: 'https://github.com/acme/app/pull/7',
   prNumber: 7,
   prOutcome: 'merged',
@@ -138,6 +140,22 @@ describe('genba database', () => {
 
     expect(workOrderSchema.parse(db.select().from(orders).get())).toEqual(
       typed,
+    );
+  });
+
+  it('round-trips an order with issue reference fields', () => {
+    const db = openGenbaDb(dbPath());
+    const linked: WorkOrder = {
+      ...order,
+      id: 'o-issue',
+      issueNumber: 42,
+      issueUrl: 'https://github.com/acme/app/issues/42',
+    };
+
+    db.insert(orders).values(linked).run();
+
+    expect(workOrderSchema.parse(db.select().from(orders).get())).toEqual(
+      linked,
     );
   });
 

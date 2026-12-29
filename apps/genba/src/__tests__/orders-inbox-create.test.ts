@@ -1,22 +1,18 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseOrderMarkdown } from '@repo/line/order';
+import type { ForgePort } from '@repo/cell/probes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliDeps } from '../cli/context.ts';
-import { runCli } from '../cli/main.ts';
 import type { InboxResult } from '../cli/commands/orders.ts';
+import { runCli } from '../cli/main.ts';
 import { EXIT } from '../domain/exit-codes.ts';
+
+type ForgeIssue = Awaited<ReturnType<ForgePort['getIssue']>>;
 
 const daemon = vi.hoisted(() => ({
   running: false,
-  knownSlugs: [] as string[],
+  existingOrders: [] as Array<Record<string, unknown>>,
   imported: [] as Array<Record<string, unknown>>,
   requests: [] as Array<{ method: string; path: string; body?: unknown }>,
 }));
@@ -30,27 +26,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
               daemon.requests.push({ method, path, body });
               return {
                 code: 200,
-                items: daemon.knownSlugs.map((slug) => ({
-                  id: `id-${slug}`,
-                  slug,
-                  title: slug,
-                  body: 'body',
-                  line: 'standard',
-                  type: null,
-                  priority: 'medium',
-                  status: 'queued',
-                  parentSlug: null,
-                  planId: null,
-                  prUrl: null,
-                  prNumber: null,
-                  prOutcome: null,
-                  createdAt: '2026-12-27T00:00:00.000Z',
-                  updatedAt: '2026-12-27T00:00:00.000Z',
-                  startedAt: null,
-                  deliveredAt: null,
-                  mergedAt: null,
-                  waitingOn: null,
-                })),
+                items: daemon.existingOrders,
                 nextCursor: null,
               };
             },
@@ -77,11 +53,43 @@ vi.mock('../cli/daemon-link.ts', () => ({
           return {
             code: 200,
             imported: payload.orders.length,
+            updated: 0,
+            cancelled: 0,
             skipped: 0,
-            orderIds: payload.orders.map((order) => `id-${String(order.slug)}`),
           };
         }
-        return { code: 200, items: [], nextCursor: null };
+        if (method === 'GET' && path.startsWith('/orders/')) {
+          const slug = decodeURIComponent(path.slice('/orders/'.length));
+          return {
+            code: 200,
+            order: {
+              id: `id-${slug}`,
+              slug,
+              title: slug,
+              body: 'body',
+              line: 'standard',
+              type: null,
+              priority: 'medium',
+              status: 'delivered',
+              parentSlug: null,
+              planId: null,
+              issueNumber: 42,
+              issueUrl: 'https://github.com/acme/app/issues/42',
+              prUrl: 'https://github.com/acme/app/pull/7',
+              prNumber: 7,
+              prOutcome: 'open',
+              createdAt: '2026-12-27T00:00:00.000Z',
+              updatedAt: '2026-12-27T00:00:00.000Z',
+              startedAt: null,
+              deliveredAt: null,
+              mergedAt: null,
+            },
+            waitingOn: null,
+            steps: [],
+            jobs: [],
+          };
+        }
+        return { code: 200, items: daemon.existingOrders, nextCursor: null };
       },
     },
     health: {
@@ -102,7 +110,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
 
 const tempDirs: string[] = [];
 
-const makeRepo = (options: { orders?: boolean } = {}): string => {
+const makeRepo = (): string => {
   const root = mkdtempSync(join(tmpdir(), 'genba-orders-cli-'));
   tempDirs.push(root);
   mkdirSync(join(root, '.genba/lines'), { recursive: true });
@@ -111,6 +119,7 @@ const makeRepo = (options: { orders?: boolean } = {}): string => {
     JSON.stringify({
       project: 'demo',
       git: { provider: 'github', host: 'github.com', baseBranch: 'main' },
+      orders: { label: 'genba:order', syncStatusLabels: true },
       defaults: { line: 'standard' },
       operators: {},
       mechanic: {
@@ -123,16 +132,43 @@ const makeRepo = (options: { orders?: boolean } = {}): string => {
   );
   writeFileSync(join(root, '.genba/lines/standard.yml'), 'name: standard\n');
   writeFileSync(join(root, '.genba/lines/fast.yml'), 'name: fast\n');
-  if (options.orders !== false) {
-    mkdirSync(join(root, 'orders'), { recursive: true });
-  }
   return root;
+};
+
+const makeForge = (issues: ForgeIssue[]): ForgePort => {
+  const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
+  const forgeFields: Partial<ForgePort> = {
+    publishPr: vi.fn(),
+    upsertAndonIssue: vi.fn(),
+    listIssues: vi.fn(async () => issues),
+    getIssue: vi.fn(async (_cwd, issueNumber) => {
+      const found = byNumber.get(issueNumber);
+      if (!found) throw new Error(`issue #${issueNumber} not found`);
+      return found;
+    }),
+    createIssue: vi.fn(async (spec) => ({
+      number: 99,
+      url: 'https://github.com/acme/app/issues/99',
+      warnings: [],
+      ...spec,
+    })),
+    commentIssue: vi.fn(async () => undefined),
+    setIssueLabels: vi.fn(async () => []),
+    getPrStatus: vi.fn(),
+    getPrInfo: vi.fn(),
+    getPrDetails: vi.fn(),
+    mergePr: vi.fn(),
+    getPrChecks: vi.fn(),
+    checkAuth: vi.fn(async () => true),
+  };
+  return forgeFields as ForgePort;
 };
 
 const makeDeps = (
   root: string,
   out: string[],
   err: string[],
+  forge: ForgePort = makeForge([]),
   overrides: Partial<CliDeps> = {},
 ): CliDeps => ({
   cwd: root,
@@ -162,17 +198,40 @@ const makeDeps = (
     probeUrl: async () => false,
   },
   catalog: {} as CliDeps['catalog'],
-  forgeOf: () => {
-    throw new Error('unused');
-  },
+  forgeOf: () => forge,
   out: (text) => out.push(text),
   err: (text) => err.push(text),
   ...overrides,
 });
 
+const orderRecord = (overrides: Record<string, unknown>) => ({
+  id: 'id-1',
+  slug: 'order-1',
+  title: 'Order 1',
+  body: 'body',
+  line: 'standard',
+  type: null,
+  priority: 'medium',
+  status: 'queued',
+  parentSlug: null,
+  planId: null,
+  issueNumber: 1,
+  issueUrl: 'https://github.com/acme/app/issues/1',
+  prUrl: null,
+  prNumber: null,
+  prOutcome: null,
+  createdAt: '2026-12-27T00:00:00.000Z',
+  updatedAt: '2026-12-27T00:00:00.000Z',
+  startedAt: null,
+  deliveredAt: null,
+  mergedAt: null,
+  waitingOn: null,
+  ...overrides,
+});
+
 afterEach(() => {
   daemon.running = false;
-  daemon.knownSlugs = [];
+  daemon.existingOrders = [];
   daemon.imported = [];
   daemon.requests = [];
   while (tempDirs.length > 0) {
@@ -182,161 +241,208 @@ afterEach(() => {
 });
 
 describe('genba orders inbox', () => {
-  it('lists ready, known, not_queued, and invalid files when daemon runs', async () => {
+  it('lists ready, known, updated, and invalid issues from the forge', async () => {
     const root = makeRepo();
     daemon.running = true;
-    daemon.knownSlugs = ['known-order'];
-    writeFileSync(
-      join(root, 'orders/ready-order.md'),
-      '---\ntitle: Ready Order\nline: fast\npriority: high\nparent: known-order\n---\n\nDo it\n',
-    );
-    writeFileSync(
-      join(root, 'orders/known-order.md'),
-      '---\ntitle: Known Order\nstatus: queued\n---\n\nAlready in daemon\n',
-    );
-    writeFileSync(
-      join(root, 'orders/draft-order.md'),
-      '---\ntitle: Draft Order\nstatus: draft\n---\n\nNot ready\n',
-    );
-    writeFileSync(
-      join(root, 'orders/bad-order.md'),
-      '---\npriority: urgent\n---\n\nInvalid priority\n',
-    );
+    daemon.existingOrders = [
+      orderRecord({
+        id: 'id-known',
+        slug: 'known-order',
+        title: 'Known Order',
+        body: 'Already in daemon',
+        issueNumber: 2,
+        issueUrl: 'https://github.com/acme/app/issues/2',
+      }),
+      orderRecord({
+        id: 'id-edited',
+        slug: 'edited-order',
+        title: 'Old Title',
+        body: 'Old body',
+        status: 'queued',
+        issueNumber: 3,
+        issueUrl: 'https://github.com/acme/app/issues/3',
+      }),
+    ];
+    const forge = makeForge([
+      {
+        number: 1,
+        url: 'https://github.com/acme/app/issues/1',
+        title: 'Ready Order',
+        body: '---\nline: fast\npriority: high\nparent: "#2"\n---\n\nDo it\n',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+      {
+        number: 2,
+        url: 'https://github.com/acme/app/issues/2',
+        title: 'Known Order',
+        body: '---\nslug: known-order\nstatus: queued\n---\n\nAlready in daemon\n',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+      {
+        number: 3,
+        url: 'https://github.com/acme/app/issues/3',
+        title: 'New Title',
+        body: '---\nslug: edited-order\n---\n\nNew body\n',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+      {
+        number: 4,
+        url: 'https://github.com/acme/app/issues/4',
+        title: 'Bad Order',
+        body: '---\npriority: urgent\n---\n\nInvalid\n',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
     const out: string[] = [];
     const err: string[] = [];
 
     const code = await runCli(
       ['orders', 'inbox', '--json'],
-      makeDeps(root, out, err),
+      makeDeps(root, out, err, forge),
     );
 
     expect(code).toBe(EXIT.ok);
     expect(err).toEqual([]);
     const parsed = JSON.parse(out.join('\n')) as InboxResult;
-    expect(parsed.daemonRunning).toBe(true);
-    expect(parsed.lines).toEqual(['fast', 'standard']);
-    expect(daemon.requests).toEqual([
-      { method: 'GET', path: '/orders?limit=100&cursor=0', body: undefined },
-    ]);
-    expect(parsed.files.map((file) => [file.slug, file.state])).toEqual([
-      ['bad-order', 'invalid'],
-      ['draft-order', 'not_queued'],
-      ['known-order', 'known'],
-      ['ready-order', 'ready'],
-    ]);
-    const bad = parsed.files.find((file) => file.slug === 'bad-order');
-    expect(bad?.error).toBeTruthy();
-    expect(bad?.title).toBeNull();
-    const ready = parsed.files.find((file) => file.slug === 'ready-order');
-    expect(ready).toEqual({
-      path: 'orders/ready-order.md',
-      slug: 'ready-order',
-      title: 'Ready Order',
+    expect(parsed.label).toBe('genba:order');
+    expect(parsed.issues.map((item) => [item.issueNumber, item.state])).toEqual(
+      [
+        [1, 'ready'],
+        [2, 'known'],
+        [3, 'updated'],
+        [4, 'invalid'],
+      ],
+    );
+    expect(parsed.issues[0]).toMatchObject({
+      issueNumber: 1,
+      slug: '1-ready-order',
       line: 'fast',
       priority: 'high',
       parentSlug: 'known-order',
-      status: 'queued',
-      body: 'Do it',
-      state: 'ready',
-      error: null,
     });
-  });
-
-  it('never marks files known when daemon is stopped', async () => {
-    const root = makeRepo();
-    daemon.running = false;
-    daemon.knownSlugs = ['queued-order'];
-    writeFileSync(
-      join(root, 'orders/queued-order.md'),
-      '---\ntitle: Queued Order\n---\n\nBody\n',
-    );
-    writeFileSync(
-      join(root, 'orders/hold-order.md'),
-      '---\ntitle: Hold Order\nstatus: draft\n---\n\nHold\n',
-    );
-    const out: string[] = [];
-    const err: string[] = [];
-
-    const code = await runCli(
-      ['orders', 'inbox', '--json'],
-      makeDeps(root, out, err),
-    );
-
-    expect(code).toBe(EXIT.ok);
-    const parsed = JSON.parse(out.join('\n')) as InboxResult;
-    expect(parsed.daemonRunning).toBe(false);
-    expect(parsed.files.map((file) => [file.slug, file.state])).toEqual([
-      ['hold-order', 'not_queued'],
-      ['queued-order', 'ready'],
-    ]);
-  });
-
-  it('returns empty files list when orders folder is missing', async () => {
-    const root = makeRepo({ orders: false });
-    const out: string[] = [];
-    const err: string[] = [];
-
-    const code = await runCli(
-      ['orders', 'inbox', '--json'],
-      makeDeps(root, out, err),
-    );
-
-    expect(code).toBe(EXIT.ok);
-    const parsed = JSON.parse(out.join('\n')) as InboxResult;
-    expect(parsed.files).toEqual([]);
-    expect(parsed.lines).toEqual(['fast', 'standard']);
   });
 
   it('prints a summary table without --json', async () => {
     const root = makeRepo();
-    writeFileSync(
-      join(root, 'orders/sample-order.md'),
-      '---\ntitle: Sample\n---\n\nBody\n',
-    );
-    const out: string[] = [];
-    const err: string[] = [];
-
-    const code = await runCli(['orders', 'inbox'], makeDeps(root, out, err));
-
-    expect(code).toBe(EXIT.ok);
-    const text = out.join('\n');
-    expect(text).toContain('daemon: stopped');
-    expect(text).toContain('sample-order');
-    expect(text).toContain('ready');
-  });
-});
-
-describe('genba orders create', () => {
-  it('derives slug from title and writes valid YAML frontmatter', async () => {
-    const root = makeRepo({ orders: false });
+    const forge = makeForge([
+      {
+        number: 7,
+        url: 'https://github.com/acme/app/issues/7',
+        title: 'Sample',
+        body: 'Do work',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
     const out: string[] = [];
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'create', '--title', 'Add CLI: Inbox & Create!'],
-      makeDeps(root, out, err),
+      ['orders', 'inbox'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    const text = out.join('\n');
+    expect(text).toContain('#7');
+    expect(text).toContain('7-sample');
+    expect(text).toContain('ready');
+  });
+});
+
+describe('genba orders import', () => {
+  it('resolves #N dependencies and passes activeIssueNumbers on full sync', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 10,
+        url: 'https://github.com/acme/app/issues/10',
+        title: 'Parent',
+        body: 'Base task',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+      {
+        number: 11,
+        url: 'https://github.com/acme/app/issues/11',
+        title: 'Child',
+        body: '---\ndepends_on: "#10"\n---\nFollow-up',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['orders', 'import', '--json'],
+      makeDeps(root, out, err, forge),
     );
 
     expect(code).toBe(EXIT.ok);
     expect(err).toEqual([]);
-    expect(out.join('\n')).toContain('orders/add-cli-inbox-create.md');
-    const content = readFileSync(
-      join(root, 'orders/add-cli-inbox-create.md'),
-      'utf8',
+    const importReq = daemon.requests.find(
+      (req) => req.method === 'POST' && req.path === '/orders/import',
     );
-    const parsed = parseOrderMarkdown(
-      'add-cli-inbox-create',
-      content,
-      'standard',
-    );
-    expect(parsed.title).toBe('Add CLI: Inbox & Create!');
-    expect(parsed.line).toBe('standard');
-    expect(parsed.priority).toBe('medium');
-    expect(parsed.status).toBe('queued');
+    expect(importReq?.body).toMatchObject({
+      activeIssueNumbers: [10, 11],
+      orders: [
+        expect.objectContaining({ issueNumber: 10, slug: '10-parent' }),
+        expect.objectContaining({
+          issueNumber: 11,
+          slug: '11-child',
+          parentSlug: '10-parent',
+        }),
+      ],
+    });
   });
 
-  it('creates order from stdin with flags and imports into daemon', async () => {
+  it('imports specified issue numbers without activeIssueNumbers', async () => {
     const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 15,
+        url: 'https://github.com/acme/app/issues/15',
+        title: 'Targeted',
+        body: 'Only this issue',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['orders', 'import', '#15'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    const importReq = daemon.requests.find(
+      (req) => req.method === 'POST' && req.path === '/orders/import',
+    );
+    expect(importReq?.body).not.toHaveProperty('activeIssueNumbers');
+    expect(daemon.imported).toHaveLength(1);
+    expect(daemon.imported[0]?.issueNumber).toBe(15);
+  });
+});
+
+describe('genba orders create', () => {
+  it('creates a forge issue with order label and YAML frontmatter and imports it', async () => {
+    const root = makeRepo();
+    const forge = makeForge([]);
     const out: string[] = [];
     const err: string[] = [];
 
@@ -345,77 +451,43 @@ describe('genba orders create', () => {
         'orders',
         'create',
         '--title',
-        'Ship Orders Inbox',
+        'Ship Issues',
         '--slug',
-        'ship-inbox',
+        'ship-issues',
         '--line',
         'fast',
         '--priority',
         'high',
         '--type',
         'feat',
-        '--parent',
-        'base-order',
-        '--body-stdin',
+        '--body',
+        'Do it',
         '--import',
         '--json',
       ],
-      makeDeps(root, out, err, {
-        readStdin: async () => '## Objective\n\nShip it.\n',
-      }),
+      makeDeps(root, out, err, forge),
     );
 
     expect(code).toBe(EXIT.ok);
     expect(err).toEqual([]);
+    expect(forge.createIssue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Ship Issues',
+        labels: [expect.objectContaining({ name: 'genba:order' })],
+      }),
+    );
     const parsed = JSON.parse(out.join('\n')) as {
-      path: string;
+      issueNumber: number;
+      issueUrl: string;
       slug: string;
-      line: string;
-      priority: string;
-      type: string;
-      parentSlug: string;
       imported: number;
     };
     expect(parsed).toMatchObject({
-      path: 'orders/ship-inbox.md',
-      slug: 'ship-inbox',
-      line: 'fast',
-      priority: 'high',
-      type: 'feat',
-      parentSlug: 'base-order',
+      issueNumber: 99,
+      issueUrl: 'https://github.com/acme/app/issues/99',
+      slug: 'ship-issues',
       imported: 1,
     });
-    expect(daemon.imported).toHaveLength(1);
-    expect(daemon.imported[0]?.slug).toBe('ship-inbox');
-    const content = readFileSync(join(root, 'orders/ship-inbox.md'), 'utf8');
-    expect(content).toContain('## Objective');
-  });
-
-  it('refuses to overwrite an existing order file', async () => {
-    const root = makeRepo();
-    writeFileSync(join(root, 'orders/existing.md'), '# Existing\n');
-    const out: string[] = [];
-    const err: string[] = [];
-
-    const code = await runCli(
-      [
-        'orders',
-        'create',
-        '--title',
-        'Existing',
-        '--slug',
-        'existing',
-        '--import',
-      ],
-      makeDeps(root, out, err),
-    );
-
-    expect(code).toBe(EXIT.refused);
-    expect(err.join('\n')).toContain('already exists');
-    expect(daemon.imported).toHaveLength(0);
-    expect(readFileSync(join(root, 'orders/existing.md'), 'utf8')).toBe(
-      '# Existing\n',
-    );
   });
 
   it.each([
@@ -435,7 +507,7 @@ describe('genba orders create', () => {
     [['orders', 'create', '--title', 'Bad', '--type', 'story'], 'invalid type'],
     [
       ['orders', 'create', '--title', 'Bad', '--parent', 'BAD_PARENT'],
-      'invalid parent slug',
+      'invalid parent',
     ],
     [
       ['orders', 'create', '--title', 'Bad', '--body', 'text', '--body-stdin'],
@@ -453,17 +525,42 @@ describe('genba orders create', () => {
   });
 });
 
-describe('orders CLI help', () => {
-  it('documents orders inbox and orders create in usage', async () => {
+describe('genba run', () => {
+  it('accepts #N issue target and submits it to the daemon', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 42,
+        url: 'https://github.com/acme/app/issues/42',
+        title: 'Run Issue',
+        body: 'Execute me',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(['run', '#42'], makeDeps(root, out, err, forge));
+
+    expect(code).toBe(EXIT.ok);
+    expect(daemon.imported).toHaveLength(1);
+    expect(daemon.imported[0]?.issueNumber).toBe(42);
+    expect(out.join('\n')).toContain('42-run-issue: delivered');
+  });
+
+  it('rejects a local .md path without --once', async () => {
     const root = makeRepo();
     const out: string[] = [];
     const err: string[] = [];
 
-    const code = await runCli(['--help'], makeDeps(root, out, err));
+    const code = await runCli(
+      ['run', 'orders/local.md'],
+      makeDeps(root, out, err),
+    );
 
-    expect(code).toBe(EXIT.ok);
-    const usage = out.join('\n');
-    expect(usage).toContain('orders inbox [--json]');
-    expect(usage).toContain('orders create --title <title>');
+    expect(code).toBe(EXIT.refused);
+    expect(err.join('\n')).toContain('--once');
   });
 });

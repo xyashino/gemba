@@ -18,6 +18,8 @@ const orderOf = (
   status: 'delivered',
   parentSlug: null,
   planId: null,
+  issueNumber: null,
+  issueUrl: null,
   prUrl: null,
   prNumber: null,
   prOutcome: null,

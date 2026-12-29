@@ -34,6 +34,8 @@ export const orders = sqliteTable(
     status: text('status', { enum: ORDER_STATUSES }).notNull(),
     parentSlug: text('parent_slug'),
     planId: text('plan_id'),
+    issueNumber: integer('issue_number'),
+    issueUrl: text('issue_url'),
     prUrl: text('pr_url'),
     prNumber: integer('pr_number'),
     prOutcome: text('pr_outcome', { enum: PR_OUTCOMES }),

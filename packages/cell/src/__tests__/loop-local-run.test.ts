@@ -78,6 +78,8 @@ const assignmentOf = (stationId: string): JobAssignment => ({
     status: 'running',
     parentSlug: null,
     planId: null,
+    issueNumber: null,
+    issueUrl: null,
     prUrl: null,
     prNumber: null,
     prOutcome: null,

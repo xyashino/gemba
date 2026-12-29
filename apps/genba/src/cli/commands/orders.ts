@@ -1,5 +1,3 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, relative } from 'node:path';
 import {
   ORDER_PRIORITIES,
   ORDER_TYPES,
@@ -8,9 +6,12 @@ import {
 } from '@repo/contracts/enums';
 import type { OrderPriority, OrderType } from '@repo/contracts/enums';
 import { importOrdersContract } from '@repo/contracts/orders.contract';
-import { orderSlugOf, parseOrderMarkdown } from '@repo/line/order';
-import type { ParsedOrder } from '@repo/line/order';
-import { ORDERS_DIR, toPosixPath } from '@repo/line/runtime-paths';
+import {
+  orderSlugOf,
+  parseOrderIssue,
+  resolveIssueOrderRefs,
+} from '@repo/line/order';
+import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
 import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
 import { stringify } from 'yaml';
 import { EXIT } from '#domain/exit-codes.ts';
@@ -27,11 +28,6 @@ import { listLineNames } from '../fs.ts';
 import { table } from '../output.ts';
 import { allOrders, orderDetailOf } from '../services/factory-queries.ts';
 import type { OrderSummary } from '../services/factory-queries.ts';
-import {
-  listOrderFiles,
-  ordersFolderOf,
-  readOrders,
-} from '../services/orders-reader.ts';
 
 const POLL_MS = 500;
 const INTERRUPTED_EXIT = 130;
@@ -39,7 +35,11 @@ const SETTLED = ['delivered', 'merged', 'blocked', 'closed', 'cancelled'];
 const DEFAULT_QUEUE_SINCE = '7d';
 const DEFAULT_QUEUE_LIMIT = 5;
 const POSITIVE_INT_RE = /^\d+$/;
+const ISSUE_NUMBER_RE = /^#?(\d+)$/;
 const LINE_BREAK_RE = /[\r\n]/;
+const ORDER_LABEL_COLOR = '0075CA';
+const ORDER_LABEL_DESCRIPTION = 'Genba work order';
+const EDITABLE_STATUSES = new Set(['queued', 'blocked']);
 
 export type QueueOptions = {
   json: boolean;
@@ -49,10 +49,12 @@ export type QueueOptions = {
   all?: boolean;
 };
 
-export type InboxState = 'ready' | 'known' | 'not_queued' | 'invalid';
+export type InboxState =
+  'ready' | 'known' | 'updated' | 'not_queued' | 'invalid';
 
-export type InboxFile = {
-  path: string;
+export type InboxItem = {
+  issueNumber: number;
+  issueUrl: string;
   slug: string;
   title: string | null;
   line: string | null;
@@ -67,7 +69,8 @@ export type InboxFile = {
 export type InboxResult = {
   daemonRunning: boolean;
   lines: string[];
-  files: InboxFile[];
+  label: string;
+  issues: InboxItem[];
 };
 
 export type CreateOptions = {
@@ -84,7 +87,7 @@ export type CreateOptions = {
 };
 
 type OrderDraftMeta = {
-  title: string;
+  slug?: string;
   line: string;
   type?: OrderType;
   priority: OrderPriority;
@@ -106,16 +109,10 @@ const parseLimit = (value: string): number => {
   return parsed;
 };
 
-const slugifyTitle = (title: string): string =>
-  title
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-
-const renderOrderMarkdown = (meta: OrderDraftMeta, body: string): string => {
+const renderIssueBody = (meta: OrderDraftMeta, body: string): string => {
   const frontmatter = stringify(
     {
-      title: meta.title,
+      ...(meta.slug !== undefined ? { slug: meta.slug } : {}),
       line: meta.line,
       ...(meta.type !== undefined ? { type: meta.type } : {}),
       priority: meta.priority,
@@ -133,12 +130,65 @@ const renderOrderMarkdown = (meta: OrderDraftMeta, body: string): string => {
 const waitTextOf = ({ slug, status }: { slug: string; status: string }) =>
   `waiting on ${slug} (${status})`;
 
-const submit = async (api: LoopbackApiPort, orders: ParsedOrder[]) =>
+const knownByIssueOf = (
+  orders: readonly OrderSummary[],
+): Map<number, string> => {
+  const map = new Map<number, string>();
+  for (const order of orders) {
+    if (order.issueNumber !== null && order.issueNumber !== undefined) {
+      map.set(order.issueNumber, order.slug);
+    }
+  }
+  return map;
+};
+
+const hasIssueOrderChanges = (
+  existing: OrderSummary,
+  incoming: ParsedIssueOrder,
+): boolean =>
+  existing.title !== incoming.title ||
+  existing.body !== incoming.body ||
+  existing.line !== incoming.line ||
+  existing.type !== incoming.type ||
+  existing.priority !== incoming.priority ||
+  existing.parentSlug !== incoming.parentSlug ||
+  existing.planId !== incoming.planId ||
+  existing.issueNumber !== incoming.issueNumber ||
+  existing.issueUrl !== incoming.issueUrl;
+
+const submit = async (
+  api: LoopbackApiPort,
+  orders: readonly ParsedOrder[],
+  options?: { activeIssueNumbers?: readonly number[] },
+) =>
   importOrdersContract.out[200].parse(
     await api.request('POST', '/orders/import', {
-      orders: orders.filter((order) => order.status === 'queued'),
+      orders: orders
+        .filter((order) => order.status === 'queued')
+        .map((order) => ({
+          slug: order.slug,
+          title: order.title,
+          body: order.body,
+          line: order.line,
+          type: order.type,
+          priority: order.priority,
+          parentSlug: order.parentSlug,
+          planId: order.planId,
+          issueNumber: order.issueNumber ?? null,
+          issueUrl: order.issueUrl ?? null,
+        })),
+      ...(options?.activeIssueNumbers === undefined
+        ? {}
+        : { activeIssueNumbers: options.activeIssueNumbers }),
     }),
   );
+
+export const parseIssueNumberArg = (raw: string): number | null => {
+  const match = ISSUE_NUMBER_RE.exec(raw.trim());
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+};
 
 export const selectQueueOrders = (
   orders: readonly OrderSummary[],
@@ -164,74 +214,185 @@ export const selectQueueOrders = (
 
 export const runImport = async (
   deps: CliDeps,
-  paths: readonly string[],
+  args: readonly string[],
+  options: { json?: boolean } = {},
 ): Promise<number> => {
-  const orders = await readOrders(
-    deps,
-    paths.length === 0 ? [await ordersFolderOf(deps)] : paths,
-  );
+  const root = await repoRootOf(deps);
+  const manifest = await manifestOf(deps, root);
+  const forge = deps.forgeOf(manifest);
+  const issueNumbers = args.map((arg) => {
+    const parsed = parseIssueNumberArg(arg);
+    if (parsed === null) {
+      throw new CliError(
+        `invalid issue number "${arg}": expected #<number> or <number>`,
+      );
+    }
+    return parsed;
+  });
+  const isFullSync = issueNumbers.length === 0;
+  const rawIssues = isFullSync
+    ? await forge.listIssues(root, {
+        label: manifest.orders.label,
+        state: 'open',
+      })
+    : await Promise.all(
+        issueNumbers.map((issueNumber) => forge.getIssue(root, issueNumber)),
+      );
   const { api } = await ensureDaemon(deps);
-  const { imported, skipped } = await submit(api, orders);
-  const notQueued = orders.filter((order) => order.status !== 'queued').length;
+  const existingOrders = await allOrders(api);
+  const knownSlugsByIssue = knownByIssueOf(existingOrders);
+  const parsedIssues = rawIssues.map((issue) => {
+    try {
+      return parseOrderIssue(issue, manifest.defaults.line, knownSlugsByIssue);
+    } catch (error) {
+      throw new CliError(
+        `invalid order issue #${issue.number}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  });
+  let resolved: ParsedIssueOrder[];
+  try {
+    resolved = resolveIssueOrderRefs(parsedIssues, knownSlugsByIssue);
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : String(error));
+  }
+  const activeIssueNumbers = isFullSync
+    ? rawIssues.map((issue) => issue.number)
+    : undefined;
+  const { imported, updated, cancelled, skipped } = await submit(
+    api,
+    resolved,
+    { activeIssueNumbers },
+  );
+  const notQueued = resolved.filter(
+    (order) => order.status !== 'queued',
+  ).length;
+  if (options.json) {
+    deps.out(
+      JSON.stringify(
+        { imported, updated, cancelled, skipped, notQueued },
+        null,
+        2,
+      ),
+    );
+    return EXIT.ok;
+  }
   deps.out(
-    `imported ${imported}, already known ${skipped}, not queued ${notQueued}`,
+    `imported ${imported}, updated ${updated}, cancelled ${cancelled}, already known ${skipped}, not queued ${notQueued}`,
   );
   return EXIT.ok;
 };
 
 export const readInboxResult = async (
   deps: CliDeps,
-  knownSlugs: ReadonlySet<string>,
+  knownOrders: readonly OrderSummary[],
   daemonRunning: boolean,
 ): Promise<InboxResult> => {
   const root = await repoRootOf(deps);
   const manifest = await manifestOf(deps, root);
   const lines = listLineNames(root);
-  const files: InboxFile[] = listOrderFiles(join(root, ORDERS_DIR)).map(
-    (filePath) => {
-      const path = toPosixPath(relative(root, filePath));
-      const slug = basename(filePath, extname(filePath));
-      try {
-        const parsed = parseOrderMarkdown(
-          slug,
-          readFileSync(filePath, 'utf8'),
-          manifest.defaults.line,
-        );
-        const state: InboxState =
-          daemonRunning && knownSlugs.has(parsed.slug)
-            ? 'known'
-            : parsed.status !== 'queued'
-              ? 'not_queued'
-              : 'ready';
+  const forge = deps.forgeOf(manifest);
+  const rawIssues = await forge.listIssues(root, {
+    label: manifest.orders.label,
+    state: 'open',
+  });
+  const bySlug = new Map(knownOrders.map((order) => [order.slug, order]));
+  const knownSlugsByIssue = knownByIssueOf(knownOrders);
+  const parsedByNumber = new Map<number, ParsedIssueOrder>();
+  const errorsByNumber = new Map<number, string>();
+
+  for (const issue of rawIssues) {
+    try {
+      const parsed = parseOrderIssue(
+        issue,
+        manifest.defaults.line,
+        knownSlugsByIssue,
+      );
+      parsedByNumber.set(issue.number, parsed);
+    } catch (error) {
+      errorsByNumber.set(
+        issue.number,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  const batchSlugsByIssue = new Map(knownSlugsByIssue);
+  for (const [num, parsed] of parsedByNumber) {
+    batchSlugsByIssue.set(num, parsed.slug);
+  }
+
+  const issues: InboxItem[] = rawIssues.map((issue) => {
+    const parseError = errorsByNumber.get(issue.number);
+    const parsed = parsedByNumber.get(issue.number);
+    if (parseError !== undefined || parsed === undefined) {
+      return {
+        issueNumber: issue.number,
+        issueUrl: issue.url,
+        slug: `${issue.number}`,
+        title: issue.title,
+        line: null,
+        priority: null,
+        parentSlug: null,
+        status: null,
+        body: null,
+        state: 'invalid',
+        error: parseError ?? 'failed to parse order issue',
+      };
+    }
+    let resolved = parsed;
+    if (parsed.parentRef !== null) {
+      const refNum = parseIssueNumberArg(parsed.parentRef);
+      const target =
+        refNum === null ? undefined : batchSlugsByIssue.get(refNum);
+      if (target === undefined) {
         return {
-          path,
+          issueNumber: issue.number,
+          issueUrl: issue.url,
           slug: parsed.slug,
           title: parsed.title,
           line: parsed.line,
           priority: parsed.priority,
-          parentSlug: parsed.parentSlug,
+          parentSlug: null,
           status: parsed.status,
           body: parsed.body,
-          state,
-          error: null,
-        };
-      } catch (error) {
-        return {
-          path,
-          slug,
-          title: null,
-          line: null,
-          priority: null,
-          parentSlug: null,
-          status: null,
-          body: null,
           state: 'invalid',
-          error: error instanceof Error ? error.message : String(error),
+          error: `order "${parsed.slug}" depends on missing issue "${parsed.parentRef}"`,
         };
       }
-    },
-  );
-  return { daemonRunning, lines, files };
+      resolved = { ...parsed, parentSlug: target, parentRef: null };
+    }
+    const existing = daemonRunning ? bySlug.get(resolved.slug) : undefined;
+    const state: InboxState =
+      existing !== undefined
+        ? EDITABLE_STATUSES.has(existing.status) &&
+          hasIssueOrderChanges(existing, resolved)
+          ? 'updated'
+          : 'known'
+        : resolved.status !== 'queued'
+          ? 'not_queued'
+          : 'ready';
+    return {
+      issueNumber: issue.number,
+      issueUrl: issue.url,
+      slug: resolved.slug,
+      title: resolved.title,
+      line: resolved.line,
+      priority: resolved.priority,
+      parentSlug: resolved.parentSlug,
+      status: resolved.status,
+      body: resolved.body,
+      state,
+      error: null,
+    };
+  });
+
+  return {
+    daemonRunning,
+    lines,
+    label: manifest.orders.label,
+    issues,
+  };
 };
 
 export const runInbox = async (
@@ -240,32 +401,29 @@ export const runInbox = async (
 ): Promise<number> => {
   const daemon = await findDaemon(deps);
   const daemonRunning = daemon !== null;
-  const knownSlugs =
-    daemon === null
-      ? new Set<string>()
-      : new Set((await allOrders(daemon.api)).map((order) => order.slug));
-  const result = await readInboxResult(deps, knownSlugs, daemonRunning);
-  const { lines, files } = result;
+  const knownOrders = daemon === null ? [] : await allOrders(daemon.api);
+  const result = await readInboxResult(deps, knownOrders, daemonRunning);
+  const { lines, label, issues } = result;
   if (json) {
     deps.out(JSON.stringify(result, null, 2));
     return EXIT.ok;
   }
   deps.out(
-    `daemon: ${daemonRunning ? 'running' : 'stopped'}, lines: ${lines.join(', ') || 'none'}`,
+    `daemon: ${daemonRunning ? 'running' : 'stopped'}, label: ${label}, lines: ${lines.join(', ') || 'none'}`,
   );
   deps.out(
-    files.length === 0
-      ? 'no order files in orders/'
+    issues.length === 0
+      ? `no open issues with label ${label}`
       : table(
-          ['ORDER', 'STATE', 'LINE', 'PRIORITY', 'STATUS', 'NOTE'],
-          files.map((file) => [
-            file.slug,
-            file.state,
-            file.line ?? '',
-            file.priority ?? '',
-            file.status ?? '',
-            file.error ??
-              (file.parentSlug === null ? '' : `parent ${file.parentSlug}`),
+          ['ISSUE', 'ORDER', 'STATE', 'LINE', 'PRIORITY', 'NOTE'],
+          issues.map((item) => [
+            `#${item.issueNumber}`,
+            item.slug,
+            item.state,
+            item.line ?? '',
+            item.priority ?? '',
+            item.error ??
+              (item.parentSlug === null ? '' : `parent ${item.parentSlug}`),
           ]),
         ),
   );
@@ -283,11 +441,11 @@ export const runCreate = async (
   if (options.body !== undefined && options.bodyStdin) {
     throw new CliError('--body cannot be combined with --body-stdin');
   }
-  const rawSlug = options.slug ?? slugifyTitle(title);
-  const slug = orderSlugOf(rawSlug);
-  if (slug === null) {
+  const slug =
+    options.slug === undefined ? undefined : orderSlugOf(options.slug);
+  if (options.slug !== undefined && slug === null) {
     throw new CliError(
-      `invalid slug "${rawSlug}": must be a lowercase kebab-case slug`,
+      `invalid slug "${options.slug}": must be a lowercase kebab-case slug`,
     );
   }
   const priorityResult = orderPrioritySchema.safeParse(
@@ -307,11 +465,16 @@ export const runCreate = async (
       `invalid type "${options.type}": expected ${ORDER_TYPES.join(', ')}`,
     );
   }
-  const parentSlug =
-    options.parent === undefined ? undefined : orderSlugOf(options.parent);
-  if (options.parent !== undefined && parentSlug === null) {
+  const rawParent = options.parent?.trim();
+  const parentRef =
+    rawParent === undefined
+      ? undefined
+      : parseIssueNumberArg(rawParent) !== null
+        ? `#${parseIssueNumberArg(rawParent)}`
+        : orderSlugOf(rawParent);
+  if (rawParent !== undefined && parentRef === null) {
     throw new CliError(
-      `invalid parent slug "${options.parent}": must be a lowercase kebab-case slug`,
+      `invalid parent "${options.parent}": must be a slug or #<issue-number>`,
     );
   }
   const root = await repoRootOf(deps);
@@ -323,42 +486,60 @@ export const runCreate = async (
       `unknown line "${line}" (available: ${availableLines.join(', ') || 'none'})`,
     );
   }
-  const folder = join(root, ORDERS_DIR);
-  const filePath = join(folder, `${slug}.md`);
-  const relPath = toPosixPath(relative(root, filePath));
-  if (existsSync(filePath)) {
-    throw new CliError(`order file already exists: ${relPath}`);
-  }
   const body = options.bodyStdin
     ? await readStdinOf(deps)
     : (options.body ?? '');
-  const content = renderOrderMarkdown(
+  const issueBody = renderIssueBody(
     {
-      title,
+      slug: slug ?? undefined,
       line,
       type: typeResult?.data,
       priority: priorityResult.data,
-      parent: parentSlug ?? undefined,
+      parent: parentRef ?? undefined,
       status: 'queued',
     },
     body,
   );
-  const parsed = parseOrderMarkdown(slug, content, manifest.defaults.line);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(filePath, content, 'utf8');
+  const forge = deps.forgeOf(manifest);
+  const created = await forge.createIssue({
+    cwd: root,
+    title,
+    body: issueBody,
+    labels: [
+      {
+        name: manifest.orders.label,
+        color: ORDER_LABEL_COLOR,
+        description: ORDER_LABEL_DESCRIPTION,
+      },
+    ],
+  });
   let imported = 0;
+  let updated = 0;
   let skipped = 0;
+  let parsed = parseOrderIssue(
+    {
+      number: created.number,
+      url: created.url,
+      title,
+      body: issueBody,
+    },
+    manifest.defaults.line,
+  );
   if (options.import) {
     const { api } = await ensureDaemon(deps);
+    const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
+    parsed = resolveIssueOrderRefs([parsed], knownSlugsByIssue)[0]!;
     const outcome = await submit(api, [parsed]);
     imported = outcome.imported;
+    updated = outcome.updated;
     skipped = outcome.skipped;
   }
   if (options.json) {
     deps.out(
       JSON.stringify(
         {
-          path: relPath,
+          issueNumber: created.number,
+          issueUrl: created.url,
           slug: parsed.slug,
           title: parsed.title,
           line: parsed.line,
@@ -367,6 +548,7 @@ export const runCreate = async (
           parentSlug: parsed.parentSlug,
           status: parsed.status,
           imported,
+          updated,
           skipped,
         },
         null,
@@ -377,8 +559,8 @@ export const runCreate = async (
   }
   deps.out(
     options.import
-      ? `created ${relPath} (imported ${imported}, already known ${skipped})`
-      : `created ${relPath}`,
+      ? `created #${created.number} ${created.url} (imported ${imported}, updated ${updated}, already known ${skipped})`
+      : `created #${created.number} ${created.url}`,
   );
   return EXIT.ok;
 };
@@ -482,14 +664,31 @@ export const runCancel = async (
   return EXIT.ok;
 };
 
-export const runRun = async (deps: CliDeps, path: string): Promise<number> => {
-  const orders = await readOrders(deps, [path]);
-  const [order] = orders;
-  if (orders.length !== 1 || order === undefined) {
-    throw new CliError('`genba run` takes one order file');
+export const runRun = async (
+  deps: CliDeps,
+  target: string,
+): Promise<number> => {
+  const issueNumber = parseIssueNumberArg(target);
+  if (issueNumber === null) {
+    throw new CliError(
+      '`genba run` takes an issue number (#<n> or <n>); pass --once to run a local .md file',
+    );
   }
+  const root = await repoRootOf(deps);
+  const manifest = await manifestOf(deps, root);
+  const issue = await deps.forgeOf(manifest).getIssue(root, issueNumber);
   const { api, health } = await ensureDaemon(deps);
-  await submit(api, orders);
+  const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
+  let order: ParsedIssueOrder;
+  try {
+    order = resolveIssueOrderRefs(
+      [parseOrderIssue(issue, manifest.defaults.line, knownSlugsByIssue)],
+      knownSlugsByIssue,
+    )[0]!;
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : String(error));
+  }
+  await submit(api, [order]);
   if (health.desired === 0) {
     await api.request('POST', '/cells/scale', { count: 1 });
   }

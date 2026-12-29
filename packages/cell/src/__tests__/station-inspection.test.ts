@@ -169,6 +169,8 @@ const createFixture = (options: FixtureOptions) => {
         status: 'running',
         parentSlug: null,
         planId: null,
+        issueNumber: null,
+        issueUrl: null,
         prUrl: null,
         prNumber: null,
         prOutcome: null,

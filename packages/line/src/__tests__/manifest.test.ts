@@ -433,4 +433,39 @@ describe('Repo manifest parser', () => {
       expect(() => parseRepoManifest({ project: 'demo', pricing })).toThrow();
     }
   });
+
+  it('defaults orders config block and validates custom values', () => {
+    const omitted = parseRepoManifest({ project: 'demo' });
+    const custom = parseRepoManifest({
+      project: 'demo',
+      orders: {
+        label: 'work:order',
+        syncStatusLabels: false,
+        pollIntervalSeconds: 30,
+      },
+    });
+
+    expect(omitted.orders).toEqual({
+      label: 'genba:order',
+      syncStatusLabels: true,
+      pollIntervalSeconds: 0,
+    });
+    expect(custom.orders).toEqual({
+      label: 'work:order',
+      syncStatusLabels: false,
+      pollIntervalSeconds: 30,
+    });
+    expect(() =>
+      parseRepoManifest({
+        project: 'demo',
+        orders: { pollIntervalSeconds: -1 },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRepoManifest({
+        project: 'demo',
+        orders: { pollIntervalSeconds: 1.5 },
+      }),
+    ).toThrow();
+  });
 });

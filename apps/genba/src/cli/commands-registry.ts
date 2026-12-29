@@ -56,12 +56,13 @@ export const USAGE = `usage: genba <command>
   start [cells]                start the daemon with N cells
   scale <cells> [--force]      change the number of cells (--force kills running cells)
   stop                         stop cells and the daemon
-  orders inbox [--json]        list orders/*.md against daemon queue and lines
-  orders create --title <title> [--slug <slug>] [--line <line>] [--priority <p>] [--parent <slug>] [--type <t>] [--body <text> | --body-stdin] [--import] [--json]
-                               write orders/<slug>.md and optionally import it
-  orders import [<path>...]    queue orders/*.md, or the given files and folders
-  run <order.md>               queue one order and follow it to the end
-  run <order.md> --once [--no-deliver] [--slug <name>] [--line <name>] [--base <ref>]
+  orders inbox [--json]        list open order issues against daemon queue and lines
+  orders create --title <title> [--slug <slug>] [--line <line>] [--priority <p>] [--parent <slug|#n>] [--type <t>] [--body <text> | --body-stdin] [--import] [--json]
+                               create a forge order issue and optionally import it
+  orders import [<issue>...] [--json]
+                               sync open labeled issues, or import the given issue numbers
+  run <#issue|issue>           queue one order issue and follow it to the end
+  run <#issue|order.md> --once [--no-deliver] [--slug <name>] [--line <name>] [--base <ref>]
                                run it here: no daemon, no queue; --no-deliver keeps it local
   queue [--since <iso|duration>] [--until <iso|duration>] [--limit <n>] [--all] [--json]
                                list recent orders (default: last 7d, limit 5)
@@ -304,8 +305,11 @@ const commandsList = (): readonly CommandEntry[] => [
           })
         : null,
   ),
-  defineCommand(['orders', 'import'], {}, (deps, { positionals }) =>
-    runImport(deps, positionals),
+  defineCommand(
+    ['orders', 'import'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      runImport(deps, positionals, { json: Boolean(values.json) }),
   ),
   defineCommand(
     ['run'],

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseOrderMarkdown, resolveOrderDag } from '../order.ts';
+import {
+  parseOrderIssue,
+  parseOrderMarkdown,
+  resolveIssueOrderRefs,
+  resolveOrderDag,
+  slugifyIssueTitle,
+} from '../order.ts';
 
 describe('Order markdown parser and single-parent DAG', () => {
   it('parses frontmatter, heading title, depends_on, and default line', () => {
@@ -77,5 +83,86 @@ Support GitHub OAuth.
     expect(() =>
       parseOrderMarkdown('bad-type', '---\ntype: feature\n---\n# Bad'),
     ).toThrow();
+  });
+
+  it('builds a slug from issue number and title with length cap', () => {
+    expect(slugifyIssueTitle(42, 'Add OAuth Login & Sessions!')).toBe(
+      '42-add-oauth-login-sessions',
+    );
+    const long = slugifyIssueTitle(123, 'word '.repeat(30));
+    expect(long.length).toBeLessThanOrEqual(60);
+    expect(long.startsWith('123-')).toBe(true);
+    expect(long.endsWith('-')).toBe(false);
+    expect(slugifyIssueTitle(7, '!!!')).toBe('7');
+  });
+
+  it('parses issue frontmatter, allows slug override, and resolves #N dependencies', () => {
+    const parent = parseOrderIssue({
+      number: 10,
+      url: 'https://github.com/acme/app/issues/10',
+      title: 'Add database schema',
+      body: '---\nslug: db-schema\npriority: high\n---\nCreate tables.',
+    });
+    const child = parseOrderIssue({
+      number: 11,
+      url: 'https://github.com/acme/app/issues/11',
+      title: 'Build API layer',
+      body: '---\nline: fast\ndepends_on: "#10"\n---\nExpose endpoints.',
+    });
+
+    const [resolvedParent, resolvedChild] = resolveIssueOrderRefs([
+      parent,
+      child,
+    ]);
+
+    expect(resolvedParent).toEqual({
+      slug: 'db-schema',
+      title: 'Add database schema',
+      body: 'Create tables.',
+      line: 'standard',
+      type: null,
+      priority: 'high',
+      parentSlug: null,
+      parentRef: null,
+      planId: null,
+      status: 'queued',
+      issueNumber: 10,
+      issueUrl: 'https://github.com/acme/app/issues/10',
+    });
+    expect(resolvedChild).toMatchObject({
+      slug: '11-build-api-layer',
+      title: 'Build API layer',
+      line: 'fast',
+      parentSlug: 'db-schema',
+      parentRef: null,
+      issueNumber: 11,
+      issueUrl: 'https://github.com/acme/app/issues/11',
+    });
+  });
+
+  it('resolves #N dependencies from known orders and rejects missing issue refs', () => {
+    const known = new Map([[5, 'existing-base']]);
+    const order = parseOrderIssue(
+      {
+        number: 12,
+        url: 'https://github.com/acme/app/issues/12',
+        title: 'Add UI',
+        body: '---\nparent: "#5"\n---\nRender page.',
+      },
+      'standard',
+      known,
+    );
+    expect(order.parentSlug).toBe('existing-base');
+    expect(order.parentRef).toBeNull();
+
+    const dangling = parseOrderIssue({
+      number: 13,
+      url: 'https://github.com/acme/app/issues/13',
+      title: 'Orphan',
+      body: '---\ndepends_on: "#99"\n---\nWait.',
+    });
+    expect(() => resolveIssueOrderRefs([dangling])).toThrow(
+      /missing issue "#99"/,
+    );
   });
 });

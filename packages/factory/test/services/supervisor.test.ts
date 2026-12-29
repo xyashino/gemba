@@ -116,6 +116,8 @@ const createHarness = () => {
       status: 'running' as const,
       parentSlug: null,
       planId: null,
+      issueNumber: null,
+      issueUrl: null,
       prUrl: null,
       prNumber: null,
       prOutcome: null,
