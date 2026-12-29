@@ -10,7 +10,10 @@ export type FactoryContext = {
   clock: ClockPort;
   newId: (prefix: string) => string;
   publish: (event: FactoryEvent) => void;
-  lineOf: (name: string) => LineDefinition;
+  lineOf: (
+    name: string,
+    fallback?: { name: string; text: string },
+  ) => LineDefinition;
 };
 
 export const nowOf = (context: FactoryContext): string =>

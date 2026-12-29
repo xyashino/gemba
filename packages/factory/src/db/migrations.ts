@@ -6,6 +6,7 @@ import jobMetrics from './migrations/0004_job_metrics.sql' with { type: 'text' }
 import orderType from './migrations/0005_order_type.sql' with { type: 'text' };
 import eventsOutbox from './migrations/0006_events_outbox.sql' with { type: 'text' };
 import orderIssueRef from './migrations/0007_order_issue_ref.sql' with { type: 'text' };
+import orderRunOptions from './migrations/0008_order_run_options.sql' with { type: 'text' };
 import journal from './migrations/meta/_journal.json' with { type: 'json' };
 
 export const migrations = embeddedMigrationsOf({
@@ -18,5 +19,6 @@ export const migrations = embeddedMigrationsOf({
     '0005_order_type': orderType,
     '0006_events_outbox': eventsOutbox,
     '0007_order_issue_ref': orderIssueRef,
+    '0008_order_run_options': orderRunOptions,
   },
 });

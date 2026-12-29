@@ -17,10 +17,10 @@ const SCRIPT = join(
 );
 const PATH_ENV = 'PATH';
 const WAIT_MS = 15_000;
-// A fake genba: prints `<command>.json` and fails for failing CI, as the real one does.
+// A fake genba: prints `<group>-<verb>.json` and fails for failing CI, as the real one does.
 const STUB = `#!/bin/sh
-cat "$(dirname "$0")/$1.json" || exit 1
-[ "$1" != checks ] || exit 1
+cat "$(dirname "$0")/$1-$2.json" || exit 1
+[ "$1-$2" != pr-checks ] || exit 1
 `;
 
 let bin = '';
@@ -55,8 +55,8 @@ beforeEach(() => {
     ...process.env,
     [PATH_ENV]: `${bin}${delimiter}${process.env[PATH_ENV]}`,
   };
-  answer('queue', queueWith('blocked'));
-  answer('incident', [
+  answer('order-list', queueWith('blocked'));
+  answer('incident-list', [
     {
       id: 'inc-1',
       orderId: 'ord-1',
@@ -64,7 +64,7 @@ beforeEach(() => {
       triageOwner: 'supervisor',
     },
   ]);
-  answer('checks', [
+  answer('pr-checks', [
     { slug: 'add-thing', state: 'failing', failed: ['verify'], error: null },
   ]);
 });
@@ -84,7 +84,7 @@ describe('Factory watcher works when', () => {
   });
 
   it('reports a failed command and still shows the rest', async () => {
-    rmSync(join(bin, 'checks.json'));
+    rmSync(join(bin, 'pr-checks.json'));
 
     const output = await snapshot();
 
@@ -106,7 +106,7 @@ describe('Factory watcher works when', () => {
   it(
     'prints only changes and says when a command recovers',
     async () => {
-      rmSync(join(bin, 'incident.json'));
+      rmSync(join(bin, 'incident-list.json'));
       const watcher = spawn(
         process.execPath,
         [SCRIPT, '--interval', '0.1', '--ci-interval', '3600'],
@@ -121,9 +121,9 @@ describe('Factory watcher works when', () => {
 
       try {
         await printed('ERROR incident:');
-        answer('incident', []);
+        answer('incident-list', []);
         await printed('RECOVERED incident');
-        answer('queue', queueWith('delivered'));
+        answer('order-list', queueWith('delivered'));
         await printed('ORDER add-thing delivered');
       } finally {
         watcher.kill();

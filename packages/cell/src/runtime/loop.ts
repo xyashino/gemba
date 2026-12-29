@@ -158,30 +158,48 @@ const runJob = async (
 ): Promise<void> => {
   const started = deps.clock.now();
   const { job, order } = assignment;
+  const runOpts = order.runOptions ?? undefined;
+  const effectiveDeps: LoopDeps = {
+    ...deps,
+    deliver: deps.deliver ?? runOpts?.deliver,
+    baseRef: deps.baseRef ?? runOpts?.baseRef,
+    branch: deps.branch ?? runOpts?.branch,
+    replacesSha: deps.replacesSha ?? runOpts?.replacesSha,
+    skipOrderRemoval: deps.skipOrderRemoval ?? runOpts?.skipOrderRemoval,
+    skipMemoryAutoUpdate:
+      deps.skipMemoryAutoUpdate ?? runOpts?.skipMemoryAutoUpdate,
+    fallbackLine: deps.fallbackLine ?? runOpts?.fallbackLine,
+  };
   deps.log(`${order.slug} ${job.stationId} attempt ${job.attempt}`);
-  const note = noteFor(deps, assignment);
+  const note = noteFor(effectiveDeps, assignment);
   await note('claim', `attempt ${job.attempt}`);
   let run: StationRun;
   let caughtError: unknown;
   try {
-    const manifest = await loadManifest(deps.fs, deps.repoRoot);
+    const manifest = await loadManifest(
+      effectiveDeps.fs,
+      effectiveDeps.repoRoot,
+    );
     const line = await loadLine(
-      deps.fs,
-      deps.repoRoot,
+      effectiveDeps.fs,
+      effectiveDeps.repoRoot,
       order.line,
       manifest?.operators,
-      deps.fallbackLine,
+      effectiveDeps.fallbackLine,
     );
-    const active = deps.warmSession?.get();
+    const active = effectiveDeps.warmSession?.get();
     if (
       active !== undefined &&
       shouldTeardownBefore(active, assignment, line)
     ) {
-      await deps.warmSession?.teardown();
+      await effectiveDeps.warmSession?.teardown();
     }
-    deps.activeTarget?.set({ orderId: order.slug, stationId: job.stationId });
+    effectiveDeps.activeTarget?.set({
+      orderId: order.slug,
+      stationId: job.stationId,
+    });
     const jobContext: JobContext = {
-      ...deps,
+      ...effectiveDeps,
       note,
       assignment,
       manifest,
@@ -228,20 +246,20 @@ const runJob = async (
       .catch((error: unknown) => note('tab close failed', String(error)));
   }
   if (
-    !deliversOf(deps) &&
+    !deliversOf(effectiveDeps) &&
     (job.stationId === DELIVER_STATION || job.stationId === ESCALATE_STATION)
   ) {
-    await writeLocalRun(deps, {
+    await writeLocalRun(effectiveDeps, {
       assignment,
       outcome: run.outcome,
-      now: deps.clock.now(),
+      now: effectiveDeps.clock.now(),
     }).catch((error: unknown) => note('local run not written', String(error)));
   }
-  await recordFailure(deps, assignment, run.outcome).catch((error: unknown) =>
-    note('failure not recorded', String(error)),
+  await recordFailure(effectiveDeps, assignment, run.outcome).catch(
+    (error: unknown) => note('failure not recorded', String(error)),
   );
-  await writeRunSummary(deps, assignment, run).catch((error: unknown) =>
-    note('summary failed', String(error)),
+  await writeRunSummary(effectiveDeps, assignment, run).catch(
+    (error: unknown) => note('summary failed', String(error)),
   );
   await report(deps, job.id, {
     cellId: deps.cellId,

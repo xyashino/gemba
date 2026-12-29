@@ -29,7 +29,7 @@ const report = (key, line) => {
 
 const isWatched = (slug) => watched.length === 0 || watched.includes(slug);
 
-// `genba checks` exits non-zero on failing CI and still prints its rows.
+// `genba pr checks` exits non-zero on failing CI and still prints its rows.
 const genbaJson = (...args) =>
   new Promise((resolve, reject) => {
     execFile(
@@ -62,7 +62,7 @@ const attempt = async (name, read) => {
 const slugs = new Map();
 
 const pollQueue = async () => {
-  const { cells, orders } = await genbaJson('queue');
+  const { cells, orders } = await genbaJson('order', 'list');
   report('cells', `CELLS ${cells.length}`);
   for (const order of orders) {
     slugs.set(order.id, order.slug);
@@ -75,7 +75,7 @@ const pollQueue = async () => {
 };
 
 const pollIncidents = async () => {
-  for (const incident of await genbaJson('incident')) {
+  for (const incident of await genbaJson('incident', 'list')) {
     const slug = slugs.get(incident.orderId) ?? incident.orderId;
     if (!isWatched(slug)) continue;
     report(
@@ -86,7 +86,7 @@ const pollIncidents = async () => {
 };
 
 const pollChecks = async () => {
-  for (const row of await genbaJson('checks')) {
+  for (const row of await genbaJson('pr', 'checks')) {
     if (!isWatched(row.slug)) continue;
     const detail = row.error ?? row.failed.join(', ');
     report(`ci:${row.slug}`, `CI ${row.slug} ${row.state} ${detail}`.trimEnd());

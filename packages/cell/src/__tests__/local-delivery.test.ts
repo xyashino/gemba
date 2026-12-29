@@ -61,6 +61,7 @@ const assignmentOf = (stationId: string): JobAssignment => ({
     startedAt: NOW,
     deliveredAt: null,
     mergedAt: null,
+    runOptions: null,
   },
   steps: [],
   jobs: [],

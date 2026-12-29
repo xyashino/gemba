@@ -153,7 +153,7 @@ const renderAwaitingCard = (
                 runAsync(cx, (notify) =>
                   facade.act(
                     `${actionLabel} #${issue.issueNumber}`,
-                    ['orders', 'import', `#${issue.issueNumber}`, '--json'],
+                    ['order', 'import', `#${issue.issueNumber}`, '--json'],
                     notify,
                     { formatNotice: summarizeImport },
                   ),
@@ -228,7 +228,7 @@ const renderSelectedInboxDetail = (
                 runAsync(cx, (notify) =>
                   facade.act(
                     `${actionLabel} #${issue.issueNumber}`,
-                    ['orders', 'import', `#${issue.issueNumber}`, '--json'],
+                    ['order', 'import', `#${issue.issueNumber}`, '--json'],
                     notify,
                     { formatNotice: summarizeImport },
                   ),
@@ -615,7 +615,7 @@ const renderSelectedDetail = (
                 runAsync(cx, (notify) =>
                   facade.act(
                     `Rebase ${order.slug}`,
-                    ['rebase', order.slug, '--json'],
+                    ['pr', 'rebase', order.slug, '--json'],
                     notify,
                     {
                       timeout: REBASE_TIMEOUT_MS,
@@ -838,7 +838,7 @@ export const renderQueue = (
                           facade.act(
                             'Add all ready',
                             [
-                              'orders',
+                              'order',
                               'import',
                               ...importableAwaitingIssues.map(
                                 (issue) => `#${issue.issueNumber}`,

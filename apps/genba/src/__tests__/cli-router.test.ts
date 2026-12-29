@@ -40,23 +40,52 @@ afterEach(() => {
 });
 
 describe('cli router', () => {
-  it('prints usage through deps.out on --help', async () => {
+  it('prints clean v0.2.0 command groups on --help without plumbing or legacy commands', async () => {
     const out: string[] = [];
     const err: string[] = [];
 
     const code = await runCli(['--help'], makeDeps(out, err));
+    const help = out.join('\n');
 
     expect(code).toBe(EXIT.ok);
-    expect(out.join('\n')).toContain('usage: genba <command>');
-    expect(out.join('\n')).toContain('rebase [slug|pr]');
-    expect(out.join('\n')).toContain('pr view <slug> [--json]');
-    expect(out.join('\n')).toContain('pr merge <slug>');
-    expect(out.join('\n')).toContain('queue [--since <iso|duration>]');
-    expect(out.join('\n')).toContain('stats [--json]');
-    expect(out.join('\n')).toContain('snapshot [--since-seq <n>]');
-    expect(out.join('\n')).toContain('endpoint [--json]');
-    expect(out.join('\n')).toContain('events wait [--since <n>]');
     expect(err).toEqual([]);
+    expect(help).toContain('usage: genba <command>');
+    expect(help).toContain('Lifecycle:');
+    expect(help).toContain('Orders:');
+    expect(help).toContain('PRs:');
+    expect(help).toContain('Incidents:');
+    expect(help).toContain('Tunnel / Herdr / Memory:');
+    expect(help).toContain('doctor [--test-pr] [--fix] [--dry-run] [--json]');
+    expect(help).toContain('order list');
+    expect(help).toContain('order show <slug> [--json]');
+    expect(help).toContain('order inbox [--json]');
+    expect(help).toContain('order create');
+    expect(help).toContain('order import [<issue>...] [--json]');
+    expect(help).toContain('order run <#issue|issue> [--no-deliver]');
+    expect(help).toContain('order cancel <slug>');
+    expect(help).toContain('pr view <slug> [--json]');
+    expect(help).toContain('pr merge <slug>');
+    expect(help).toContain('pr checks [--json]');
+    expect(help).toContain('pr sync [--json]');
+    expect(help).toContain('pr rebase [slug|pr]');
+    expect(help).toContain('incident list [--all] [--json]');
+    expect(help).toContain('incident resolve <id> <resolution>');
+    expect(help).toContain('stats [--json]');
+    expect(help).not.toContain('snapshot');
+    expect(help).not.toContain('events wait');
+    expect(help).not.toContain('watch --once');
+    expect(help).not.toContain('endpoint');
+    expect(help).not.toContain('operator');
+    expect(help).not.toContain('__daemon');
+    expect(help).not.toContain('__cell');
+    expect(help).not.toContain('__exec');
+    expect(help).not.toContain('test pr');
+    expect(help).not.toContain('config migrate');
+    expect(help).not.toContain('\n  queue ');
+    expect(help).not.toContain('\n  checks ');
+    expect(help).not.toContain('\n  sync ');
+    expect(help).not.toContain('\n  rebase ');
+    expect(help).not.toContain('\n  orders ');
   });
 
   it.each([['--version'], ['-v']])(
@@ -68,13 +97,13 @@ describe('cli router', () => {
       const code = await runCli(
         [flag],
         makeDeps(out, err, {
-          version: '0.1.0',
+          version: '0.2.0',
           buildCommit: 'abcdef1234567890',
         }),
       );
 
       expect(code).toBe(EXIT.ok);
-      expect(out).toEqual(['0.1.0 (abcdef1)']);
+      expect(out).toEqual(['0.2.0 (abcdef1)']);
       expect(err).toEqual([]);
     },
   );
@@ -90,29 +119,41 @@ describe('cli router', () => {
 
   it.each([
     ['stop', '--json'],
-    ['queue', '--force'],
     ['clean', '--all'],
     ['watch', '--full', '--json'],
     ['watch', '--clear'],
-    ['rebase', 'a', 'b'],
-    ['rebase', '--unknown'],
+    ['watch', '--once'],
     ['stats', 'extra'],
     ['stats', '--unknown'],
-    ['snapshot', 'extra'],
-    ['snapshot', '--unknown'],
-    ['endpoint', 'extra'],
-    ['endpoint', '--unknown'],
-    ['events', 'wait', 'extra'],
-    ['events', 'wait', '--unknown'],
-    ['config', 'migrate', 'extra'],
-    ['config', 'migrate', '--unknown'],
-    ['herdr', 'install-mod', 'extra'],
-    ['herdr', 'install-mod', '--unknown'],
+    ['snapshot'],
+    ['events', 'wait'],
+    ['endpoint'],
+    ['queue'],
+    ['checks'],
+    ['sync'],
+    ['rebase'],
+    ['orders', 'inbox'],
+    ['orders', 'create'],
+    ['orders', 'import'],
+    ['test', 'pr'],
+    ['config', 'migrate'],
+    ['order', 'list', '--force'],
+    ['order', 'show'],
+    ['order', 'some-slug'],
+    ['order', 'run'],
+    ['order', 'run', '#1', '--once'],
+    ['incident'],
     ['pr', 'view'],
     ['pr', 'view', 'a', 'b'],
     ['pr', 'merge'],
     ['pr', 'merge', 'a', '--unknown'],
-  ])('rejects invalid flag combination %s %s', async (...argv) => {
+    ['pr', 'rebase', 'a', 'b'],
+    ['pr', 'rebase', '--unknown'],
+    ['herdr', 'install-mod', 'extra'],
+    ['herdr', 'install-mod', '--unknown'],
+    ['__endpoint', 'extra'],
+    ['__endpoint', '--unknown'],
+  ])('rejects invalid or removed command %s %s', async (...argv) => {
     const out: string[] = [];
     const err: string[] = [];
 
@@ -120,6 +161,22 @@ describe('cli router', () => {
 
     expect(code).toBe(EXIT.argument);
     expect(err.join('\n')).toContain('usage: genba <command>');
+  });
+
+  it.each([
+    [
+      ['doctor', '--test-pr', '--fix'],
+      '--test-pr cannot be combined with --fix',
+    ],
+    [['doctor', '--dry-run'], '--dry-run requires --fix'],
+  ])('refuses conflicting doctor flags %j', async (argv, message) => {
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(argv, makeDeps(out, err));
+
+    expect(code).toBe(EXIT.refused);
+    expect(err.join('\n')).toContain(message);
   });
 });
 

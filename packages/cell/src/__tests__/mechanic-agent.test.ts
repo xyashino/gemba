@@ -98,6 +98,7 @@ const ASSIGNMENT: JobAssignment = {
     startedAt: null,
     deliveredAt: null,
     mergedAt: null,
+    runOptions: null,
   },
   steps: [],
   jobs: [],
