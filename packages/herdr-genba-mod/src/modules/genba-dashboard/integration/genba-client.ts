@@ -1,3 +1,5 @@
+import { createCliFactoryClient } from '@repo/factory-client/cli-client';
+import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import type { ExecOptions, ExecResult } from 'herdr';
 import {
   TUNNEL_POLL_MS,
@@ -98,27 +100,6 @@ const buildTunnelArgs = (
 
 const isRecoverableMessage = (msg: string): boolean =>
   RECOVERABLE_ERROR_RE.test(msg);
-
-const parseSsePayload = (
-  chunk: string,
-): { seq: number | null; event: unknown }[] => {
-  const out: { seq: number | null; event: unknown }[] = [];
-  for (const line of chunk.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const raw = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
-    if (!raw || raw.startsWith(':')) continue;
-    const parsed = parseJson<unknown>(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      continue;
-    }
-    const obj = parsed as Record<string, unknown>;
-    const seq =
-      typeof obj.seq === 'number' && Number.isFinite(obj.seq) ? obj.seq : null;
-    out.push({ seq, event: parsed });
-  }
-  return out;
-};
 
 export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
   const timeoutMs = deps.timeoutMs ?? TUNNEL_TIMEOUT_MS;
@@ -282,12 +263,43 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
     }
   };
 
+  const pollSnapshot = async (
+    initialSeq: number,
+    handlers: EventStreamHandlers,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    let cursorSeq = initialSeq;
+    while (!signal.aborted && activeUrl) {
+      const snap = await send(
+        `/api/v1/snapshot?sinceSeq=${encodeURIComponent(String(cursorSeq))}`,
+      );
+      if (signal.aborted) return;
+      if (!snap.ok) {
+        if (snap.recoverable) {
+          handlers.onRecoverableError(snap.reason);
+          return;
+        }
+      } else {
+        handlers.onSnapshot?.(snap.body);
+        const parsed = parseJson<{ seq?: unknown }>(snap.body);
+        if (
+          parsed &&
+          typeof parsed.seq === 'number' &&
+          Number.isFinite(parsed.seq)
+        ) {
+          cursorSeq = Math.max(cursorSeq, parsed.seq);
+        }
+      }
+      await sleep(pollMs, signal);
+    }
+  };
+
   const subscribeEvents = async (
     sinceSeq: number,
     handlers: EventStreamHandlers,
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!activeUrl || !fetchFn) return;
+    if (!activeUrl || !activeToken || !fetchFn) return;
     abortStream();
     const localAbort = new AbortController();
     streamController = localAbort;
@@ -295,64 +307,50 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
     signal.addEventListener('abort', onParentAbort, { once: true });
 
     let cursorSeq = sinceSeq;
+    let bodyMissing = false;
+    let lastFetchReason: string | null = null;
+    const api = createCliFactoryClient({
+      url: activeUrl,
+      token: activeToken,
+      fetch: async (input, init) => {
+        try {
+          const response = await fetchFn(input, init);
+          if (response.ok && response.body === null) {
+            bodyMissing = true;
+          }
+          return response;
+        } catch (err) {
+          lastFetchReason = err instanceof Error ? err.message : String(err);
+          throw err;
+        }
+      },
+    });
+
     try {
-      const response = await fetchFn(
-        `${activeUrl}/api/v1/events?since=${encodeURIComponent(String(cursorSeq))}`,
-        {
-          method: 'GET',
-          headers: authHeaders({ Accept: 'text/event-stream' }),
-          signal: localAbort.signal,
-        },
-      );
+      let receivedStream = false;
+      for await (const frame of api.events.stream(localAbort.signal, {
+        since: cursorSeq,
+      })) {
+        receivedStream = true;
+        if (localAbort.signal.aborted) break;
+        const seq = frame.seq ?? null;
+        if (seq !== null) cursorSeq = Math.max(cursorSeq, seq);
+        handlers.onEvent(seq, frame.data);
+      }
       if (localAbort.signal.aborted) return;
-      if (response.status === 401) {
-        handlers.onRecoverableError('Unauthorized (401)');
-        return;
-      }
-      const reader = response.body?.getReader?.();
-      if (response.ok && reader) {
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (!localAbort.signal.aborted) {
-          const { done, value } = await reader.read();
-          if (done || localAbort.signal.aborted) break;
-          buffer += decoder.decode(value, { stream: true });
-          const splitIndex = buffer.lastIndexOf('\n');
-          if (splitIndex < 0) continue;
-          const chunk = buffer.slice(0, splitIndex + 1);
-          buffer = buffer.slice(splitIndex + 1);
-          for (const item of parseSsePayload(chunk)) {
-            if (item.seq !== null) cursorSeq = Math.max(cursorSeq, item.seq);
-            handlers.onEvent(item.seq, item.event);
-          }
-        }
-        return;
-      }
-      while (!localAbort.signal.aborted && activeUrl) {
-        const snap = await send(
-          `/api/v1/snapshot?sinceSeq=${encodeURIComponent(String(cursorSeq))}`,
-        );
-        if (localAbort.signal.aborted) return;
-        if (!snap.ok) {
-          if (snap.recoverable) {
-            handlers.onRecoverableError(snap.reason);
-            return;
-          }
-        } else {
-          handlers.onSnapshot?.(snap.body);
-          const parsed = parseJson<{ seq?: unknown }>(snap.body);
-          if (
-            parsed &&
-            typeof parsed.seq === 'number' &&
-            Number.isFinite(parsed.seq)
-          ) {
-            cursorSeq = Math.max(cursorSeq, parsed.seq);
-          }
-        }
-        await sleep(pollMs, localAbort.signal);
+      if (!receivedStream && bodyMissing) {
+        await pollSnapshot(cursorSeq, handlers, localAbort.signal);
       }
     } catch (err) {
       if (localAbort.signal.aborted) return;
+      if (err instanceof ApiError && err.status === 401) {
+        handlers.onRecoverableError('Unauthorized (401)');
+        return;
+      }
+      if (err instanceof ApiUnreachableError) {
+        handlers.onRecoverableError(lastFetchReason ?? err.message);
+        return;
+      }
       const reason = err instanceof Error ? err.message : String(err);
       handlers.onRecoverableError(reason);
     } finally {

@@ -1,8 +1,7 @@
-import { importOrdersContract } from '@repo/contracts/orders.contract';
+import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import { parseOrderIssue, resolveIssueOrderRefs } from '@repo/line/order';
 import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
 import type { RepoManifest } from '@repo/line/manifest';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
 import type { ForgePort } from '@repo/cell/probes';
 import { allOrders } from './factory-queries.ts';
 import type { OrderSummary } from './factory-queries.ts';
@@ -37,31 +36,29 @@ export const knownByIssueOf = (
 };
 
 export const submitOrderBatch = async (
-  api: Pick<LoopbackApiPort, 'request'>,
+  api: Pick<CliFactoryClient, 'orders'>,
   orders: readonly ParsedOrder[],
   options?: { activeIssueNumbers?: readonly number[] },
 ) =>
-  importOrdersContract.out[200].parse(
-    await api.request('POST', '/orders/import', {
-      orders: orders
-        .filter((order) => order.status === 'queued')
-        .map((order) => ({
-          slug: order.slug,
-          title: order.title,
-          body: order.body,
-          line: order.line,
-          type: order.type,
-          priority: order.priority,
-          parentSlug: order.parentSlug,
-          planId: order.planId,
-          issueNumber: order.issueNumber ?? null,
-          issueUrl: order.issueUrl ?? null,
-        })),
-      ...(options?.activeIssueNumbers === undefined
-        ? {}
-        : { activeIssueNumbers: options.activeIssueNumbers }),
-    }),
-  );
+  api.orders.import({
+    orders: orders
+      .filter((order) => order.status === 'queued')
+      .map((order) => ({
+        slug: order.slug,
+        title: order.title,
+        body: order.body,
+        line: order.line,
+        type: order.type,
+        priority: order.priority,
+        parentSlug: order.parentSlug,
+        planId: order.planId,
+        issueNumber: order.issueNumber ?? null,
+        issueUrl: order.issueUrl ?? null,
+      })),
+    ...(options?.activeIssueNumbers === undefined
+      ? {}
+      : { activeIssueNumbers: [...options.activeIssueNumbers] }),
+  });
 
 export const fetchIssueOrders = async (
   repoRoot: string,
@@ -89,7 +86,7 @@ export const syncFetchedIssueOrders = async ({
   rawIssues,
   isFullSync,
 }: {
-  api: LoopbackApiPort;
+  api: CliFactoryClient;
   defaultLine: string;
   rawIssues: readonly ForgeIssueItem[];
   isFullSync: boolean;
@@ -137,7 +134,7 @@ export const syncIssueOrders = async ({
   repoRoot: string;
   manifest: RepoManifest;
   forge: Pick<ForgePort, 'listIssues' | 'getIssue'>;
-  api: LoopbackApiPort;
+  api: CliFactoryClient;
   issueNumbers?: readonly number[];
 }): Promise<IssueSyncResult> => {
   const { rawIssues, isFullSync } = await fetchIssueOrders(

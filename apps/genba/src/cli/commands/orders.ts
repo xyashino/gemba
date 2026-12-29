@@ -609,7 +609,7 @@ export const runCancel = async (
   slug: string,
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  await api.request('POST', `/orders/${encodeURIComponent(slug)}/cancel`);
+  await api.orders.cancel(slug);
   deps.out(`cancelled ${slug}`);
   return EXIT.ok;
 };
@@ -640,7 +640,7 @@ export const runRun = async (
   }
   await submitOrderBatch(api, [order]);
   if (health.desired === 0) {
-    await api.request('POST', '/cells/scale', { count: 1 });
+    await api.cells.scale({ count: 1 });
   }
   const printed = new Set<string>();
   const stop = new AbortController();

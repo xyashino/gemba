@@ -2,7 +2,9 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { healthContract } from '@repo/contracts/factory.contract';
 import { z } from 'zod';
-import { createLoopbackApi } from '@repo/cell/adapters/http/loopback-api';
+import { createCliFactoryClient } from '@repo/factory-client/cli-client';
+import type { CliFactoryClient } from '@repo/factory-client/cli-client';
+import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import {
   ADDR_FILE,
   CLI_TOKEN_FILE,
@@ -12,11 +14,6 @@ import {
   daemonUrlOf,
 } from '@repo/line/runtime-paths';
 import { stateDirOf } from '@repo/line/state-dir';
-import {
-  ApiError,
-  ApiUnreachableError,
-} from '@repo/cell/ports/loopback-api.port';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
 import type { CliDeps } from './context.ts';
 import { CliError, repoRootOf } from './context.ts';
 
@@ -29,7 +26,7 @@ export const healthSchema = healthContract.out[200];
 export type Health = z.infer<typeof healthSchema>;
 
 export type DaemonLink = {
-  api: LoopbackApiPort;
+  api: CliFactoryClient;
   health: Health;
   url: string;
 };
@@ -87,9 +84,9 @@ export const findDaemon = async (deps: CliDeps): Promise<DaemonLink | null> => {
   const token = existsSync(tokenPath)
     ? readFileSync(tokenPath, 'utf8').trim()
     : 'none';
-  const api = createLoopbackApi({ url: target.url, token });
+  const api = createCliFactoryClient({ url: target.url, token });
   try {
-    const health = healthSchema.parse(await api.request('GET', '/health'));
+    const health = await api.health();
     if (health.repoRoot !== root) {
       throw new PortConflictError(portHint(target.port));
     }

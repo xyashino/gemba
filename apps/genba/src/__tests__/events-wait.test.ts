@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SseFrame } from '@repo/cell/ports/loopback-api.port';
+import type { SseEventFrame } from '@repo/contracts/events.contract';
 import { runEventsWait } from '../cli/commands/events.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { CliError } from '../cli/context.ts';
@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   stream: async function* (
     _signal: AbortSignal,
     _options?: { since?: number },
-  ): AsyncIterable<SseFrame> {
+  ): AsyncIterable<SseEventFrame> {
     yield* [];
   },
 }));
@@ -19,15 +19,11 @@ const state = vi.hoisted(() => ({
 vi.mock('../cli/daemon-link.ts', () => ({
   requireDaemon: async () => ({
     api: {
-      request: async () => {
-        throw new Error('unexpected request');
-      },
-      events: async function* () {
-        yield* [];
-      },
-      eventStream: (signal: AbortSignal, options?: { since?: number }) => {
-        state.sinceArgs.push(options?.since);
-        return state.stream(signal, options);
+      events: {
+        stream: (signal: AbortSignal, options?: { since?: number }) => {
+          state.sinceArgs.push(options?.since);
+          return state.stream(signal, options);
+        },
       },
     },
     health: {
@@ -76,9 +72,18 @@ describe('genba events wait', () => {
   it('returns replayed events immediately and respects --max', async () => {
     const out: string[] = [];
     state.stream = async function* () {
-      yield { seq: 11, data: { type: 'order', order: 'a' } };
-      yield { seq: 12, data: { type: 'order', order: 'b' } };
-      yield { seq: 13, data: { type: 'order', order: 'c' } };
+      yield {
+        seq: 11,
+        data: { type: 'order', at: '2026-12-29T10:00:00.000Z', order: 'a' },
+      };
+      yield {
+        seq: 12,
+        data: { type: 'order', at: '2026-12-29T10:00:01.000Z', order: 'b' },
+      };
+      yield {
+        seq: 13,
+        data: { type: 'order', at: '2026-12-29T10:00:02.000Z', order: 'c' },
+      };
     };
 
     const code = await runEventsWait(makeDeps(out), {
@@ -94,8 +99,14 @@ describe('genba events wait', () => {
       seq: 12,
       timedOut: false,
       events: [
-        { seq: 11, event: { type: 'order', order: 'a' } },
-        { seq: 12, event: { type: 'order', order: 'b' } },
+        {
+          seq: 11,
+          event: { type: 'order', at: '2026-12-29T10:00:00.000Z', order: 'a' },
+        },
+        {
+          seq: 12,
+          event: { type: 'order', at: '2026-12-29T10:00:01.000Z', order: 'b' },
+        },
       ],
     });
   });
@@ -104,10 +115,16 @@ describe('genba events wait', () => {
     const out: string[] = [];
     state.eventSeq = 5;
     state.stream = async function* (signal) {
-      yield { seq: 6, data: { type: 'job_started' } };
+      yield {
+        seq: 6,
+        data: { type: 'job_started', at: '2026-12-29T10:00:00.000Z' },
+      };
       await new Promise((resolve) => setTimeout(resolve, 10));
       if (!signal.aborted) {
-        yield { seq: 7, data: { type: 'job_finished' } };
+        yield {
+          seq: 7,
+          data: { type: 'job_finished', at: '2026-12-29T10:00:01.000Z' },
+        };
       }
       await new Promise<void>((resolve) => {
         signal.addEventListener('abort', () => resolve(), { once: true });
@@ -125,8 +142,14 @@ describe('genba events wait', () => {
       seq: 7,
       timedOut: false,
       events: [
-        { seq: 6, event: { type: 'job_started' } },
-        { seq: 7, event: { type: 'job_finished' } },
+        {
+          seq: 6,
+          event: { type: 'job_started', at: '2026-12-29T10:00:00.000Z' },
+        },
+        {
+          seq: 7,
+          event: { type: 'job_finished', at: '2026-12-29T10:00:01.000Z' },
+        },
       ],
     });
   });

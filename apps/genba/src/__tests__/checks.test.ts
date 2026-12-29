@@ -14,11 +14,13 @@ const daemon = vi.hoisted(() => ({ orders: [] as object[] }));
 vi.mock('../cli/daemon-link.ts', () => ({
   requireDaemon: async () => ({
     api: {
-      request: async () => ({
-        code: 200,
-        items: daemon.orders.map((order) => ({ ...order, waitingOn: null })),
-        nextCursor: null,
-      }),
+      orders: {
+        list: async () => ({
+          code: 200,
+          items: daemon.orders.map((order) => ({ ...order, waitingOn: null })),
+          nextCursor: null,
+        }),
+      },
     },
     health: {
       code: 200,

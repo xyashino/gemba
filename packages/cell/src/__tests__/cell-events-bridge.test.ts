@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HerdrCoreFactEvent } from '@repo/runners/herdr-core';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 import { createCellEventForwarder } from '../runtime/deps.ts';
 
 const fact = (payload: HerdrCoreFactEvent['payload']): HerdrCoreFactEvent => ({
@@ -12,11 +12,11 @@ const fact = (payload: HerdrCoreFactEvent['payload']): HerdrCoreFactEvent => ({
 
 describe('createCellEventForwarder', () => {
   it('forwards redacted status, turn, and foreground facts with active target', () => {
-    const calls: Array<{ method: string; path: string; body: unknown }> = [];
-    const api: Pick<LoopbackApiPort, 'request'> = {
-      request: vi.fn(async (method, path, body) => {
-        calls.push({ method, path, body });
-        return { code: 200 };
+    const calls: Array<{ body: unknown }> = [];
+    const api: Pick<CellFactoryClient, 'recordEvent'> = {
+      recordEvent: vi.fn(async (body) => {
+        calls.push({ body });
+        return { code: 200 as const };
       }),
     };
     const forward = createCellEventForwarder(api, () => ({
@@ -53,8 +53,6 @@ describe('createCellEventForwarder', () => {
 
     expect(calls).toHaveLength(3);
     expect(calls[0]).toEqual({
-      method: 'POST',
-      path: '/cells/events',
       body: {
         orderId: 'add-login',
         stationId: 'build',
@@ -65,8 +63,6 @@ describe('createCellEventForwarder', () => {
       },
     });
     expect(calls[1]).toEqual({
-      method: 'POST',
-      path: '/cells/events',
       body: {
         orderId: 'add-login',
         stationId: 'build',
@@ -75,8 +71,6 @@ describe('createCellEventForwarder', () => {
       },
     });
     expect(calls[2]).toEqual({
-      method: 'POST',
-      path: '/cells/events',
       body: {
         orderId: 'add-login',
         stationId: 'build',
@@ -87,8 +81,8 @@ describe('createCellEventForwarder', () => {
   });
 
   it('deduplicates consecutive identical events per address and resets after terminal kind', () => {
-    const request = vi.fn(async () => ({ code: 200 }));
-    const api: Pick<LoopbackApiPort, 'request'> = { request };
+    const recordEvent = vi.fn(async () => ({ code: 200 as const }));
+    const api: Pick<CellFactoryClient, 'recordEvent'> = { recordEvent };
     const forward = createCellEventForwarder(api);
 
     forward(
@@ -104,15 +98,15 @@ describe('createCellEventForwarder', () => {
     forward(fact({ kind: 'finished', address: 'term-1', state: 'finished' }));
     forward(fact({ kind: 'foreground', address: 'term-1', foreground: 'bun' }));
 
-    expect(request).toHaveBeenCalledTimes(5);
+    expect(recordEvent).toHaveBeenCalledTimes(5);
   });
 
   it('forwards lost and restarted and preserves address deduplication across recovery', () => {
-    const calls: Array<{ method: string; path: string; body: unknown }> = [];
-    const api: Pick<LoopbackApiPort, 'request'> = {
-      request: vi.fn(async (method, path, body) => {
-        calls.push({ method, path, body });
-        return { code: 200 };
+    const calls: Array<{ body: unknown }> = [];
+    const api: Pick<CellFactoryClient, 'recordEvent'> = {
+      recordEvent: vi.fn(async (body) => {
+        calls.push({ body });
+        return { code: 200 as const };
       }),
     };
     const forward = createCellEventForwarder(api);
@@ -133,23 +127,23 @@ describe('createCellEventForwarder', () => {
   });
 
   it('ignores non-contract event kinds such as created and removed', () => {
-    const request = vi.fn(async () => ({ code: 200 }));
-    const forward = createCellEventForwarder({ request });
+    const recordEvent = vi.fn(async () => ({ code: 200 as const }));
+    const forward = createCellEventForwarder({ recordEvent });
 
     forward(fact({ kind: 'created', address: 'term-1' }));
     forward(fact({ kind: 'removed', address: 'term-1' }));
 
-    expect(request).not.toHaveBeenCalled();
+    expect(recordEvent).not.toHaveBeenCalled();
   });
 
   it('swallows rejected and synchronous transport errors without throwing', async () => {
-    const rejectingApi: Pick<LoopbackApiPort, 'request'> = {
-      request: vi.fn(async () => {
+    const rejectingApi: Pick<CellFactoryClient, 'recordEvent'> = {
+      recordEvent: vi.fn(async () => {
         throw new Error('factory unreachable');
       }),
     };
-    const throwingApi: Pick<LoopbackApiPort, 'request'> = {
-      request: vi.fn(() => {
+    const throwingApi: Pick<CellFactoryClient, 'recordEvent'> = {
+      recordEvent: vi.fn(() => {
         throw new Error('sync boom');
       }),
     };

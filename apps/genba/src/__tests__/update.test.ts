@@ -240,7 +240,7 @@ const serveDaemon = async (
   if (request.method === 'POST' && path === '/shutdown') {
     fake.up = false;
     if (!fake.stuck) fake.alive.delete(fake.pid);
-    return replyWith(response, 200, {});
+    return replyWith(response, 200, { code: 200 });
   }
   if (request.method === 'POST' && path === '/cells/scale') {
     if (fake.scaleFails) {
@@ -254,7 +254,12 @@ const serveDaemon = async (
     fake.cells = Array.from({ length: count }, (_, index) =>
       idle(`cell_${index + 1}`),
     );
-    return replyWith(response, 200, {});
+    return replyWith(response, 200, {
+      code: 200,
+      desired: fake.desired,
+      crashLoop: false,
+      cells: fake.cells,
+    });
   }
   return replyWith(response, 404, { type: 'not_found', message: 'no route' });
 };

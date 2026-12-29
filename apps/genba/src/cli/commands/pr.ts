@@ -4,9 +4,8 @@ import { summarizeChecks } from '@repo/cell/domain/ci';
 import type { CiState } from '@repo/cell/domain/ci';
 import type { PrDetails, PrMergeMethod } from '@repo/cell/ports/forge.port';
 import type { ForgePort } from '@repo/cell/probes';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
+import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import type { OrderStatus } from '@repo/contracts/enums';
-import { syncPrsContract } from '@repo/contracts/orders.contract';
 import { isAssetName, toPosixPath } from '@repo/line/runtime-paths';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
@@ -73,7 +72,7 @@ const listEvidenceFiles = (repoRoot: string, slug: string): string[] => {
 };
 
 const orderWithPrOf = async (
-  api: LoopbackApiPort,
+  api: CliFactoryClient,
   slug: string,
 ): Promise<{ detail: OrderDetail; prNumber: number }> => {
   const detail = await orderDetailOf(api, slug);
@@ -180,11 +179,9 @@ export const runPrMerge = async (
   });
   let synced;
   try {
-    synced = syncPrsContract.out[200].parse(
-      await api.request('POST', '/orders/sync-prs', {
-        updates: [{ slug, outcome: 'merged' }],
-      }),
-    );
+    synced = await api.orders.syncPrs({
+      updates: [{ slug, outcome: 'merged' }],
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new CliError(

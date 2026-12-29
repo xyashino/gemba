@@ -3,10 +3,7 @@ import {
   createGitAdapter,
   createRunnerCatalog,
 } from '@repo/cell/probes';
-import {
-  ApiError,
-  ApiUnreachableError,
-} from '@repo/cell/ports/loopback-api.port';
+import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import { PORT_ENV, portOf } from '@repo/line/runtime-paths';
 import { selfCommand } from '@repo/os-kit/process/self';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';

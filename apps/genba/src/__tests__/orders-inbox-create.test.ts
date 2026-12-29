@@ -22,13 +22,19 @@ vi.mock('../cli/daemon-link.ts', () => ({
     daemon.running
       ? {
           api: {
-            request: async (method: string, path: string, body?: unknown) => {
-              daemon.requests.push({ method, path, body });
-              return {
-                code: 200,
-                items: daemon.existingOrders,
-                nextCursor: null,
-              };
+            orders: {
+              list: async (query?: Record<string, unknown>) => {
+                daemon.requests.push({
+                  method: 'GET',
+                  path: '/orders',
+                  body: query,
+                });
+                return {
+                  code: 200,
+                  items: daemon.existingOrders,
+                  nextCursor: null,
+                };
+              },
             },
           },
           health: {
@@ -45,10 +51,21 @@ vi.mock('../cli/daemon-link.ts', () => ({
       : null,
   ensureDaemon: async () => ({
     api: {
-      request: async (method: string, path: string, body?: unknown) => {
-        daemon.requests.push({ method, path, body });
-        if (method === 'POST' && path === '/orders/import') {
-          const payload = body as { orders: Array<Record<string, unknown>> };
+      orders: {
+        list: async (query?: Record<string, unknown>) => {
+          daemon.requests.push({ method: 'GET', path: '/orders', body: query });
+          return {
+            code: 200,
+            items: daemon.existingOrders,
+            nextCursor: null,
+          };
+        },
+        import: async (payload: { orders: Array<Record<string, unknown>> }) => {
+          daemon.requests.push({
+            method: 'POST',
+            path: '/orders/import',
+            body: payload,
+          });
           daemon.imported.push(...payload.orders);
           return {
             code: 200,
@@ -57,9 +74,12 @@ vi.mock('../cli/daemon-link.ts', () => ({
             cancelled: 0,
             skipped: 0,
           };
-        }
-        if (method === 'GET' && path.startsWith('/orders/')) {
-          const slug = decodeURIComponent(path.slice('/orders/'.length));
+        },
+        get: async (slug: string) => {
+          daemon.requests.push({
+            method: 'GET',
+            path: `/orders/${encodeURIComponent(slug)}`,
+          });
           return {
             code: 200,
             order: {
@@ -88,8 +108,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
             steps: [],
             jobs: [],
           };
-        }
-        return { code: 200, items: daemon.existingOrders, nextCursor: null };
+        },
       },
     },
     health: {

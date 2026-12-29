@@ -33,7 +33,7 @@ export const runStart = async (
   const count =
     requested === undefined ? manifest.defaults.cells : countOf(requested);
   const { api, url } = await ensureDaemon(deps);
-  await api.request('POST', '/cells/scale', { count });
+  await api.cells.scale({ count });
   deps.out(
     `genba is running with ${count} cell(s) on port ${new URL(url).port}; follow it with \`genba watch\``,
   );
@@ -47,7 +47,7 @@ export const runScale = async (
 ): Promise<number> => {
   const count = countOf(requested);
   const { api } = await requireDaemon(deps);
-  await api.request('POST', '/cells/scale', {
+  await api.cells.scale({
     count,
     ...(options.force ? { force: true } : {}),
   });
@@ -61,7 +61,7 @@ export const runStop = async (deps: CliDeps): Promise<number> => {
     deps.out('no genba daemon is running');
     return EXIT.ok;
   }
-  await link.api.request('POST', '/shutdown');
+  await link.api.shutdown();
   const deadline = Date.now() + STOP_TIMEOUT_MS;
   while (deps.process.isAlive(link.health.pid)) {
     if (Date.now() > deadline) {
@@ -81,8 +81,8 @@ export const runWatch = async (
   const stop = new AbortController();
   const off = onSignalOf(deps, 'SIGINT', () => stop.abort());
   try {
-    for await (const data of api.events(stop.signal)) {
-      const event = eventSchema.parse(data);
+    for await (const frame of api.events.stream(stop.signal)) {
+      const event = eventSchema.parse(frame.data);
       deps.out(
         json
           ? JSON.stringify(event)

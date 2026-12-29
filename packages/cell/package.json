@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@repo/contracts": "workspace:*",
+    "@repo/factory-client": "workspace:*",
     "@repo/forge": "workspace:*",
     "@repo/os-kit": "workspace:*",
     "@repo/line": "workspace:*",

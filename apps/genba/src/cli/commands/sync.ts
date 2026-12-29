@@ -1,4 +1,3 @@
-import { syncPrsContract } from '@repo/contracts/orders.contract';
 import type { OrderStatus } from '@repo/contracts/enums';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
@@ -81,9 +80,7 @@ export const runSync = async (
       updates.push({ slug, outcome: info.state });
     }
   }
-  const result = syncPrsContract.out[200].parse(
-    await api.request('POST', '/orders/sync-prs', { updates }),
-  );
+  const result = await api.orders.syncPrs({ updates });
   emitReport(
     deps,
     { updated: result.updated, open, stacked, skipped: result.skipped },

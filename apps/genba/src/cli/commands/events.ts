@@ -91,7 +91,7 @@ export const runEventsWait = async (
   let lastSeq = since;
 
   try {
-    for await (const frame of api.eventStream(stop.signal, { since })) {
+    for await (const frame of api.events.stream(stop.signal, { since })) {
       if (frame.seq === undefined || frame.seq <= since) continue;
       if (collected.length === 0) {
         clearTimeout(timeoutTimer);

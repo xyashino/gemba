@@ -13,7 +13,7 @@ import type {
 } from '@repo/runners/runner.port';
 import type { ForgePort } from '../ports/forge.port.ts';
 import type { GitPort } from '../ports/git.port.ts';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 import type {
   OperatorEndpointPort,
   OperatorHandler,
@@ -607,27 +607,24 @@ describe('warm retry', () => {
       },
     });
     const holder = makeHolder(runner, seed('hc-1'));
-    const api: LoopbackApiPort = {
-      events: async function* () {
-        yield* [];
-      },
-      eventStream: async function* () {
-        yield* [];
-      },
-      request: async (_method, path) => {
-        if (path === '/cells/claims') {
-          const next = queue.shift() ?? null;
-          if (next === null) {
-            controller.abort();
-            return { code: 200, assignment: null };
-          }
-          if (next.job.stationId === DELIVER_STATION) {
-            holder.set(seed('hc-2'));
-          }
-          return { code: 200, assignment: next };
+    const api: CellFactoryClient = {
+      claim: async () => {
+        const next = queue.shift() ?? null;
+        if (next === null) {
+          controller.abort();
+          return { code: 200, assignment: null };
         }
-        return { code: 200 };
+        if (next.job.stationId === DELIVER_STATION) {
+          holder.set(seed('hc-2'));
+        }
+        return { code: 200, assignment: next };
       },
+      trackRunner: async () => ({ code: 200 }),
+      recordEvent: async () => ({ code: 200 }),
+      completeJob: async () => ({
+        code: 200,
+        job: assignmentOf(DELIVER_STATION).job,
+      }),
     };
 
     await runCellLoop({

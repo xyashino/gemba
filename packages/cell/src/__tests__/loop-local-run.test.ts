@@ -12,7 +12,7 @@ import {
 } from '../runtime/station-deliver.ts';
 import { ensureWorktree, runWorktreeHook } from '../runtime/worktree.ts';
 import type { GitPort } from '../ports/git.port.ts';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 import type { RunnerCatalogPort, RunnerPort } from '@repo/runners/runner.port';
 import type { OperatorEndpointPort } from '../ports/operator.port.ts';
 import type { ForgePort } from '../ports/forge.port.ts';
@@ -147,9 +147,8 @@ const runOneJob = async (
 ): Promise<void> => {
   const stop = new AbortController();
   let claimed = false;
-  const api: LoopbackApiPort = {
-    request: async (_method, path) => {
-      if (path !== '/cells/claims') return { code: 200 };
+  const api: CellFactoryClient = {
+    claim: async () => {
       if (claimed) {
         stop.abort();
         return { code: 200, assignment: null };
@@ -157,8 +156,12 @@ const runOneJob = async (
       claimed = true;
       return { code: 200, assignment: assignmentOf(stationId) };
     },
-    events: unusedPort,
-    eventStream: unusedPort,
+    trackRunner: async () => ({ code: 200 }),
+    recordEvent: async () => ({ code: 200 }),
+    completeJob: async () => ({
+      code: 200,
+      job: jobOf(stationId),
+    }),
   };
   await runCellLoop({
     cellId: 'once-1',

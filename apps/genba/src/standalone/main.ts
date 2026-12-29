@@ -15,7 +15,8 @@ import {
   linePathOf,
 } from '@repo/line/runtime-paths';
 import { renderEntry, renderHeader } from '@repo/line/timeline';
-import { createLoopbackApi } from '@repo/cell/adapters/http/loopback-api';
+import { createCellFactoryClient } from '@repo/factory-client/cell-client';
+import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import { cellDepsOf } from '@repo/cell/deps';
 import { runCellLoop } from '@repo/cell/loop';
 import { EMBEDDED_URL, createEmbeddedFactory } from '@repo/factory/embedded';
@@ -250,9 +251,17 @@ export const runOrderOnce = async (
         warn: deps.err,
       },
     });
-    const apiOf = (token: string) =>
-      createLoopbackApi({ url: EMBEDDED_URL, token, fetch: factory.fetch });
-    await apiOf(factory.cliToken).request('POST', '/orders/import', {
+    const cliApi = createCliFactoryClient({
+      url: EMBEDDED_URL,
+      token: factory.cliToken,
+      fetch: factory.fetch,
+    });
+    const cellApi = createCellFactoryClient({
+      url: EMBEDDED_URL,
+      token: factory.cellToken,
+      fetch: factory.fetch,
+    });
+    await cliApi.orders.import({
       orders: [order],
     });
     await factory.homes.open(cellId, {
@@ -276,7 +285,7 @@ export const runOrderOnce = async (
           skipMemoryAutoUpdate: options?.skipMemoryAutoUpdate,
           fallbackLine: options?.fallbackLine,
           api: untilSettled(
-            apiOf(factory.cellToken),
+            cellApi,
             () => factory.order(order.slug)!.status,
             () => stop.abort(),
           ),
