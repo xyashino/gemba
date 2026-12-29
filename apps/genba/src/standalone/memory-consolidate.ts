@@ -233,7 +233,7 @@ export const runMemoryConsolidate = async (
   const order = consolidationOrderOf(plan, resolvedLine.name);
   return submitAndFollowOrder(deps, order, {
     deliver: !options.noPr,
-    baseRef,
+    baseRef: options.base ?? manifest.git.baseBranch,
     skipOrderRemoval: true,
     skipMemoryAutoUpdate: true,
     ...(resolvedLine.fallbackLine !== undefined

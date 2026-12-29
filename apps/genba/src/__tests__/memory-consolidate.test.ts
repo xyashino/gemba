@@ -255,4 +255,38 @@ describe('genba memory consolidate', () => {
     expect(opts?.fallbackLine?.name).toBe('memory-consolidate');
     expect(opts?.fallbackLine?.text).toContain('consolidator');
   });
+
+  it('passes manifest baseBranch instead of origin/ baseRef to submitAndFollowOrder', async () => {
+    const root = makeRepo();
+    write(
+      root,
+      '.genba/memory/notes/core/20261201-010000-tip.md',
+      '---\ntitle: Tip\nsummary: Note\nsources: [src/app.ts]\n---\n# Tip\n',
+    );
+    gitExec(root, 'add', '--all');
+    gitExec(root, 'commit', '-m', 'docs(memory): add note');
+    const deps = makeDeps(root, { herdrRunning: true });
+    deps.git = {
+      ...deps.git,
+      baseRef: async (_cwd, baseBranch) => `origin/${baseBranch}`,
+    };
+    vi.mocked(orderCommands.submitAndFollowOrder).mockResolvedValueOnce(
+      EXIT.ok,
+    );
+
+    const code = await runMemoryConsolidate(deps, {
+      dryRun: false,
+      noPr: false,
+      json: false,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    const [, order, opts] = vi.mocked(orderCommands.submitAndFollowOrder).mock
+      .calls[0]!;
+    expect(order.body).toContain('`origin/main`');
+    expect(opts).toMatchObject({
+      deliver: true,
+      baseRef: 'main',
+    });
+  });
 });
