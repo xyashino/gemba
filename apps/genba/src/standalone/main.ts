@@ -6,7 +6,7 @@ import { createPidFile } from '@repo/os-kit/fs/pid-file';
 import { createHerdrWorkspaces } from '@repo/os-kit/herdr-workspaces';
 import { orderBranchOf } from '@repo/line/branch';
 import { onceIdOf } from '@repo/line/cells';
-import { orderSlugOf } from '@repo/line/order';
+import { orderSlugOf, parseOrderIssue } from '@repo/line/order';
 import type { ParsedOrder } from '@repo/line/order';
 import {
   DATA_DIR,
@@ -19,8 +19,15 @@ import { createLoopbackApi } from '@repo/cell/adapters/http/loopback-api';
 import { cellDepsOf } from '@repo/cell/deps';
 import { runCellLoop } from '@repo/cell/loop';
 import { EMBEDDED_URL, createEmbeddedFactory } from '@repo/factory/embedded';
-import { CliError, isTtyOf, onSignalOf, repoRootOf } from '../cli/context.ts';
+import {
+  CliError,
+  isTtyOf,
+  manifestOf,
+  onSignalOf,
+  repoRootOf,
+} from '../cli/context.ts';
 import type { CliDeps } from '../cli/context.ts';
+import { parseIssueNumberArg } from '../cli/commands/orders.ts';
 import { readTextIfPresent } from '../cli/fs.ts';
 import { readOrders } from '../cli/services/orders-reader.ts';
 import { timelineReader } from '../cli/services/timeline-reader.ts';
@@ -72,11 +79,37 @@ const readOnce = (
   };
 };
 
-const singleOrder = async (deps: CliDeps, path: string) => {
-  const orders = await readOrders(deps, [path]);
-  const [order] = orders;
-  if (orders.length !== 1 || order === undefined) {
-    throw new CliError('`genba run` takes one order file');
+const singleOrder = async (
+  deps: CliDeps,
+  root: string,
+  target: string,
+): Promise<ParsedOrder> => {
+  const issueNumber = parseIssueNumberArg(target);
+  let order: ParsedOrder;
+  if (issueNumber !== null) {
+    const manifest = await manifestOf(deps, root);
+    const issue = await deps.forgeOf(manifest).getIssue(root, issueNumber);
+    try {
+      const parsed = parseOrderIssue(issue, manifest.defaults.line);
+      if (parsed.parentRef !== null) {
+        throw new CliError(
+          '--once runs one order alone: remove depends_on, or use the queue',
+        );
+      }
+      order = parsed;
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      throw new CliError(
+        `invalid order issue #${issueNumber}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } else {
+    const orders = await readOrders(deps, [target]);
+    const [first] = orders;
+    if (orders.length !== 1 || first === undefined) {
+      throw new CliError('`genba run` takes one order file or issue number');
+    }
+    order = first;
   }
   if (order.parentSlug !== null) {
     throw new CliError(
@@ -281,7 +314,7 @@ export const runOnce = async (
     options.base === undefined
       ? undefined
       : await baseFlagOf(deps, root, options.base);
-  const order = await singleOrder(deps, path);
+  const order = await singleOrder(deps, root, path);
   return runOrderOnce(
     deps,
     { ...order, slug: slug ?? order.slug, line: line ?? order.line },

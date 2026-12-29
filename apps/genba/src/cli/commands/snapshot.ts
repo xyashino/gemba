@@ -105,8 +105,7 @@ export const runSnapshot = async (
   ]);
 
   const orders = selectQueueOrders(rawOrders, null);
-  const knownSlugs = new Set(rawOrders.map((order) => order.slug));
-  const inbox = await readInboxResult(deps, knownSlugs, true).catch(() => null);
+  const inbox = await readInboxResult(deps, rawOrders, true).catch(() => null);
 
   const payload: SnapshotPayload = {
     version: versionTextOf(deps),

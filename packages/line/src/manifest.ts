@@ -116,6 +116,18 @@ const memoryConfigSchema = z
   ])
   .default({ enabled: true, dir: MEMORY_DIR, autoUpdate: false });
 
+const ordersConfigSchema = z
+  .object({
+    label: nonEmptyTrimmed.default('genba:order'),
+    syncStatusLabels: z.boolean().default(true),
+    pollIntervalSeconds: z.number().int().min(0).default(0),
+  })
+  .default({
+    label: 'genba:order',
+    syncStatusLabels: true,
+    pollIntervalSeconds: 0,
+  });
+
 export const herdrModeSchema = z.literal('core', {
   error: 'use "core"',
 });
@@ -131,6 +143,7 @@ export const repoManifestSchema = z
     skills: repoDir(DEFAULT_GUIDANCE_DIRS.skills),
     /** repo memory config: enabled flag, folder (`knowledge/`, `notes/`, `decisions/`), and in-MR autoUpdate */
     memory: memoryConfigSchema,
+    orders: ordersConfigSchema,
     // Unknown keys are ignored, so an old custom folder would be dropped silently.
     wiki: z.undefined({ error: 'renamed to "memory"' }).optional(),
     /** run agents in herdr-core terminals */
@@ -175,6 +188,8 @@ export const repoManifestSchema = z
 export type HerdrMode = z.infer<typeof herdrModeSchema>;
 
 export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
+
+export type OrdersConfig = z.infer<typeof ordersConfigSchema>;
 
 export type RepoManifest = z.infer<typeof repoManifestSchema>;
 

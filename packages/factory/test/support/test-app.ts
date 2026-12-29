@@ -31,7 +31,9 @@ type CallOptions = {
   signal?: AbortSignal;
 };
 
-export const createTestApp = () => {
+export const createTestApp = (
+  readRepo: (path: string) => string | undefined = () => STANDARD_LINE,
+) => {
   const store = createSqliteStore(':memory:');
   const events = createEdaEventBus(store);
   let ids = 0;
@@ -41,7 +43,7 @@ export const createTestApp = () => {
       clock: createSystemClock(),
       newId: (prefix) => `${prefix}-${(ids += 1)}`,
       publish: events.publish,
-      lineOf: createLineLoader(() => STANDARD_LINE),
+      lineOf: createLineLoader(readRepo),
       supervisor: idleSupervisor,
       events,
       repoRoot: '/repo',

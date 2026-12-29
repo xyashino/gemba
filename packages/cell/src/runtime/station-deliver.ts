@@ -1,6 +1,6 @@
-import { join } from 'node:path';
 import type { JobOutcome } from '@repo/contracts/jobs.contract';
 import { blocksBody } from '../domain/description.ts';
+import type { Body } from '../domain/description.ts';
 import { outgoingFindings } from '../domain/outgoing.ts';
 import type { OutgoingText } from '../domain/outgoing.ts';
 import {
@@ -17,12 +17,8 @@ import type {
 import { templateProblemsOf } from '../domain/pr-template.ts';
 import type { ForgeResult } from '../ports/forge.port.ts';
 import { isOnceCellId } from '@repo/line/cells';
-import {
-  decisionsDirOf,
-  ORDERS_DIR,
-  PR_TEMPLATE_PATH,
-} from '@repo/line/runtime-paths';
-import { describeFindings } from '@repo/line/secrets';
+import { decisionsDirOf, PR_TEMPLATE_PATH } from '@repo/line/runtime-paths';
+import { describeFindings, redactSecrets } from '@repo/line/secrets';
 import { isSideStation } from '@repo/line/stations';
 import type { JobContext, Workspace } from './context.ts';
 import { deliversOf } from './context.ts';
@@ -46,13 +42,84 @@ const REBASE_LABEL = {
   color: '1D76DB',
   description: 'Automated rebase in progress or blocked',
 };
+const RUNNING_LABEL = {
+  name: 'genba:running',
+  color: '0E8A16',
+  description: 'Genba is actively working on this order',
+};
+const DELIVERED_LABEL = {
+  name: 'genba:delivered',
+  color: '5319E7',
+  description: 'Genba delivered a pull request for this order',
+};
+const BLOCKED_LABEL = {
+  name: 'genba:blocked',
+  color: 'D93F0B',
+  description: 'Genba is blocked and waiting for a human',
+};
+const ISSUE_LABEL_TRANSITIONS: Record<
+  IssueStatusPhase,
+  { add: (typeof RUNNING_LABEL)[]; remove: string[] }
+> = {
+  running: { add: [RUNNING_LABEL], remove: [BLOCKED_LABEL.name] },
+  delivered: {
+    add: [DELIVERED_LABEL],
+    remove: [RUNNING_LABEL.name, BLOCKED_LABEL.name],
+  },
+  blocked: { add: [BLOCKED_LABEL], remove: [RUNNING_LABEL.name] },
+};
+
+type IssueStatusPhase = 'running' | 'delivered' | 'blocked';
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const withClosingIssue = (
+  body: Body,
+  issueNumber: number | null | undefined,
+): Body => {
+  if (issueNumber === null || issueNumber === undefined) return body;
+  const line = `\n\nCloses #${issueNumber}`;
+  return {
+    full: `${body.full}${line}`,
+    fit: (budget) => `${body.fit(Math.max(0, budget - line.length))}${line}`,
+  };
+};
+
 const isRebaseOrder = (job: JobContext): boolean =>
   job.assignment.order.line === 'rebase' ||
   job.assignment.order.slug.startsWith('rebase-pr-');
+
+export const syncIssueStatusLabels = async (
+  job: Pick<
+    JobContext,
+    'assignment' | 'manifest' | 'deliver' | 'forgeOf' | 'repoRoot' | 'note'
+  >,
+  phase: IssueStatusPhase,
+): Promise<string[]> => {
+  const issueNumber = job.assignment.order.issueNumber;
+  if (
+    !deliversOf(job) ||
+    !job.manifest.orders.syncStatusLabels ||
+    issueNumber === null ||
+    issueNumber === undefined
+  ) {
+    return [];
+  }
+  const { add, remove } = ISSUE_LABEL_TRANSITIONS[phase];
+  try {
+    return await job.forgeOf(job.manifest).setIssueLabels({
+      cwd: job.repoRoot,
+      issueNumber,
+      add,
+      remove,
+    });
+  } catch (error) {
+    const warning = `issue label sync failed: ${messageOf(error)}`;
+    await job.note('label warning', warning).catch(() => undefined);
+    return [warning];
+  }
+};
 
 export const stationRowsOf = (
   job: Pick<JobContext, 'assignment'>,
@@ -148,21 +215,24 @@ export const runDeliverStation = async (
   const title = prTitleOf(commitText, order.title);
   const evidence = steps.flatMap((step) => step.evidence ?? []);
   const report = await sourceOf(job, workspace, job.line.deliver.report);
-  const body = deliverySections(
-    {
-      title: order.title,
-      objective: order.body,
-      changes: changesOf(commitText),
-      decisions: await decisionsOf(job, workspace),
-      report,
-      checks: evidence
-        .filter((entry) => entry.kind === 'check')
-        .map(({ name, commit }) => ({ command: name, commit })),
-      audit: await auditOf(job, workspace, evidence),
-      stations: stationRowsOf(job),
-      agentRuns: agentRunsOf(job),
-    },
-    template,
+  const body = withClosingIssue(
+    deliverySections(
+      {
+        title: order.title,
+        objective: order.body,
+        changes: changesOf(commitText),
+        decisions: await decisionsOf(job, workspace),
+        report,
+        checks: evidence
+          .filter((entry) => entry.kind === 'check')
+          .map(({ name, commit }) => ({ command: name, commit })),
+        audit: await auditOf(job, workspace, evidence),
+        stations: stationRowsOf(job),
+        agentRuns: agentRunsOf(job),
+      },
+      template,
+    ),
+    order.issueNumber,
   );
   const texts: OutgoingText[] = [
     { location: 'PR title', text: title },
@@ -183,15 +253,9 @@ export const runDeliverStation = async (
       },
     };
   }
-  if (!job.skipOrderRemoval && job.line.deliver.to !== 'branch') {
-    await job.git.removeTracked(
-      workspace.path,
-      join(ORDERS_DIR, `${order.slug}.md`),
-      `chore(orders): remove delivered ${order.slug}\n\n- Delete the delivered order file`,
-    );
-  }
   let memoryWarning: string | undefined;
   let published: ForgeResult | undefined;
+  const labelWarnings: string[] = [];
   if (deliversOf(job)) {
     const updatesMemory =
       job.line.deliver.to === 'new-pr' && !job.skipMemoryAutoUpdate;
@@ -242,12 +306,14 @@ export const runDeliverStation = async (
       await rollbackMemory();
       throw error;
     }
+    labelWarnings.push(...(await syncIssueStatusLabels(job, 'delivered')));
   }
   // The branch is pushed, so a leftover directory must not fail the delivery.
   await removeWorktree(job, workspace).catch(() => undefined);
   const warnings = [
     ...(memoryWarning ? [memoryWarning] : []),
     ...(published?.warnings ?? []),
+    ...labelWarnings,
   ];
   const warning = warnings.join('; ');
   return {
@@ -365,17 +431,32 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
   }
   let issueUrl: string | null = null;
   if (deliversOf(job) && job.manifest.git.issues !== false) {
-    try {
-      const issue = await forge.upsertAndonIssue({
-        cwd: job.repoRoot,
-        orderSlug: order.slug,
-        title: issueTitle,
-        body: escalationSections({ ...facts, completed, draftPrUrl }),
-      });
-      issueUrl = issue.url;
-      warnings.push(...issue.warnings);
-    } catch (error) {
-      warnings.push(`andon issue failed: ${messageOf(error)}`);
+    const issueNumber = order.issueNumber;
+    if (issueNumber !== null && issueNumber !== undefined) {
+      try {
+        const commentBody = redactSecrets(
+          blocksBody(escalationSections({ ...facts, completed, draftPrUrl }))
+            .full,
+        );
+        await forge.commentIssue(job.repoRoot, issueNumber, commentBody);
+        issueUrl = order.issueUrl ?? null;
+      } catch (error) {
+        warnings.push(`issue comment failed: ${messageOf(error)}`);
+      }
+      warnings.push(...(await syncIssueStatusLabels(job, 'blocked')));
+    } else {
+      try {
+        const issue = await forge.upsertAndonIssue({
+          cwd: job.repoRoot,
+          orderSlug: order.slug,
+          title: issueTitle,
+          body: escalationSections({ ...facts, completed, draftPrUrl }),
+        });
+        issueUrl = issue.url;
+        warnings.push(...issue.warnings);
+      } catch (error) {
+        warnings.push(`andon issue failed: ${messageOf(error)}`);
+      }
     }
   }
   const outcome: JobOutcome = {

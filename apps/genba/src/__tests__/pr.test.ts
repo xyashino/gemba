@@ -69,6 +69,8 @@ const orderOf = (
   status,
   parentSlug: null,
   planId: null,
+  issueNumber: null,
+  issueUrl: null,
   prUrl:
     prNumber === null ? null : `https://github.com/org/repo/pull/${prNumber}`,
   prNumber,

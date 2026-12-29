@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { resolveOrderDag } from '@repo/line/order';
 import { describeFindings, findSecrets } from '@repo/line/secrets';
 import { initialSteps } from '#domain/schedule.ts';
+import type { StoredOrder } from '#application/ports/store.port.ts';
 import type { FactoryContext } from '#application/core/context.ts';
 import { nowOf } from '#application/core/context.ts';
 import {
@@ -11,10 +12,14 @@ import {
 } from '#application/core/error-handling.ts';
 import { cliProcedure } from '#application/core/procedure.ts';
 import { withZodSchema } from '#application/core/schema/zod.ts';
+import { applyDecision } from '#application/services/orders/apply-decision.ts';
+import { cancelQueuedDescendants } from '#application/services/orders/cancel-queued-descendants.ts';
+
+const EDITABLE_STATUSES = new Set(['queued', 'blocked']);
 
 type ImportInput = z.output<typeof importOrdersContract.in.body>;
+type IncomingOrder = ImportInput['orders'][number];
 
-// An order is stored and later printed into prompts and PR bodies, so a secret stops the whole batch.
 const refuseSecrets = (orders: ImportInput['orders']): void => {
   const findings = orders.flatMap((order) => [
     ...findSecrets(`order ${order.slug} slug`, order.slug),
@@ -28,13 +33,27 @@ const refuseSecrets = (orders: ImportInput['orders']): void => {
   }
 };
 
+const hasOrderChanges = (
+  existing: StoredOrder,
+  incoming: IncomingOrder,
+): boolean =>
+  existing.title !== incoming.title ||
+  existing.body !== incoming.body ||
+  existing.line !== incoming.line ||
+  existing.type !== incoming.type ||
+  existing.priority !== incoming.priority ||
+  existing.parentSlug !== incoming.parentSlug ||
+  existing.planId !== incoming.planId ||
+  (incoming.issueNumber !== null &&
+    existing.issueNumber !== incoming.issueNumber) ||
+  (incoming.issueUrl !== null && existing.issueUrl !== incoming.issueUrl);
+
 const orderedOf = (
   incoming: ImportInput['orders'],
   known: ReadonlySet<string>,
 ): ImportInput['orders'] => {
   const bySlug = new Map(incoming.map((order) => [order.slug, order]));
   try {
-    // A parent that is already stored does not take part in this batch's graph.
     return resolveOrderDag(
       incoming.map((order) => ({
         ...order,
@@ -52,18 +71,72 @@ const orderedOf = (
   }
 };
 
+const shouldCancelForIssueSync = (
+  order: StoredOrder,
+  cancelSet: ReadonlySet<number>,
+  activeSet: ReadonlySet<number> | null,
+): boolean => {
+  if (order.status !== 'queued' || order.issueNumber === null) return false;
+  if (cancelSet.has(order.issueNumber)) return true;
+  if (activeSet !== null && !activeSet.has(order.issueNumber)) return true;
+  return false;
+};
+
 const importOrders = (
   context: FactoryContext,
-  { orders }: ImportInput,
-): { imported: number; skipped: number } => {
-  const known = new Set(context.store.listOrders().map((order) => order.slug));
-  const incoming = orders.filter((order) => !known.has(order.slug));
-  refuseSecrets(incoming);
+  { orders, cancelIssueNumbers, activeIssueNumbers }: ImportInput,
+): {
+  imported: number;
+  updated: number;
+  cancelled: number;
+  skipped: number;
+} => {
+  const existingOrders = context.store.listOrders();
+  const bySlug = new Map(existingOrders.map((order) => [order.slug, order]));
+  const known = new Set(bySlug.keys());
+  const incoming: IncomingOrder[] = [];
+  const updates: { existing: StoredOrder; next: IncomingOrder }[] = [];
+  let skipped = 0;
+
+  for (const order of orders) {
+    const existing = bySlug.get(order.slug);
+    if (existing === undefined) {
+      incoming.push(order);
+      continue;
+    }
+    if (
+      EDITABLE_STATUSES.has(existing.status) &&
+      hasOrderChanges(existing, order)
+    ) {
+      updates.push({ existing, next: order });
+      continue;
+    }
+    skipped += 1;
+  }
+
+  refuseSecrets([...incoming, ...updates.map(({ next }) => next)]);
+
   const ordered = orderedOf(incoming, known).map((order) => ({
     order,
     steps: initialSteps(context.lineOf(order.line)),
   }));
+  for (const { next } of updates) {
+    context.lineOf(next.line);
+  }
+  const cancelSet = new Set(cancelIssueNumbers ?? []);
+  const activeSet =
+    activeIssueNumbers === undefined ? null : new Set(activeIssueNumbers);
+  const toCancel = existingOrders.filter((order) =>
+    shouldCancelForIssueSync(order, cancelSet, activeSet),
+  );
+  const beforeCancelled = new Set(
+    existingOrders
+      .filter((order) => order.status === 'cancelled')
+      .map((order) => order.id),
+  );
   const at = nowOf(context);
+  let cancelled = 0;
+
   context.store.transaction(() => {
     for (const { order, steps } of ordered) {
       const id = context.newId('ord');
@@ -92,7 +165,34 @@ const importOrders = (
         })),
       );
     }
+    for (const { existing, next } of updates) {
+      context.store.updateOrder(existing.id, {
+        title: next.title,
+        body: next.body,
+        line: next.line,
+        type: next.type,
+        priority: next.priority,
+        parentSlug: next.parentSlug,
+        planId: next.planId,
+        ...(next.issueNumber !== null ? { issueNumber: next.issueNumber } : {}),
+        ...(next.issueUrl !== null ? { issueUrl: next.issueUrl } : {}),
+        updatedAt: at,
+      });
+    }
+    for (const order of toCancel) {
+      const current = context.store.findOrder(order.id);
+      if (current === undefined || current.status !== 'queued') continue;
+      applyDecision(context, current, { steps: [], orderStatus: 'cancelled' });
+      cancelQueuedDescendants(context, current);
+    }
+    cancelled = context.store
+      .listOrders()
+      .filter(
+        (order) =>
+          order.status === 'cancelled' && !beforeCancelled.has(order.id),
+      ).length;
   });
+
   for (const { order } of ordered) {
     context.publish({
       type: 'order',
@@ -101,7 +201,21 @@ const importOrders = (
       status: 'queued',
     });
   }
-  return { imported: ordered.length, skipped: orders.length - incoming.length };
+  for (const { existing } of updates) {
+    context.publish({
+      type: 'order',
+      at,
+      order: existing.slug,
+      status: existing.status,
+      detail: 'updated from issue',
+    });
+  }
+  return {
+    imported: ordered.length,
+    updated: updates.length,
+    cancelled,
+    skipped,
+  };
 };
 
 export const importOrdersProcedure = cliProcedure({

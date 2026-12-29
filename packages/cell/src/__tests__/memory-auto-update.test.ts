@@ -61,6 +61,8 @@ const assignment: JobAssignment = {
     status: 'running',
     parentSlug: null,
     planId: null,
+    issueNumber: null,
+    issueUrl: null,
     prUrl: null,
     prNumber: null,
     prOutcome: null,
@@ -574,13 +576,7 @@ describe('deliver kaizen ordering', () => {
       kind: 'passed',
       prUrl: 'https://example.invalid/pr/1',
     });
-    expect(order).toEqual([
-      'removeOrder',
-      'kaizen',
-      'commitMemory',
-      'push',
-      'publishPr',
-    ]);
+    expect(order).toEqual(['kaizen', 'commitMemory', 'push', 'publishPr']);
     expect(git.resetHard).not.toHaveBeenCalled();
   });
 });

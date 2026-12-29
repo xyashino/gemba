@@ -82,6 +82,8 @@ const assignmentOf = (stationId: string): JobAssignment => ({
     status: 'running',
     parentSlug: null,
     planId: null,
+    issueNumber: null,
+    issueUrl: null,
     prUrl: null,
     prNumber: null,
     prOutcome: null,
@@ -183,6 +185,11 @@ const manifestFields: Partial<RepoManifest> = {
   herdr: 'core',
   envAllowlist: [],
   memory: { enabled: false, dir: '.genba/memory', autoUpdate: false },
+  orders: {
+    label: 'genba:order',
+    syncStatusLabels: true,
+    pollIntervalSeconds: 0,
+  },
   git: { provider: 'github', baseBranch: 'main', issues: true },
   defaults: { line: 'standard', cells: 1, minRemainingUsagePct: 10 },
 };

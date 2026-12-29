@@ -51,6 +51,8 @@ const assignmentOf = (stationId: string): JobAssignment => ({
     status: 'running',
     parentSlug: null,
     planId: null,
+    issueNumber: null,
+    issueUrl: null,
     prUrl: null,
     prNumber: null,
     prOutcome: null,
@@ -133,6 +135,11 @@ const line = lineFields as LineDefinition;
 
 const manifest = {
   memory: { enabled: true, dir: '.genba/memory', autoUpdate: false },
+  orders: {
+    label: 'genba:order',
+    syncStatusLabels: true,
+    pollIntervalSeconds: 0,
+  },
   git: { baseBranch: 'main' },
 } as RepoManifest;
 
