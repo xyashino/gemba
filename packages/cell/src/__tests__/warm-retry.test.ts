@@ -169,6 +169,7 @@ const assignmentOf = (
     startedAt: NOW,
     deliveredAt: null,
     mergedAt: null,
+    runOptions: null,
   },
   steps: [],
   jobs: [],

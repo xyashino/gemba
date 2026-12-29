@@ -1,6 +1,6 @@
 ---
 name: create-order
-description: "Creates GitHub/GitLab Issue work orders via genba orders create: correct YAML frontmatter, genba:order label, one #<n> parent, verified facts, self-contained body. ONLY activate when explicitly asked to create an order (e.g. 'create an order', 'write an order', 'use create-order'). Never activate automatically."
+description: "Creates GitHub/GitLab Issue work orders via genba order create: correct YAML frontmatter, genba:order label, one #<n> parent, verified facts, self-contained body. ONLY activate when explicitly asked to create an order (e.g. 'create an order', 'write an order', 'use create-order'). Never activate automatically."
 ---
 
 # Create Order
@@ -11,7 +11,7 @@ Explicit only. Run when the user asks to create a work order or names this skill
 
 ## What an order is
 
-One GitHub or GitLab Issue labeled `genba:order` (configurable via `orders.label` in `.genba/config.json`). Create it with `genba orders create` (add `--import` to queue immediately) or import existing labeled issues with `genba orders import`. Genba queues it and a builder agent runs the body on a line. The builder sees the body only, not this chat. So the issue body stands alone: no "as discussed", no "see above", no chat references.
+One GitHub or GitLab Issue labeled `genba:order` (configurable via `orders.label` in `.genba/config.json`). Create it with `genba order create` (add `--import` to queue immediately) or import existing labeled issues with `genba order import`. Genba queues it and a builder agent runs the body on a line. The builder sees the body only, not this chat. So the issue body stands alone: no "as discussed", no "see above", no chat references.
 
 ## Format
 
@@ -27,9 +27,9 @@ Issue title = order title. Issue body = YAML frontmatter, blank line, markdown b
 | `plan`       | Optional. Plan id, free text.                                                                                                                                                                  |
 | `status`     | Leave out (defaults to `queued`). Only `queued` orders are imported.                                                                                                                           |
 
-- Create command: `genba orders create --title "<title>" --line <line> --priority <priority> [--slug <slug>] [--type <type>] [--parent #<n>] [--import] --body-stdin`.
+- Create command: `genba order create --title "<title>" --line <line> --priority <priority> [--slug <slug>] [--type <type>] [--parent #<n>] [--import] --body-stdin`.
 - Unknown keys are ignored silently. Do not add `model` or `runner`: pick a `line`.
-- Edited `queued`/`blocked` orders sync on `genba orders import` (or automatically when `orders.pollIntervalSeconds > 0`).
+- Edited `queued`/`blocked` orders sync on `genba order import` (or automatically when `orders.pollIntervalSeconds > 0`).
 - `depends_on`: parent must be in the same batch or already imported. No self-parent, no cycle, no duplicate slug in a batch.
 
 ## Pick the line
@@ -89,12 +89,12 @@ Before writing an order, sweep the current conversation and extract every concre
 | [chore.md](references/chore.md)                                                                                                               | docs, config, tooling, dependency bumps                            |
 | [set/add-contract.md](references/set/add-contract.md), [set/add-api.md](references/set/add-api.md), [set/add-ui.md](references/set/add-ui.md) | multi-order set: shared contract first, consumers chained after it |
 
-Use the template body with `genba orders create --title "<title>" --line <line> --priority <priority> [--parent #<n>] --body-stdin`. For a set, create each issue in order and wire `--parent #<n>` to the created parent issue number.
+Use the template body with `genba order create --title "<title>" --line <line> --priority <priority> [--parent #<n>] --body-stdin`. For a set, create each issue in order and wire `--parent #<n>` to the created parent issue number.
 
 ## Finish
 
-1. **Cold-reader self-check (before creating)**: re-read the drafted body pretending you have zero memory of this chat. Ask: *"What 2-3 wrong turns could a fresh builder model take?"* Close every ambiguity explicitly in `Decisions & Do not`, `Edge cases & Invariants`, or `Implementation steps` before running `genba orders create`.
-2. Create the issue(s) via `genba orders create` (labeled `genba:order`).
+1. **Cold-reader self-check (before creating)**: re-read the drafted body pretending you have zero memory of this chat. Ask: *"What 2-3 wrong turns could a fresh builder model take?"* Close every ambiguity explicitly in `Decisions & Do not`, `Edge cases & Invariants`, or `Implementation steps` before running `genba order create`.
+2. Create the issue(s) via `genba order create` (labeled `genba:order`).
 3. Verify each issue against Format: title set, `line`, `priority`, `status` (absent or `queued`), `#<n>` parent exists, no cycle, body starts with `## Objective`, `## Done when` present, no chat references, no secrets.
 4. Report: issue numbers/URLs created, order of work (parent chain), choices the user should check (defaults, open decisions, unchecked facts).
 

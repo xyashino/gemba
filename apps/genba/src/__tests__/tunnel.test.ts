@@ -261,7 +261,7 @@ describe('tunnel manager', () => {
     expect(proc.spawnCalls).toHaveLength(0);
     expect(proc.runCalls).toHaveLength(1);
     expect(proc.runCalls[0]?.args[1]).toContain(
-      "cd '/remote/repo'\\''s dir' && genba endpoint --json",
+      "cd '/remote/repo'\\''s dir' && genba __endpoint --json",
     );
   });
 
@@ -310,7 +310,7 @@ describe('tunnel manager', () => {
 
     expect(calls).toBe(2);
     expect(proc.runCalls[1]?.args[1]).toContain(
-      '"$HOME/.local/bin/genba" endpoint --json',
+      '"$HOME/.local/bin/genba" __endpoint --json',
     );
     expect(result).toEqual({
       state: 'connected',

@@ -331,7 +331,7 @@ export const renderHeader = (
             p,
             (_e, cx) =>
               runAsync(cx, (notify) =>
-                facade.act('Sync', ['sync', '--json'], notify),
+                facade.act('Sync', ['pr', 'sync', '--json'], notify),
               ),
             { disabled: Boolean(state.busy) },
           ),
@@ -343,7 +343,7 @@ export const renderHeader = (
             p,
             (_e, cx) =>
               runAsync(cx, (notify) =>
-                facade.act('Rebase', ['rebase', '--json'], notify, {
+                facade.act('Rebase', ['pr', 'rebase', '--json'], notify, {
                   timeout: REBASE_TIMEOUT_MS,
                   formatNotice: summarizeRebase,
                 }),

@@ -37,6 +37,21 @@ export const orderStepSchema = z.object({
   finishedAt: z.string().nullable(),
 });
 
+export const orderRunOptionsSchema = z.object({
+  deliver: z.boolean().optional(),
+  baseRef: z.string().min(1).optional(),
+  branch: z.string().min(1).optional(),
+  replacesSha: z.string().min(1).optional(),
+  skipOrderRemoval: z.boolean().optional(),
+  skipMemoryAutoUpdate: z.boolean().optional(),
+  fallbackLine: z
+    .object({
+      name: z.string().min(1),
+      text: z.string().min(1),
+    })
+    .optional(),
+});
+
 export const workOrderSchema = z.object({
   id: z.string().min(1),
   slug: slugSchema,
@@ -58,6 +73,7 @@ export const workOrderSchema = z.object({
   startedAt: z.string().nullable(),
   deliveredAt: z.string().nullable(),
   mergedAt: z.string().nullable(),
+  runOptions: orderRunOptionsSchema.nullable().default(null),
 });
 
 export const waitingOnSchema = z
@@ -102,6 +118,7 @@ export const importOrdersContract = {
           planId: z.string().min(1).nullable().default(null),
           issueNumber: z.number().int().positive().nullable().default(null),
           issueUrl: z.url().nullable().default(null),
+          runOptions: orderRunOptionsSchema.nullable().optional(),
         }),
       ),
       cancelIssueNumbers: z.array(z.number().int().positive()).optional(),
@@ -145,6 +162,7 @@ export const syncPrsContract = {
   },
 } satisfies ZodContract;
 
+export type OrderRunOptions = z.infer<typeof orderRunOptionsSchema>;
 export type Evidence = z.infer<typeof evidenceSchema>;
 export type OrderStep = z.infer<typeof orderStepSchema>;
 export type WorkOrder = z.infer<typeof workOrderSchema>;

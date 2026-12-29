@@ -82,6 +82,7 @@ const makeOrder = (slug: string, createdAt: string): OrderSummary => ({
   startedAt: null,
   deliveredAt: null,
   mergedAt: null,
+  runOptions: null,
   waitingOn: null,
 });
 

@@ -150,13 +150,13 @@ const refreshLegacy = async (
       errorOutputOf(
         queueRes.stdout,
         queueRes.stderr,
-        `genba queue exited ${queueRes.code}`,
+        `genba order list exited ${queueRes.code}`,
       ),
     );
   }
   const parsedQueue = parseQueue(queueRes.stdout);
   if (!parsedQueue) {
-    throw new Error('Failed to parse genba queue --json output');
+    throw new Error('Failed to parse genba order list --json output');
   }
   store.state.queue = parsedQueue;
   store.state.inbox =

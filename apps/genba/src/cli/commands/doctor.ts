@@ -15,11 +15,20 @@ import {
 } from '../services/doctor-env-probes.ts';
 import { lineChecks, memoryCheck } from '../services/doctor-probes.ts';
 import type { DoctorCheck } from '../services/doctor-probes.ts';
+import { runConfigMigrate } from './config.ts';
+import { runTestPr } from './test.ts';
 
 const SHORT_SHA = 7;
 const rawConfigSchema = z
   .object({ configVersion: z.unknown().optional() })
   .passthrough();
+
+export type DoctorOptions = {
+  json: boolean;
+  testPr?: boolean;
+  fix?: boolean;
+  dryRun?: boolean;
+};
 
 const versionCheck = (deps: CliDeps): DoctorCheck => {
   const version = deps.version ?? 'dev';
@@ -70,7 +79,7 @@ const checksOf = async (
       ? {
           level: 'warn',
           name: 'config',
-          detail: `${manifest.project} (configVersion ${rawVersion}, latest ${CONFIG_VERSION}): run \`genba config migrate\``,
+          detail: `${manifest.project} (configVersion ${rawVersion}, latest ${CONFIG_VERSION}): run \`genba doctor --fix\``,
         }
       : {
           level: 'ok',
@@ -112,8 +121,14 @@ const checksOf = async (
 
 export const runDoctor = async (
   deps: CliDeps,
-  { json }: { json: boolean },
+  { json, testPr, fix, dryRun }: DoctorOptions,
 ): Promise<number> => {
+  if (testPr) {
+    return runTestPr(deps, { json });
+  }
+  if (fix) {
+    return runConfigMigrate(deps, { dryRun: Boolean(dryRun), json });
+  }
   const root = await repoRootOf(deps);
   const checks = [
     versionCheck(deps),

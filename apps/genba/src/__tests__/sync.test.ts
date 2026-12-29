@@ -67,6 +67,7 @@ const orderOf = (
   startedAt: null,
   deliveredAt: null,
   mergedAt: null,
+  runOptions: null,
 });
 
 const bodyOf = async (request: IncomingMessage): Promise<unknown> => {

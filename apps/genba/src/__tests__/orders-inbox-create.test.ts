@@ -324,7 +324,7 @@ describe('genba orders inbox', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'inbox', '--json'],
+      ['order', 'inbox', '--json'],
       makeDeps(root, out, err, forge),
     );
 
@@ -366,7 +366,7 @@ describe('genba orders inbox', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'inbox'],
+      ['order', 'inbox'],
       makeDeps(root, out, err, forge),
     );
 
@@ -405,7 +405,7 @@ describe('genba orders import', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'import', '--json'],
+      ['order', 'import', '--json'],
       makeDeps(root, out, err, forge),
     );
 
@@ -444,7 +444,7 @@ describe('genba orders import', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'import', '#15'],
+      ['order', 'import', '#15'],
       makeDeps(root, out, err, forge),
     );
 
@@ -467,7 +467,7 @@ describe('genba orders create', () => {
 
     const code = await runCli(
       [
-        'orders',
+        'order',
         'create',
         '--title',
         'Ship Issues',
@@ -510,26 +510,26 @@ describe('genba orders create', () => {
   });
 
   it.each([
-    [['orders', 'create'], '--title is required'],
+    [['order', 'create'], '--title is required'],
     [
-      ['orders', 'create', '--title', 'Bad', '--slug', 'BAD_SLUG'],
+      ['order', 'create', '--title', 'Bad', '--slug', 'BAD_SLUG'],
       'invalid slug',
     ],
     [
-      ['orders', 'create', '--title', 'Bad', '--line', 'missing-line'],
+      ['order', 'create', '--title', 'Bad', '--line', 'missing-line'],
       'unknown line',
     ],
     [
-      ['orders', 'create', '--title', 'Bad', '--priority', 'urgent'],
+      ['order', 'create', '--title', 'Bad', '--priority', 'urgent'],
       'invalid priority',
     ],
-    [['orders', 'create', '--title', 'Bad', '--type', 'story'], 'invalid type'],
+    [['order', 'create', '--title', 'Bad', '--type', 'story'], 'invalid type'],
     [
-      ['orders', 'create', '--title', 'Bad', '--parent', 'BAD_PARENT'],
+      ['order', 'create', '--title', 'Bad', '--parent', 'BAD_PARENT'],
       'invalid parent',
     ],
     [
-      ['orders', 'create', '--title', 'Bad', '--body', 'text', '--body-stdin'],
+      ['order', 'create', '--title', 'Bad', '--body', 'text', '--body-stdin'],
       '--body cannot be combined with --body-stdin',
     ],
   ])('rejects invalid create input %j', async (argv, expectedError) => {
@@ -561,7 +561,10 @@ describe('genba run', () => {
     const out: string[] = [];
     const err: string[] = [];
 
-    const code = await runCli(['run', '#42'], makeDeps(root, out, err, forge));
+    const code = await runCli(
+      ['order', 'run', '#42'],
+      makeDeps(root, out, err, forge),
+    );
 
     expect(code).toBe(EXIT.ok);
     expect(daemon.imported).toHaveLength(1);
@@ -569,17 +572,46 @@ describe('genba run', () => {
     expect(out.join('\n')).toContain('42-run-issue: delivered');
   });
 
-  it('rejects a local .md path without --once', async () => {
+  it('submits --no-deliver runs to the daemon with runOptions.deliver=false', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 43,
+        url: 'https://github.com/org/repo/issues/43',
+        title: 'Eval issue',
+        body: 'Evaluate locally',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['order', 'run', '#43', '--no-deliver'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(daemon.imported).toHaveLength(1);
+    expect(daemon.imported[0]).toMatchObject({
+      issueNumber: 43,
+      runOptions: { deliver: false },
+    });
+  });
+
+  it('rejects a local .md path for order run', async () => {
     const root = makeRepo();
     const out: string[] = [];
     const err: string[] = [];
 
     const code = await runCli(
-      ['run', 'orders/local.md'],
+      ['order', 'run', 'orders/local.md'],
       makeDeps(root, out, err),
     );
 
     expect(code).toBe(EXIT.refused);
-    expect(err.join('\n')).toContain('--once');
+    expect(err.join('\n')).toContain('issue number');
   });
 });

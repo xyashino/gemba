@@ -106,7 +106,7 @@ export const submitNewOrder = async (
     return;
   }
   const args = [
-    'orders',
+    'order',
     'create',
     '--title',
     validation.title,
@@ -131,7 +131,7 @@ export const submitNewOrder = async (
         errorOutputOf(
           res.stdout,
           res.stderr,
-          `genba orders create exited ${res.code}`,
+          `genba order create exited ${res.code}`,
         ),
       );
     }

@@ -28,6 +28,7 @@ const orderOf = (
   startedAt: '2026-12-19T10:05:00.000Z',
   deliveredAt: '2026-12-19T12:00:00.000Z',
   mergedAt: null,
+  runOptions: null,
   ...overrides,
 });
 

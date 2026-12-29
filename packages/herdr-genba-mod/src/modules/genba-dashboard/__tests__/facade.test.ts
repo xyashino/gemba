@@ -246,7 +246,7 @@ describe('dashboard facade', () => {
     await facade.submitNewOrder(() => {});
 
     expect(runGenba).toHaveBeenCalledWith([
-      'orders',
+      'order',
       'create',
       '--title',
       'New Order',

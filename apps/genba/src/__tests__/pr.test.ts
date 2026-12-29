@@ -80,6 +80,7 @@ const orderOf = (
   startedAt: null,
   deliveredAt: null,
   mergedAt: null,
+  runOptions: null,
 });
 
 const prDetailsOf = (overrides: Partial<PrDetails> = {}): PrDetails => ({
@@ -539,7 +540,7 @@ describe('genba pr merge', () => {
     expect(err.join('\n')).toContain('order no-pr has no PR');
   });
 
-  it('exits non-zero with genba sync hint when Factory sync fails after remote merge', async () => {
+  it('exits non-zero with genba pr sync hint when Factory sync fails after remote merge', async () => {
     const repo = makeRepo();
     const { port } = await startDaemon(repo, {
       orders: [orderOf('sync-fails', 'delivered', 42)],
@@ -557,6 +558,6 @@ describe('genba pr merge', () => {
     expect(code).not.toBe(EXIT.ok);
     expect(mergeCalls).toHaveLength(1);
     expect(err.join('\n')).toContain('PR #42 merged remotely');
-    expect(err.join('\n')).toContain('genba sync');
+    expect(err.join('\n')).toContain('genba pr sync');
   });
 });

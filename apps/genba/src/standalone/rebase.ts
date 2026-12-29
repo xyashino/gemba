@@ -6,9 +6,9 @@ import { WORKTREES_DIR } from '@repo/line/runtime-paths';
 import { describeFindings } from '@repo/line/secrets';
 import { manifestOf, repoRootOf } from '../cli/context.ts';
 import type { CliDeps } from '../cli/context.ts';
+import { submitAndFollowOrder } from '../cli/commands/orders.ts';
 import { herdrCheck } from '../cli/services/doctor-env-probes.ts';
 import { EXIT } from '../domain/exit-codes.ts';
-import { runOrderOnce } from './main.ts';
 import {
   conflictOrderOf,
   dryRunEntry,
@@ -222,14 +222,15 @@ const rebaseTarget = async (
       reason: 'herdr-core server is not running (run `hc server start`)',
     };
   }
-  const code = await runOrderOnce(deps, order, {
+  const code = await submitAndFollowOrder(deps, order, {
     deliver: true,
     baseRef: info.baseBranch,
     branch: info.headBranch,
     replacesSha,
     skipOrderRemoval: true,
-    allowExistingBranch: true,
-    fallbackLine: resolved.fallbackLine,
+    ...(resolved.fallbackLine !== undefined
+      ? { fallbackLine: resolved.fallbackLine }
+      : {}),
   });
   return code === EXIT.ok
     ? { ...base, status: 'rebased-agent' }

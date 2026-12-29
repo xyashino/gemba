@@ -29,7 +29,7 @@ const runnableOf = (
   );
   for (const candidate of ranked) {
     const stationId = nextStationId(
-      context.lineOf(candidate.line),
+      context.lineOf(candidate.line, candidate.runOptions?.fallbackLine),
       context.store.stepsOf(candidate.id),
     );
     if (stationId !== null) {

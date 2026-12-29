@@ -185,7 +185,7 @@ export const runPrMerge = async (
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new CliError(
-      `PR #${prNumber} merged remotely, but Factory sync failed: ${message}. Run \`genba sync\` to reconcile.`,
+      `PR #${prNumber} merged remotely, but Factory sync failed: ${message}. Run \`genba pr sync\` to reconcile.`,
     );
   }
   const result: PrMergeResult = {

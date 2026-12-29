@@ -21,22 +21,22 @@ Run `genba --help` for the full list. These are the ones you use:
 
 | Need                           | Command                                                                            |
 | ------------------------------ | ---------------------------------------------------------------------------------- |
-| Daemon, Cells, queue           | `genba queue` (`--json` for machine output)                                        |
-| Queue order files              | `genba orders import [file or dir...]`                                             |
-| Inspect one order              | `genba order <slug>`                                                               |
+| Daemon, Cells, queue           | `genba order list` (`--json` for machine output)                                   |
+| Queue order issues             | `genba order import [<issue>...]`                                                  |
+| Inspect one order              | `genba order show <slug>`                                                          |
 | Cancel one order (user asked)  | `genba order cancel <slug>`                                                        |
-| Open incidents                 | `genba incident` (`--all` also lists resolved ones)                                |
+| Open incidents                 | `genba incident list` (`--all` also lists resolved ones)                           |
 | Resolve an incident            | `genba incident resolve <id> <resolution> [--step <station>] [--diagnosis <text>]` |
 | Change cell count (user asked) | `genba scale <cells>`                                                              |
 | Live events                    | `genba watch` (runs until Ctrl+C, never ends on its own)                           |
 | History of a Cell or an order  | `genba watch --full [--cell <name>] [--order <slug>]` (runs until Ctrl+C)          |
-| Queue one order and follow it  | `genba run <order.md>` (blocks until the order settles)                            |
+| Queue one order and follow it  | `genba order run <#issue> [--no-deliver]` (blocks until the order settles)         |
 
-- Needs a running daemon: `queue`, `order`, `order cancel`, `incident`, `incident resolve`, `watch`, `scale`. Without one they fail with "run `genba start`".
-- Starts the daemon when it is down: `orders import` (no scaling, so queued orders wait for cells) and `run`. `run` also scales to one cell when none are wanted.
+- Needs a running daemon: `order list`, `order show`, `order cancel`, `incident list`, `incident resolve`, `watch`, `scale`. Without one they fail with "run `genba start`".
+- Starts the daemon when it is down: `order import` (no scaling, so queued orders wait for cells) and `order run`. `order run` also scales to one cell when none are wanted.
 - `watch --full` reads the history files and needs no daemon.
-- `watch` and `watch --full` never exit on their own: they keep streaming until Ctrl+C, even after the order settles. Never run them in the foreground. For state, poll `genba queue` and `genba order <slug>`. Use `watch` only in the background or under a time limit (for example `timeout 60 genba watch`).
-- If `genba queue` fails because the daemon is down, ask the user before you run `genba orders import`, `genba run` or `genba start [cells]`.
+- `watch` and `watch --full` never exit on their own: they keep streaming until Ctrl+C, even after the order settles. Never run them in the foreground. For state, poll `genba order list` and `genba order show <slug>`. Use `watch` only in the background or under a time limit (for example `timeout 60 genba watch`).
+- If `genba order list` fails because the daemon is down, ask the user before you run `genba order import`, `genba order run` or `genba start [cells]`.
 
 Resolutions: `retry_step`, `restart_from_step`, `restart_from_scratch`, `escalate`, `cancel`.
 
@@ -44,25 +44,25 @@ Resolutions: `retry_step`, `restart_from_step`, `restart_from_scratch`, `escalat
 
 ### 1. Intake
 
-1. `genba queue`: check the daemon, Cell count and crash loop.
-   - A new daemon has 0 cells, and `genba orders import` adds none. At 0 cells, ask the user before `genba start` or `genba scale <cells>`. Do not start cells yourself.
-2. Import the orders the user names: `genba orders import <path>`.
-3. Pick the order the user names, else the first queued order in `genba queue`. Queue empty: report `queue empty` and stop.
-4. Read the order with `genba order <slug>`.
+1. `genba order list`: check the daemon, Cell count and crash loop.
+   - A new daemon has 0 cells, and `genba order import` adds none. At 0 cells, ask the user before `genba start` or `genba scale <cells>`. Do not start cells yourself.
+2. Import the orders the user names: `genba order import <issue>`.
+3. Pick the order the user names, else the first queued order in `genba order list`. Queue empty: report `queue empty` and stop.
+4. Read the order with `genba order show <slug>`.
 
 ### 2. Run
 
 - The Cells claim the order and run each station. Never choose the next station, never run one yourself, never skip one.
-- Follow it by polling `genba order <slug>` and `genba queue`, pausing between checks. Stream events with `genba watch`, or history with `genba watch --full --order <slug>`, only in the background or under `timeout`: both run until Ctrl+C.
+- Follow it by polling `genba order show <slug>` and `genba order list`, pausing between checks. Stream events with `genba watch`, or history with `genba watch --full --order <slug>`, only in the background or under `timeout`: both run until Ctrl+C.
 - Work one order at a time unless the user says otherwise.
 - Never run `genba operator ...`: those verbs are for agents inside a station.
 - Cancel an order only when the user asks.
 
 ### 3. Incidents
 
-1. `genba incident`: read the reason, owner, issue and draft PR columns.
-2. Owner `mechanic`: an agent is triaging it. Do nothing; check again later with `genba incident`.
-3. Owner `supervisor`: you decide. Resolve only when `genba order <slug>` shows `blocked`. While the order is `running`, the CLI refuses with "genba is still working on it". Pick the narrowest resolution that clears the cause:
+1. `genba incident list`: read the reason, owner, issue and draft PR columns.
+2. Owner `mechanic`: an agent is triaging it. Do nothing; check again later with `genba incident list`.
+3. Owner `supervisor`: you decide. Resolve only when `genba order show <slug>` shows `blocked`. While the order is `running`, the CLI refuses with "genba is still working on it". Pick the narrowest resolution that clears the cause:
    - `retry_step`: run the failed station again (`--step <station>`).
    - `restart_from_step`: restart from a station (`--step <station>`).
    - `restart_from_scratch`: start the order over.
@@ -76,7 +76,7 @@ Resolutions: `retry_step`, `restart_from_step`, `restart_from_scratch`, `escalat
 When you stop, report:
 
 - Order slug and final state: `delivered`, `merged`, `closed`, `cancelled` or `blocked`. Say so if it is still `queued` or `running`.
-- PR or issue URL, when `genba incident` or `genba order <slug>` shows one.
+- PR or issue URL, when `genba incident list` or `genba order show <slug>` shows one.
 - Incident ids you resolved, and the ones left open with their reason.
 - Any CLI limit you worked around, and how.
 
@@ -87,4 +87,4 @@ When you stop, report:
 - Never read or print secrets: `.env*`, key files, tokens, `gh` or `glab` auth data. A missing secret is an escalation, not a hunt.
 - Personal or sensitive data seen anywhere: stop everything and tell the user.
 - Never commit anything from the run: no logs (`.genba-local/`), worktrees or evidence.
-- Do not run `genba start`, `genba scale`, `genba stop` or `genba run` unless the user asks.
+- Do not run `genba start`, `genba scale`, `genba stop` or `genba order run` unless the user asks.

@@ -1,3 +1,4 @@
+import type { OrderRunOptions } from '@repo/contracts/orders.contract';
 import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import { parseOrderIssue, resolveIssueOrderRefs } from '@repo/line/order';
 import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
@@ -38,7 +39,10 @@ export const knownByIssueOf = (
 export const submitOrderBatch = async (
   api: Pick<CliFactoryClient, 'orders'>,
   orders: readonly ParsedOrder[],
-  options?: { activeIssueNumbers?: readonly number[] },
+  options?: {
+    activeIssueNumbers?: readonly number[];
+    runOptions?: OrderRunOptions | null;
+  },
 ) =>
   api.orders.import({
     orders: orders
@@ -54,6 +58,9 @@ export const submitOrderBatch = async (
         planId: order.planId,
         issueNumber: order.issueNumber ?? null,
         issueUrl: order.issueUrl ?? null,
+        ...(options?.runOptions !== undefined
+          ? { runOptions: options.runOptions }
+          : {}),
       })),
     ...(options?.activeIssueNumbers === undefined
       ? {}
