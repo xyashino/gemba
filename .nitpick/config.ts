@@ -50,6 +50,7 @@ export default config({
     'plan-be': { source: './skills/plan-be' },
     'plan-db': { source: './skills/plan-db' },
     'plan-requirements': { source: './skills/plan-requirements' },
+    'release-genba': { source: './skills/release-genba' },
     'setup-genba': { source: './skills/setup-genba' },
     sloth: { source: './skills/sloth' },
     'supervise-orders': { source: './skills/supervise-orders' },
