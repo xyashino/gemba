@@ -5,9 +5,10 @@ import { TABS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
 import {
-  awaitingInboxFiles,
+  awaitingInboxIssues,
   partitionOrdersForBoard,
 } from '../domain/board.ts';
+import { isSafeHttpUrl } from '../domain/format.ts';
 import { runAsync } from './primitives.ts';
 
 export const renderTabs = (
@@ -18,7 +19,7 @@ export const renderTabs = (
   const { activeCount, history } = partitionOrdersForBoard(
     state.queue?.orders ?? [],
   );
-  const awaitingCount = awaitingInboxFiles(state.inbox?.files).length;
+  const awaitingCount = awaitingInboxIssues(state.inbox?.issues).length;
   const incCount = state.incidents.length;
 
   return h_flex()
@@ -79,9 +80,11 @@ export const renderTabs = (
       }),
     )
     .child(div().flex_1())
-    .when(Boolean(state.notice), (el) =>
-      el.child(
+    .when(Boolean(state.notice), (el) => {
+      const noticeUrl = isSafeHttpUrl(state.noticeUrl) ? state.noticeUrl : null;
+      return el.child(
         div()
+          .id('dashboard-notice')
           .px(8)
           .py(2)
           .rounded(3)
@@ -90,7 +93,13 @@ export const renderTabs = (
           .border_color(p.hisui)
           .text_size(10.5)
           .text_color(p.hisui)
-          .child(state.notice),
-      ),
-    );
+          .when(Boolean(noticeUrl), (node) =>
+            node
+              .cursor_pointer()
+              .hover((s) => s.text_color(p.ink))
+              .on_click(() => facade.openUrl(noticeUrl!)),
+          )
+          .child(noticeUrl ? `${state.notice} ↗` : state.notice),
+      );
+    });
 };

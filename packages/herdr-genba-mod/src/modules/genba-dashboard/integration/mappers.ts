@@ -1,8 +1,10 @@
 import type {
   ActivityEvent,
   CheckRow,
+  CreatedOrderResult,
   EventsWaitResult,
   InboxData,
+  InboxIssue,
   IncidentItem,
   OrderDetail,
   PrViewData,
@@ -49,6 +51,62 @@ const normalizeActivityEvents = (parsed: unknown): ActivityEvent[] => {
   return events;
 };
 
+const normalizeInboxData = (parsed: unknown): InboxData | null => {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const raw = parsed as Record<string, unknown>;
+  const lines = Array.isArray(raw.lines)
+    ? raw.lines.filter((line): line is string => typeof line === 'string')
+    : undefined;
+  const issues: InboxIssue[] = [];
+  if (Array.isArray(raw.issues)) {
+    for (const item of raw.issues) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const entry = item as Record<string, unknown>;
+      if (
+        typeof entry.issueNumber !== 'number' ||
+        !Number.isSafeInteger(entry.issueNumber) ||
+        entry.issueNumber < 1 ||
+        typeof entry.state !== 'string'
+      ) {
+        continue;
+      }
+      issues.push({
+        issueNumber: entry.issueNumber,
+        issueUrl:
+          typeof entry.issueUrl === 'string' && entry.issueUrl.length > 0
+            ? entry.issueUrl
+            : null,
+        slug:
+          typeof entry.slug === 'string' && entry.slug.length > 0
+            ? entry.slug
+            : String(entry.issueNumber),
+        state: entry.state,
+        ...(typeof entry.title === 'string' ? { title: entry.title } : {}),
+        ...(typeof entry.line === 'string' ? { line: entry.line } : {}),
+        ...(typeof entry.priority === 'string'
+          ? { priority: entry.priority }
+          : {}),
+        ...(typeof entry.parentSlug === 'string'
+          ? { parentSlug: entry.parentSlug }
+          : {}),
+        ...(typeof entry.status === 'string' ? { status: entry.status } : {}),
+        ...(typeof entry.error === 'string' ? { error: entry.error } : {}),
+        ...(typeof entry.body === 'string' ? { body: entry.body } : {}),
+      });
+    }
+  }
+  return {
+    ...(typeof raw.daemonRunning === 'boolean'
+      ? { daemonRunning: raw.daemonRunning }
+      : {}),
+    ...(typeof raw.label === 'string' ? { label: raw.label } : {}),
+    ...(lines !== undefined ? { lines } : {}),
+    issues,
+  };
+};
+
 export const isSnapshotUnsupported = (
   code: number,
   stdout: string,
@@ -81,7 +139,7 @@ export const parseQueue = (stdout: string): QueueData | null =>
   parseJson<QueueData>(stdout);
 
 export const parseInbox = (stdout: string): InboxData | null =>
-  parseJson<InboxData>(stdout);
+  normalizeInboxData(parseJson<unknown>(stdout));
 
 export const parseIncidents = (stdout: string): IncidentItem[] => {
   const parsed = parseJson<IncidentItem[]>(stdout);
@@ -116,11 +174,32 @@ export const parseFirstRebaseEntry = (stdout: string): RebaseEntry | null => {
   return Array.isArray(parsed?.entries) ? (parsed.entries[0] ?? null) : null;
 };
 
-export const parseCreatedSlug = (stdout: string): string | null => {
-  const parsed = parseJson<{ slug?: string }>(stdout);
-  return typeof parsed?.slug === 'string' && parsed.slug.length > 0
-    ? parsed.slug
-    : null;
+export const parseCreatedOrder = (
+  stdout: string,
+): CreatedOrderResult | null => {
+  const parsed = parseJson<unknown>(stdout);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const raw = parsed as Record<string, unknown>;
+  const slug =
+    typeof raw.slug === 'string' && raw.slug.length > 0 ? raw.slug : null;
+  const issueNumber =
+    typeof raw.issueNumber === 'number' &&
+    Number.isSafeInteger(raw.issueNumber) &&
+    raw.issueNumber > 0
+      ? raw.issueNumber
+      : null;
+  const issueUrl =
+    typeof raw.issueUrl === 'string' && raw.issueUrl.length > 0
+      ? raw.issueUrl
+      : null;
+  if (slug === null && issueNumber === null) return null;
+  return {
+    issueNumber,
+    issueUrl,
+    slug: slug ?? `#${issueNumber}`,
+  };
 };
 
 export const parseSyncUpdatedCount = (stdout: string): number => {
@@ -146,10 +225,7 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
   if (!raw.queue || typeof raw.queue !== 'object' || Array.isArray(raw.queue)) {
     return null;
   }
-  const inbox =
-    raw.inbox && typeof raw.inbox === 'object' && !Array.isArray(raw.inbox)
-      ? (raw.inbox as InboxData)
-      : null;
+  const inbox = normalizeInboxData(raw.inbox);
   const stats =
     raw.stats && typeof raw.stats === 'object' && !Array.isArray(raw.stats)
       ? (raw.stats as StatsData)

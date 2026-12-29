@@ -23,6 +23,7 @@ export const REBASE_TIMEOUT_MS = 300000;
 export const PAGE_SIZE = 10;
 export const MAX_DIFF_LINES = 500;
 export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const ISSUE_REF_RE = /^#?(\d+)$/;
 export const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
 export const SAFE_URL_RE = /^https?:\/\//i;
 
@@ -69,6 +70,7 @@ export const TABS = [
 
 export const INBOX_STATE_ORDER = [
   'ready',
+  'updated',
   'invalid',
   'not_queued',
   'known',
@@ -76,7 +78,7 @@ export const INBOX_STATE_ORDER = [
 
 export const ORDER_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
 
-export const MODAL_FIELDS = ['title', 'slug', 'body'] as const;
+export const MODAL_FIELDS = ['title', 'slug', 'parent', 'body'] as const;
 
 export const MERGE_METHODS = ['squash', 'rebase', 'merge'] as const;
 

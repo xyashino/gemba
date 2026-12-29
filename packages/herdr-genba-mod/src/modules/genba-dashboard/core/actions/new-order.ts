@@ -1,11 +1,13 @@
 import { MODAL_FIELDS } from '../../configuration/constraints.ts';
 import {
   emptyOrderDraft,
+  formatCreatedOrderNotice,
+  isSafeHttpUrl,
   keyTextOf,
   validateOrderDraft,
 } from '../../domain/format.ts';
 import type { KeyInput } from '../../domain/models.ts';
-import { errorOutputOf, parseCreatedSlug } from '../../integration/mappers.ts';
+import { errorOutputOf, parseCreatedOrder } from '../../integration/mappers.ts';
 import type { DashboardRepository } from '../../integration/repository.ts';
 import type { DashboardStore } from '../store.ts';
 import { refreshDashboard } from './refresh.ts';
@@ -120,6 +122,7 @@ export const submitNewOrder = async (
   store.state.busy = 'Create order';
   store.state.newOrderError = null;
   store.state.notice = null;
+  store.state.noticeUrl = null;
   notify();
   try {
     const res = await repo.runGenba(args);
@@ -132,10 +135,17 @@ export const submitNewOrder = async (
         ),
       );
     }
-    const createdSlug = parseCreatedSlug(res.stdout) ?? validation.slug;
+    const created = parseCreatedOrder(res.stdout) ?? {
+      issueNumber: null,
+      issueUrl: null,
+      slug: validation.slug,
+    };
     store.state.newOrderOpen = false;
     store.state.newOrderDraft = emptyOrderDraft(validation.line);
-    store.state.notice = `Created ${createdSlug}`;
+    store.state.notice = formatCreatedOrderNotice(created);
+    store.state.noticeUrl = isSafeHttpUrl(created.issueUrl)
+      ? created.issueUrl
+      : null;
     store.state.busy = null;
     await refreshDashboard(store, repo, notify, {
       forceChecks: true,

@@ -1,11 +1,17 @@
 import {
   IMAGE_EXT_RE,
   INBOX_STATE_ORDER,
+  ISSUE_REF_RE,
   SAFE_URL_RE,
   SHIFT_CHAR_MAP,
   SLUG_RE,
 } from '../configuration/constraints.ts';
-import type { InboxFile, KeyInput, OrderDraft } from './models.ts';
+import type {
+  CreatedOrderResult,
+  InboxIssue,
+  KeyInput,
+  OrderDraft,
+} from './models.ts';
 
 export type ValidatedOrderDraft =
   | {
@@ -65,10 +71,46 @@ export const summarizeRebase = (stdout: string): string => {
   return `Rebase: ${rebased} rebased, ${skipped} skipped${failed ? `, ${failed} failed` : ''}`;
 };
 
-export const sortInboxFiles = (
-  files: readonly InboxFile[] | undefined,
-): InboxFile[] =>
-  (files ?? []).slice().sort((a, b) => {
+export const formatIssueRef = (
+  issueNumber: number | null | undefined,
+): string | null =>
+  typeof issueNumber === 'number' &&
+  Number.isSafeInteger(issueNumber) &&
+  issueNumber > 0
+    ? `#${issueNumber}`
+    : null;
+
+export const formatCreatedOrderNotice = (
+  created: CreatedOrderResult,
+): string =>
+  created.issueNumber !== null
+    ? `Created #${created.issueNumber} (${created.slug})`
+    : `Created ${created.slug}`;
+
+export const summarizeImport = (stdout: string): string => {
+  const report = parseJsonSafe(stdout) as {
+    imported?: number;
+    updated?: number;
+    cancelled?: number;
+    skipped?: number;
+  } | null;
+  if (!report || typeof report !== 'object') return 'Import ok';
+  const imported = typeof report.imported === 'number' ? report.imported : 0;
+  const updated = typeof report.updated === 'number' ? report.updated : 0;
+  const cancelled = typeof report.cancelled === 'number' ? report.cancelled : 0;
+  const parts = [`imported ${imported}`];
+  if (updated > 0) parts.push(`updated ${updated}`);
+  if (cancelled > 0) parts.push(`cancelled ${cancelled}`);
+  return parts.join(', ');
+};
+
+export const isImportableInboxIssue = (issue: InboxIssue): boolean =>
+  issue.state === 'ready' || issue.state === 'updated';
+
+export const sortInboxIssues = (
+  issues: readonly InboxIssue[] | undefined,
+): InboxIssue[] =>
+  (issues ?? []).slice().sort((a, b) => {
     const rankA = INBOX_STATE_ORDER.indexOf(
       a.state as (typeof INBOX_STATE_ORDER)[number],
     );
@@ -78,8 +120,8 @@ export const sortInboxFiles = (
     const orderA = rankA === -1 ? INBOX_STATE_ORDER.length : rankA;
     const orderB = rankB === -1 ? INBOX_STATE_ORDER.length : rankB;
     if (orderA !== orderB) return orderA - orderB;
-    const nameA = a.slug ?? a.path ?? '';
-    const nameB = b.slug ?? b.path ?? '';
+    const nameA = a.slug || String(a.issueNumber);
+    const nameB = b.slug || String(b.issueNumber);
     return nameA.localeCompare(nameB);
   });
 
@@ -107,6 +149,7 @@ export const validateOrderDraft = (
   const slug = rawSlug || slugifyTitle(title);
   const line = draft.line || availableLines[0] || '';
   const priority = draft.priority || 'medium';
+  const rawParent = draft.parent.trim();
   if (!title) return { ok: false, error: 'Title is required.' };
   if (!SLUG_RE.test(slug)) {
     return {
@@ -117,6 +160,27 @@ export const validateOrderDraft = (
   if (!line) {
     return { ok: false, error: 'Select a line (none available from inbox).' };
   }
+  let parent = '';
+  if (rawParent) {
+    const issueMatch = ISSUE_REF_RE.exec(rawParent);
+    if (issueMatch) {
+      const parsed = Number(issueMatch[1]);
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        return {
+          ok: false,
+          error: 'Depends on must be a #<number> or lowercase kebab-case slug.',
+        };
+      }
+      parent = `#${parsed}`;
+    } else if (SLUG_RE.test(rawParent)) {
+      parent = rawParent;
+    } else {
+      return {
+        ok: false,
+        error: 'Depends on must be a #<number> or lowercase kebab-case slug.',
+      };
+    }
+  }
   return {
     ok: true,
     title,
@@ -124,7 +188,7 @@ export const validateOrderDraft = (
     slug,
     line,
     priority,
-    parent: draft.parent,
+    parent,
     body: draft.body,
   };
 };

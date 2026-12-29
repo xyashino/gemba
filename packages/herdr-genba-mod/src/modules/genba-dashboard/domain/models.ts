@@ -48,6 +48,8 @@ export type OrderItem = {
   title?: string;
   line?: string;
   priority?: string;
+  issueNumber?: number | null;
+  issueUrl?: string | null;
   prNumber?: number | null;
   prUrl?: string | null;
   prOutcome?: string | null;
@@ -66,21 +68,31 @@ export type QueueData = {
   orders?: OrderItem[];
 };
 
-export type InboxFile = {
-  path: string;
+export type InboxIssue = {
+  issueNumber: number;
+  issueUrl: string | null;
   slug: string;
   state: string;
-  title?: string;
-  line?: string;
-  priority?: string;
-  parentSlug?: string;
-  error?: string;
-  body?: string;
+  title?: string | null;
+  line?: string | null;
+  priority?: string | null;
+  parentSlug?: string | null;
+  status?: string | null;
+  error?: string | null;
+  body?: string | null;
 };
 
 export type InboxData = {
+  daemonRunning?: boolean;
+  label?: string;
   lines?: string[];
-  files?: InboxFile[];
+  issues?: InboxIssue[];
+};
+
+export type CreatedOrderResult = {
+  issueNumber: number | null;
+  issueUrl: string | null;
+  slug: string;
 };
 
 export type IncidentItem = {
@@ -245,12 +257,13 @@ export type DashboardState = {
   statsRange: StatsRange;
   page: number;
   selectedSlug: string | null;
-  selectedInboxPath: string | null;
+  selectedInboxIssue: number | null;
   confirmKey: string | null;
   connection: ConnectionState;
   busy: string | null;
   error: string | null;
   notice: string | null;
+  noticeUrl: string | null;
   queue: QueueData | null;
   checksBySlug: Record<string, CheckRow>;
   orderDetails: Record<string, OrderDetail>;

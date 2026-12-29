@@ -36,7 +36,15 @@ const snapshotPayload = (overrides: Record<string, unknown> = {}) => ({
   },
   inbox: {
     lines: ['standard', 'fast'],
-    files: [{ path: 'orders/next.md', slug: 'next', state: 'ready' }],
+    label: 'genba:order',
+    issues: [
+      {
+        issueNumber: 12,
+        issueUrl: 'https://github.com/xyashino/genba/issues/12',
+        slug: 'next',
+        state: 'ready',
+      },
+    ],
   },
   incidents: [],
   stats: { totals: { orders: 1, jobs: 2 } },
@@ -82,7 +90,15 @@ const createMockRepo = (
   getInbox: vi.fn(async () =>
     ok({
       lines: ['standard', 'fast'],
-      files: [{ path: 'orders/next.md', slug: 'next', state: 'ready' }],
+      label: 'genba:order',
+      issues: [
+        {
+          issueNumber: 12,
+          issueUrl: 'https://github.com/xyashino/genba/issues/12',
+          slug: 'next',
+          state: 'ready',
+        },
+      ],
     }),
   ),
   getIncidents: vi.fn(async () => ok([])),
@@ -203,9 +219,15 @@ describe('dashboard facade', () => {
     expect(facade.state.queue?.desired).toBe(1);
   });
 
-  it('creates and queues a new order via modal keyboard typing and submit', async () => {
+  it('creates and queues a new issue order via modal keyboard typing and submit', async () => {
     const store = createDashboardStore();
-    const runGenba = vi.fn(async () => ok({ slug: 'new-order' }));
+    const runGenba = vi.fn(async () =>
+      ok({
+        issueNumber: 77,
+        issueUrl: 'https://github.com/xyashino/genba/issues/77',
+        slug: 'new-order',
+      }),
+    );
     const repo = createMockRepo({ runGenba });
     const facade = createDashboardFacade(store, repo, () => ({
       machine: null,
@@ -215,6 +237,10 @@ describe('dashboard facade', () => {
     await facade.refresh(() => {});
     facade.openNewOrder();
     for (const ch of 'New Order') {
+      facade.handleModalKey({ key: ch });
+    }
+    facade.setNewOrderField('parent');
+    for (const ch of '12') {
       facade.handleModalKey({ key: ch });
     }
     await facade.submitNewOrder(() => {});
@@ -228,11 +254,16 @@ describe('dashboard facade', () => {
       'standard',
       '--priority',
       'medium',
+      '--parent',
+      '#12',
       '--import',
       '--json',
     ]);
     expect(facade.state.newOrderOpen).toBe(false);
-    expect(facade.state.notice).toBe('Created new-order');
+    expect(facade.state.notice).toBe('Created #77 (new-order)');
+    expect(facade.state.noticeUrl).toBe(
+      'https://github.com/xyashino/genba/issues/77',
+    );
   });
 
   it('requires two-step merge confirmation in PR preview and reports merge failure', async () => {
@@ -282,7 +313,15 @@ describe('dashboard facade', () => {
             },
             inbox: {
               lines: ['standard'],
-              files: [{ path: 'orders/old.md', slug: 'old', state: 'ready' }],
+              label: 'genba:order',
+              issues: [
+                {
+                  issueNumber: 9,
+                  issueUrl: 'https://github.com/xyashino/genba/issues/9',
+                  slug: 'old',
+                  state: 'ready',
+                },
+              ],
             },
             incidents: [{ id: 'inc-1', reason: 'stuck' }],
             stats: { totals: { orders: 5 } },
@@ -309,11 +348,11 @@ describe('dashboard facade', () => {
     expect(facade.state.selectedSlug).toBe('old-order');
     expect(facade.state.orderDetails['old-order']).toBeDefined();
 
-    facade.selectInboxPath('orders/old.md');
+    facade.selectInboxIssue(9);
     facade.toggleTargetPicker();
 
     expect(facade.state.selectedSlug).toBeNull();
-    expect(facade.state.selectedInboxPath).toBe('orders/old.md');
+    expect(facade.state.selectedInboxIssue).toBe(9);
     expect(facade.state.targetPickerOpen).toBe(true);
 
     await facade.selectTarget(
@@ -337,7 +376,7 @@ describe('dashboard facade', () => {
     expect(facade.state.checksBySlug).toEqual({});
     expect(facade.state.orderDetails).toEqual({});
     expect(facade.state.selectedSlug).toBeNull();
-    expect(facade.state.selectedInboxPath).toBeNull();
+    expect(facade.state.selectedInboxIssue).toBeNull();
     expect(facade.state.lastEventSeq).toBeNull();
     expect(facade.snapshotSupported).toBeNull();
     expect(facade.state.error).toBe('remote unreachable');
@@ -1136,7 +1175,7 @@ describe('dashboard facade', () => {
     expect(syncPrs).not.toHaveBeenCalled();
   });
 
-  it('keeps only one detail panel selected between orders and inbox files', async () => {
+  it('keeps only one detail panel selected between orders and inbox issues', async () => {
     const store = createDashboardStore();
     const repo = createMockRepo();
     const facade = createDashboardFacade(store, repo, () => ({
@@ -1144,19 +1183,68 @@ describe('dashboard facade', () => {
       cwd: '/repo',
     }));
 
-    facade.selectInboxPath('orders/next.md');
-    expect(facade.state.selectedInboxPath).toBe('orders/next.md');
+    facade.selectInboxIssue(21);
+    expect(facade.state.selectedInboxIssue).toBe(21);
     expect(facade.state.selectedSlug).toBeNull();
 
     await facade.toggleOrder('add-feature', () => {});
     expect(facade.state.selectedSlug).toBe('add-feature');
-    expect(facade.state.selectedInboxPath).toBeNull();
+    expect(facade.state.selectedInboxIssue).toBeNull();
 
-    facade.selectInboxPath('orders/next.md');
-    expect(facade.state.selectedInboxPath).toBe('orders/next.md');
+    facade.selectInboxIssue(21);
+    expect(facade.state.selectedInboxIssue).toBe(21);
     expect(facade.state.selectedSlug).toBeNull();
 
-    facade.selectInboxPath('orders/next.md');
-    expect(facade.state.selectedInboxPath).toBeNull();
+    facade.selectInboxIssue(21);
+    expect(facade.state.selectedInboxIssue).toBeNull();
+  });
+
+  it('prunes selected inbox issue when removed from refreshed inbox', async () => {
+    const store = createDashboardStore();
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 1,
+            inbox: {
+              lines: ['standard'],
+              label: 'genba:order',
+              issues: [
+                {
+                  issueNumber: 21,
+                  issueUrl: 'https://github.com/xyashino/genba/issues/21',
+                  slug: 'updated-issue',
+                  state: 'updated',
+                },
+              ],
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        ok(
+          snapshotPayload({
+            seq: 2,
+            inbox: {
+              lines: ['standard'],
+              label: 'genba:order',
+              issues: [],
+            },
+          }),
+        ),
+      );
+    const repo = createMockRepo({ getSnapshot });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    facade.selectInboxIssue(21);
+    expect(facade.state.selectedInboxIssue).toBe(21);
+
+    await facade.refresh(() => {}, { forceSnapshot: true });
+    expect(facade.state.selectedInboxIssue).toBeNull();
   });
 });
