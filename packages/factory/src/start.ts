@@ -9,7 +9,6 @@ import { ensurePrivateDir } from '@repo/os-kit/fs/private-dir';
 import {
   ADDR_FILE,
   CLI_TOKEN_FILE,
-  MANIFEST_PATH,
   DAEMON_HOST,
   DATA_DIR,
   DB_FILE,
@@ -17,7 +16,6 @@ import {
   daemonUrlOf,
   portOf,
 } from '@repo/line/runtime-paths';
-import { parseRepoManifest } from '@repo/line/manifest';
 import { stateDirOf } from '@repo/line/state-dir';
 import { createCellHomes } from './application/services/cells/cell-homes.ts';
 import { createTokenAuth } from './adapters/auth/token-auth.adapter.ts';
@@ -71,14 +69,8 @@ export const startFactory = async ({
     console.error('a genba daemon already serves this repo');
     return 1;
   }
-  const configPath = join(root, MANIFEST_PATH);
-  const storeAdapter = existsSync(configPath)
-    ? parseRepoManifest(JSON.parse(readFileSync(configPath, 'utf8'))).store
-        .adapter
-    : 'local';
-  const { events, context } = await createFactoryCore({
+  const { events, context } = createFactoryCore({
     dbPath: join(dataDir, DB_FILE),
-    storeAdapter,
     readRepo: (path) => {
       const full = join(root, path);
       return existsSync(full) ? readFileSync(full, 'utf8') : undefined;
@@ -115,7 +107,7 @@ export const startFactory = async ({
     console.error(
       `cannot listen on ${DAEMON_HOST}:${bindPort}: ${String(error)}`,
     );
-    await context.store.close();
+    context.store.close();
     await pidFile.remove(dataDir);
     return 1;
   }
@@ -176,7 +168,7 @@ export const startFactory = async ({
   stopPolling();
   clearInterval(timer);
   await server.stop(true);
-  await context.store.close();
+  context.store.close();
   await fs.remove(join(stateDir, ADDR_FILE));
   await fs.remove(join(stateDir, CLI_TOKEN_FILE));
   await pidFile.remove(dataDir);

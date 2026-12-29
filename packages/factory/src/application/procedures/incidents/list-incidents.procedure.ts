@@ -6,13 +6,15 @@ import { withZodSchema } from '#application/core/schema/zod.ts';
 export const listIncidentsProcedure = cliProcedure({
   schema: withZodSchema(listIncidentsContract),
 })({
-  handler: async ({ query }, ctx) => {
-    const matching = (await ctx.store.listIncidents()).filter(
-      (incident) =>
-        (query.openOnly !== true || incident.resolvedAt === null) &&
-        (query.triageOwner === undefined ||
-          incident.triageOwner === query.triageOwner),
-    );
+  handler: ({ query }, ctx) => {
+    const matching = ctx.store
+      .listIncidents()
+      .filter(
+        (incident) =>
+          (query.openOnly !== true || incident.resolvedAt === null) &&
+          (query.triageOwner === undefined ||
+            incident.triageOwner === query.triageOwner),
+      );
     return { code: 200 as const, ...pageOf(matching, query) };
   },
 });

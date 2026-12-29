@@ -3,21 +3,22 @@ import type { StoredOrder } from '#application/ports/store.port.ts';
 import type { FactoryContext } from '#application/core/context.ts';
 import { nowOf } from '#application/core/context.ts';
 
-const applySteps = async (
+const applySteps = (
   context: FactoryContext,
   orderId: string,
   changes: Decision['steps'],
-): Promise<void> => {
+): void => {
   for (const { stationId, ...patch } of changes) {
-    const step = (await context.store.stepsOf(orderId)).find(
-      (entry) => entry.stationId === stationId,
-    );
+    const step = context.store
+      .stepsOf(orderId)
+      .find((entry) => entry.stationId === stationId);
+    // Evidence describes a passed run; a step that runs again has none yet.
     const pending = patch.status === 'pending' ? { evidence: null } : {};
     if (step !== undefined) {
-      await context.store.updateStep(step.id, { ...patch, ...pending });
+      context.store.updateStep(step.id, { ...patch, ...pending });
       continue;
     }
-    await context.store.insertStep({
+    context.store.insertStep({
       id: context.newId('step'),
       orderId,
       stationId,
@@ -32,23 +33,24 @@ const applySteps = async (
   }
 };
 
-const applyIncident = async (
+const applyIncident = (
   context: FactoryContext,
   order: StoredOrder,
   decision: Decision,
-): Promise<void> => {
+): void => {
   const at = nowOf(context);
-  const open = await context.store.openIncidentOf(order.id);
+  const open = context.store.openIncidentOf(order.id);
   const draft = decision.openIncident;
   if (draft !== undefined) {
     const stepId =
-      (await context.store.stepsOf(order.id)).find(
-        (step) => step.stationId === draft.stationId,
-      )?.id ?? null;
+      context.store
+        .stepsOf(order.id)
+        .find((step) => step.stationId === draft.stationId)?.id ?? null;
+    // A newer failure supersedes whatever was still open.
     if (open !== undefined) {
-      await context.store.updateIncident(open.id, { resolvedAt: at });
+      context.store.updateIncident(open.id, { resolvedAt: at });
     }
-    await context.store.insertIncident({
+    context.store.insertIncident({
       id: context.newId('inc'),
       orderId: order.id,
       stepId,
@@ -75,7 +77,7 @@ const applyIncident = async (
   const change = decision.incident;
   if (change === undefined || open === undefined) return;
   const { resolved, warning, ...patch } = change;
-  await context.store.updateIncident(open.id, {
+  context.store.updateIncident(open.id, {
     ...patch,
     ...(warning === undefined
       ? {}
@@ -91,16 +93,17 @@ const applyIncident = async (
   });
 };
 
-export const applyDecision = async (
+/** Writes one scheduler decision; call inside a transaction. */
+export const applyDecision = (
   context: FactoryContext,
   order: StoredOrder,
   decision: Decision,
-): Promise<void> => {
+): void => {
   const at = nowOf(context);
-  await applySteps(context, order.id, decision.steps);
-  await applyIncident(context, order, decision);
+  applySteps(context, order.id, decision.steps);
+  applyIncident(context, order, decision);
   const status = decision.orderStatus ?? order.status;
-  await context.store.updateOrder(order.id, {
+  context.store.updateOrder(order.id, {
     status,
     updatedAt: at,
     ...(decision.resetWorktree === true ? { resetWorktree: true } : {}),

@@ -81,7 +81,7 @@ const streamEvents = (c: Context<AppEnv>): Response => {
       enqueue(() => stream.write(': connected\n\n'));
     } else {
       for (;;) {
-        const batch = await ctx.store.eventsSince(lastSeq, SSE_REPLAY_LIMIT);
+        const batch = ctx.store.eventsSince(lastSeq, SSE_REPLAY_LIMIT);
         for (const row of batch) writeEvent(row.payload, row.seq);
         if (batch.length < SSE_REPLAY_LIMIT) break;
       }

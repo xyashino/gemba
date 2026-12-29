@@ -1,6 +1,5 @@
 import type {
   LineStats,
-  MachineStats,
   RunnerModelStats,
   StatsBody,
   StatsTotals,
@@ -28,8 +27,6 @@ type JobMetrics = {
   envErrorJobs: number;
   retries: number;
   durationMs: number;
-  durationCount: number;
-  tokensUsed: number;
   costUsd: number;
   usage: JobTokenUsage;
   missingCostJobs: number;
@@ -44,18 +41,6 @@ type LineBucket = JobMetrics & {
   closed: number;
   blocked: number;
   flakyChecks: number;
-};
-
-type MachineBucket = {
-  machineId: string | null;
-  jobs: number;
-  passedJobs: number;
-  failedJobs: number;
-  envErrorJobs: number;
-  durationMs: number;
-  durationCount: number;
-  tokensUsed: number;
-  costUsd: number;
 };
 
 type RunnerModelBucket = JobMetrics & {
@@ -104,8 +89,6 @@ const emptyMetrics = (): JobMetrics => ({
   envErrorJobs: 0,
   retries: 0,
   durationMs: 0,
-  durationCount: 0,
-  tokensUsed: 0,
   costUsd: 0,
   usage: emptyUsage(),
   missingCostJobs: 0,
@@ -158,22 +141,6 @@ const addUsage = (target: JobTokenUsage, usage: JobTokenUsage): void => {
   target.cacheWriteTokens += usage.cacheWriteTokens;
 };
 
-const totalTokensOf = (job: Job): number => {
-  if (job.tokensUsed !== null && job.tokensUsed !== undefined) {
-    return job.tokensUsed;
-  }
-  if (job.usage === null) return 0;
-  return (
-    job.usage.inputTokens +
-    job.usage.outputTokens +
-    job.usage.cacheReadTokens +
-    job.usage.cacheWriteTokens
-  );
-};
-
-const avgDurationOf = (durationMs: number, count: number): number | null =>
-  count === 0 ? null : durationMs / count;
-
 const addJobToMetrics = (
   target: JobMetrics,
   job: Job,
@@ -190,11 +157,7 @@ const addJobToMetrics = (
     }
   }
   if (job.attempt > 1) target.retries += 1;
-  if (job.durationMs !== null) {
-    target.durationMs += job.durationMs;
-    target.durationCount += 1;
-  }
-  target.tokensUsed += totalTokensOf(job);
+  if (job.durationMs !== null) target.durationMs += job.durationMs;
   if (job.costUsd === null) {
     target.missingCostJobs += 1;
   } else {
@@ -271,7 +234,6 @@ export const computeStats = (input: StatsInput): StatsBody => {
   let flakyChecks = 0;
   const ordersByStatus = emptyOrdersByStatus();
   const lineBuckets = new Map<string, LineBucket>();
-  const machineBuckets = new Map<string, MachineBucket>();
   const runnerBuckets = new Map<string, RunnerModelBucket>();
   const orderBuckets = new Map<string, OrderBucket>();
 
@@ -328,39 +290,6 @@ export const computeStats = (input: StatsInput): StatsBody => {
     addJobToMetrics(totalsMetrics, job, isEnvError);
     addJobToMetrics(ensureLine(orderBucket.line), job, isEnvError);
 
-    const machineKey = job.machineId ?? '';
-    let machineBucket = machineBuckets.get(machineKey);
-    if (machineBucket === undefined) {
-      machineBucket = {
-        machineId: job.machineId ?? null,
-        jobs: 0,
-        passedJobs: 0,
-        failedJobs: 0,
-        envErrorJobs: 0,
-        durationMs: 0,
-        durationCount: 0,
-        tokensUsed: 0,
-        costUsd: 0,
-      };
-      machineBuckets.set(machineKey, machineBucket);
-    }
-    machineBucket.jobs += 1;
-    if (job.status === 'completed') {
-      machineBucket.passedJobs += 1;
-    } else if (job.status === 'failed') {
-      if (isEnvError) {
-        machineBucket.envErrorJobs += 1;
-      } else {
-        machineBucket.failedJobs += 1;
-      }
-    }
-    if (job.durationMs !== null) {
-      machineBucket.durationMs += job.durationMs;
-      machineBucket.durationCount += 1;
-    }
-    machineBucket.tokensUsed += totalTokensOf(job);
-    if (job.costUsd !== null) machineBucket.costUsd += job.costUsd;
-
     const rmKey = `${job.runner ?? ''}\0${job.model ?? ''}`;
     let rmBucket = runnerBuckets.get(rmKey);
     if (rmBucket === undefined) {
@@ -390,34 +319,17 @@ export const computeStats = (input: StatsInput): StatsBody => {
   }
 
   const byLine: LineStats[] = [...lineBuckets.values()]
-    .map(
-      ({
-        durationCount: _durationCount,
-        tokensUsed: _tokensUsed,
-        ...bucket
-      }) => {
-        const terminal =
-          bucket.passedJobs + bucket.failedJobs + bucket.envErrorJobs;
-        return {
-          ...bucket,
-          costUsd: roundUsd(bucket.costUsd),
-          passRate: terminal === 0 ? null : bucket.passedJobs / terminal,
-        };
-      },
-    )
+    .map((bucket) => {
+      const terminal =
+        bucket.passedJobs + bucket.failedJobs + bucket.envErrorJobs;
+      return {
+        ...bucket,
+        costUsd: roundUsd(bucket.costUsd),
+        passRate: terminal === 0 ? null : bucket.passedJobs / terminal,
+      };
+    })
     .sort(
       (a, b) => compareByCostThenDuration(a, b) || a.line.localeCompare(b.line),
-    );
-
-  const byMachine: MachineStats[] = [...machineBuckets.values()]
-    .map(({ durationCount, ...bucket }) => ({
-      ...bucket,
-      avgDurationMs: avgDurationOf(bucket.durationMs, durationCount),
-      costUsd: roundUsd(bucket.costUsd),
-    }))
-    .sort(
-      (a, b) =>
-        b.jobs - a.jobs || (a.machineId ?? '').localeCompare(b.machineId ?? ''),
     );
 
   const byRunnerModel: RunnerModelStats[] = [...runnerBuckets.values()]
@@ -451,24 +363,16 @@ export const computeStats = (input: StatsInput): StatsBody => {
     )
     .slice(0, TOP_ORDERS_LIMIT);
 
-  const {
-    durationCount: totalDurationCount,
-    tokensUsed: _totalTokensUsed,
-    ...restTotals
-  } = totalsMetrics;
-
   return {
     filters: { line: lineFilter, since, sinceIso },
     totals: {
       orders: matchedOrders.length,
       ordersByStatus,
-      ...restTotals,
-      avgDurationMs: avgDurationOf(restTotals.durationMs, totalDurationCount),
+      ...totalsMetrics,
       flakyChecks,
-      costUsd: roundUsd(restTotals.costUsd),
+      costUsd: roundUsd(totalsMetrics.costUsd),
     },
     byLine,
-    byMachine,
     byRunnerModel,
     topOrders,
   };

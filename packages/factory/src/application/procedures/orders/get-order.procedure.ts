@@ -7,19 +7,15 @@ import { waitingOnOf } from '#domain/waiting-on.ts';
 export const getOrderProcedure = cliProcedure({
   schema: withZodSchema(getOrderContract),
 })({
-  handler: async ({ params }, ctx) => {
-    const order = await ctx.store.findOrder(params.id);
+  handler: ({ params }, ctx) => {
+    const order = ctx.store.findOrder(params.id);
     if (order === undefined) throw new NotFound(`order ${params.id} missing`);
-    const parent =
-      order.parentSlug === null
-        ? undefined
-        : await ctx.store.findOrder(order.parentSlug);
     return {
       code: 200 as const,
       order,
-      waitingOn: waitingOnOf(order, () => parent),
-      steps: await ctx.store.stepsOf(order.id),
-      jobs: await ctx.store.jobsOf(order.id),
+      waitingOn: waitingOnOf(order, (slug) => ctx.store.findOrder(slug)),
+      steps: ctx.store.stepsOf(order.id),
+      jobs: ctx.store.jobsOf(order.id),
     };
   },
 });

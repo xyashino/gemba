@@ -29,7 +29,6 @@ const order: WorkOrder = {
   status: 'merged',
   parentSlug: 'add-users',
   planId: 'auth',
-  targetMachineId: null,
   issueNumber: null,
   issueUrl: null,
   prUrl: 'https://github.com/acme/app/pull/7',
@@ -59,8 +58,6 @@ const jobRow = {
   orderId: 'o1',
   stepId: 's1',
   cellId: 'cell_1',
-  machineId: null,
-  localJobId: null,
   stationId: 'build',
   attempt: 1,
   status: 'completed' as const,
@@ -68,7 +65,6 @@ const jobRow = {
   model: 'sonnet',
   tier: 'strong' as const,
   durationMs: 1200,
-  tokensUsed: null,
   session: {
     id: 'sess-1',
     url: 'https://claude.ai/code/session_01abc',
@@ -213,25 +209,6 @@ describe('genba database', () => {
         merged_at text,
         reset_worktree integer DEFAULT false NOT NULL
       );
-      CREATE TABLE jobs (
-        id text PRIMARY KEY NOT NULL,
-        order_id text NOT NULL,
-        step_id text NOT NULL,
-        cell_id text NOT NULL,
-        station_id text NOT NULL,
-        attempt integer NOT NULL,
-        status text NOT NULL,
-        runner text,
-        model text,
-        tier text,
-        duration_ms integer,
-        session text,
-        cost_usd real,
-        usage text,
-        summary text,
-        started_at text NOT NULL,
-        finished_at text
-      );
       CREATE TABLE __drizzle_migrations (
         id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
         hash text NOT NULL,
@@ -321,17 +298,17 @@ describe('genba database', () => {
     expect(db.select().from(incidents).all()).toEqual([]);
   });
 
-  it('persists events with monotonic seq across reopen and rejects duplicate ids', async () => {
+  it('persists events with monotonic seq across reopen and rejects duplicate ids', () => {
     const path = dbPath();
     const store = createSqliteStore(path);
 
-    const first = await store.appendEvent({
+    const first = store.appendEvent({
       id: 'evt-1',
       type: 'order',
       payload: { type: 'order', at: AT, order: 'add-login' },
       occurredAt: AT,
     });
-    const second = await store.appendEvent({
+    const second = store.appendEvent({
       id: 'evt-2',
       type: 'job_started',
       payload: {
@@ -342,7 +319,7 @@ describe('genba database', () => {
       },
       occurredAt: AT,
     });
-    const third = await store.appendEvent({
+    const third = store.appendEvent({
       id: 'evt-3',
       type: 'job_finished',
       payload: {
@@ -357,30 +334,30 @@ describe('genba database', () => {
     expect(first.seq).toBe(1);
     expect(second.seq).toBe(2);
     expect(third.seq).toBe(3);
-    await expect(
+    expect(() =>
       store.appendEvent({
         id: 'evt-1',
         type: 'order',
         payload: { type: 'order', at: AT },
         occurredAt: AT,
       }),
-    ).rejects.toThrow();
-    await store.close();
+    ).toThrow();
+    store.close();
 
     const reopened = createSqliteStore(path);
-    expect(await reopened.eventsSince(0, 2)).toEqual([first, second]);
-    expect(await reopened.eventsSince(1)).toEqual([second, third]);
-    expect(await reopened.eventsSince(3)).toEqual([]);
-    expect(await reopened.latestEventSeq()).toBe(3);
-    await reopened.close();
+    expect(reopened.eventsSince(0, 2)).toEqual([first, second]);
+    expect(reopened.eventsSince(1)).toEqual([second, third]);
+    expect(reopened.eventsSince(3)).toEqual([]);
+    expect(reopened.latestEventSeq()).toBe(3);
+    reopened.close();
   });
 
-  it('returns 0 from latestEventSeq when events table is empty', async () => {
+  it('returns 0 from latestEventSeq when events table is empty', () => {
     const dir = tempDir('factory-events-empty');
     const store = createSqliteStore(join(dir, 'empty.sqlite'));
 
-    expect(await store.latestEventSeq()).toBe(0);
-    await store.close();
+    expect(store.latestEventSeq()).toBe(0);
+    store.close();
   });
 
   it('round-trips an event row through the drizzle schema', () => {

@@ -103,7 +103,7 @@ const createHarness = () => {
     homes,
   });
 
-  const startJobOn = async (cellId: string, slug: string) => {
+  const startJobOn = (cellId: string, slug: string) => {
     const now = clock.iso();
     const order = {
       id: context.newId('ord'),
@@ -117,7 +117,6 @@ const createHarness = () => {
       parentSlug: null,
       planId: null,
       issueNumber: null,
-      targetMachineId: null,
       issueUrl: null,
       prUrl: null,
       prNumber: null,
@@ -147,7 +146,6 @@ const createHarness = () => {
       orderId: order.id,
       stepId: step.id,
       cellId,
-      machineId: null,
       stationId: 'build',
       attempt: 1,
       status: 'running' as const,
@@ -155,7 +153,6 @@ const createHarness = () => {
       model: null,
       tier: null,
       durationMs: null,
-      tokensUsed: null,
       session: null,
       costUsd: null,
       usage: null,
@@ -163,13 +160,13 @@ const createHarness = () => {
       startedAt: now,
       finishedAt: null,
     };
-    await store.insertOrder(order, [step]);
-    await store.insertJob(job);
+    store.insertOrder(order, [step]);
+    store.insertJob(job);
     return { order, step, job };
   };
 
-  const finishJob = async (jobId: string) => {
-    await store.updateJob(jobId, {
+  const finishJob = (jobId: string) => {
+    store.updateJob(jobId, {
       status: 'completed',
       finishedAt: clock.iso(),
     });
@@ -193,7 +190,7 @@ describe('supervisor scale and drain', () => {
     await supervisor.scale(2);
 
     expect(openedHomes).toEqual(['cell_1', 'cell_2']);
-    expect(await supervisor.status()).toMatchObject({
+    expect(supervisor.status()).toMatchObject({
       desired: 2,
       crashLoop: false,
       cells: [
@@ -206,13 +203,13 @@ describe('supervisor scale and drain', () => {
   it('stops excess idle cells immediately and marks excess running cells draining', async () => {
     const { supervisor, closedHomes, startJobOn, finishJob } = createHarness();
     await supervisor.scale(2);
-    const { job } = await startJobOn('cell_1', 'order-a');
+    const { job } = startJobOn('cell_1', 'order-a');
 
     await supervisor.scale(0);
 
     expect(closedHomes).toEqual(['cell_2']);
     expect(supervisor.isStopping('cell_1')).toBe(true);
-    expect((await supervisor.status()).cells).toEqual([
+    expect(supervisor.status().cells).toEqual([
       expect.objectContaining({
         cellId: 'cell_1',
         state: 'draining',
@@ -220,23 +217,23 @@ describe('supervisor scale and drain', () => {
       }),
     ]);
 
-    await finishJob(job.id);
+    finishJob(job.id);
     await supervisor.reconcile();
 
-    expect((await supervisor.status()).cells).toEqual([]);
+    expect(supervisor.status().cells).toEqual([]);
     expect(closedHomes).toEqual(['cell_2', 'cell_1']);
   });
 
   it('stops idle slots before draining running slots on mixed scale-down', async () => {
     const { supervisor, closedHomes, startJobOn } = createHarness();
     await supervisor.scale(2);
-    await startJobOn('cell_2', 'order-b');
+    startJobOn('cell_2', 'order-b');
 
     await supervisor.scale(1);
 
     expect(closedHomes).toEqual(['cell_1']);
     expect(supervisor.isStopping('cell_2')).toBe(false);
-    expect((await supervisor.status()).cells).toEqual([
+    expect(supervisor.status().cells).toEqual([
       expect.objectContaining({
         cellId: 'cell_2',
         state: 'running',
@@ -247,8 +244,8 @@ describe('supervisor scale and drain', () => {
   it('cancels draining without respawning when scaling back up', async () => {
     const { supervisor, openedHomes, startJobOn } = createHarness();
     await supervisor.scale(2);
-    await startJobOn('cell_1', 'order-a');
-    await startJobOn('cell_2', 'order-b');
+    startJobOn('cell_1', 'order-a');
+    startJobOn('cell_2', 'order-b');
 
     await supervisor.scale(1);
     expect(supervisor.isStopping('cell_1')).toBe(false);
@@ -257,7 +254,7 @@ describe('supervisor scale and drain', () => {
     await supervisor.scale(2);
     expect(supervisor.isStopping('cell_2')).toBe(false);
     expect(openedHomes).toEqual(['cell_1', 'cell_2']);
-    expect((await supervisor.status()).cells.map((c) => c.state)).toEqual([
+    expect(supervisor.status().cells.map((c) => c.state)).toEqual([
       'running',
       'running',
     ]);
@@ -266,25 +263,25 @@ describe('supervisor scale and drain', () => {
   it('force-stops running cells and refunds their jobs on scale --force and stopAll', async () => {
     const { store, supervisor, closedHomes, startJobOn } = createHarness();
     await supervisor.scale(2);
-    const first = await startJobOn('cell_1', 'order-a');
-    const second = await startJobOn('cell_2', 'order-b');
+    const first = startJobOn('cell_1', 'order-a');
+    const second = startJobOn('cell_2', 'order-b');
 
     await supervisor.scale(1, { force: true });
 
     expect(closedHomes).toEqual(['cell_2']);
-    expect((await store.stepsOf(second.order.id))[0]).toMatchObject({
+    expect(store.stepsOf(second.order.id)[0]).toMatchObject({
       status: 'pending',
       attemptsUsed: 0,
     });
-    expect((await store.findJob(first.job.id))?.status).toBe('running');
+    expect(store.findJob(first.job.id)?.status).toBe('running');
 
     await supervisor.stopAll();
 
     expect(closedHomes).toEqual(['cell_2', 'cell_1']);
-    expect((await store.stepsOf(first.order.id))[0]).toMatchObject({
+    expect(store.stepsOf(first.order.id)[0]).toMatchObject({
       status: 'pending',
       attemptsUsed: 0,
     });
-    expect((await supervisor.status()).cells).toEqual([]);
+    expect(supervisor.status().cells).toEqual([]);
   });
 });

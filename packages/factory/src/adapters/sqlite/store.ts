@@ -1,14 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { FactoryEvent } from '#application/core/context.ts';
-import type {
-  StatsQueryOptions,
-  StoredEvent,
-  StoredOrder,
-  StorePort,
-} from '#application/ports/store.port.ts';
+import type { StoredEvent, StorePort } from '#application/ports/store.port.ts';
 import { openGenbaDb } from '#db/client.ts';
 import { events, incidents, jobs, orderSteps, orders } from '#db/schema.ts';
-import { computeStats } from '#domain/stats.ts';
 
 const ACTIVE = ['claimed', 'running'] as const;
 
@@ -20,123 +14,65 @@ const toStoredEvent = (row: typeof events.$inferSelect): StoredEvent => ({
   occurredAt: row.occurredAt,
 });
 
-const orderMatchFor = (machineId: string | null) =>
-  machineId === null
-    ? isNull(orders.targetMachineId)
-    : or(isNull(orders.targetMachineId), eq(orders.targetMachineId, machineId));
-
 export const createSqliteStore = (sqlitePath: string): StorePort => {
   const db = openGenbaDb(sqlitePath);
   const inserted = sql`rowid`;
-  let txQueue: Promise<unknown> = Promise.resolve();
-
-  const runTransaction = async <T>(work: () => Promise<T>): Promise<T> => {
-    const previous = txQueue;
-    const gate = Promise.withResolvers<void>();
-    txQueue = gate.promise;
-    await previous.catch(() => undefined);
-    db.$client.exec('BEGIN IMMEDIATE');
-    try {
-      const result = await work();
-      db.$client.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.$client.exec('ROLLBACK');
-      throw error;
-    } finally {
-      gate.resolve();
-    }
-  };
-
-  const listOrders = async (): Promise<StoredOrder[]> =>
-    db.select().from(orders).orderBy(inserted).all();
-
-  const listSteps = async () =>
-    db.select().from(orderSteps).orderBy(inserted).all();
-
-  const listJobs = async () => db.select().from(jobs).orderBy(inserted).all();
-
-  const listIncidents = async () =>
-    db.select().from(incidents).orderBy(inserted).all();
-
   return {
-    transaction: runTransaction,
-    listOrders,
-    findOrder: async (key) =>
+    transaction: (work) =>
+      db.transaction(() => work(), { behavior: 'immediate' }),
+    listOrders: () => db.select().from(orders).orderBy(inserted).all(),
+    findOrder: (key) =>
       db
         .select()
         .from(orders)
         .where(or(eq(orders.id, key), eq(orders.slug, key)))
         .get(),
-    insertOrder: async (order, steps) => {
+    insertOrder: (order, steps) => {
       db.insert(orders).values(order).run();
       for (const step of steps) db.insert(orderSteps).values(step).run();
     },
-    updateOrder: async (id, patch) => {
+    updateOrder: (id, patch) => {
       db.update(orders).set(patch).where(eq(orders.id, id)).run();
     },
-    claimNextJob: async (machineId = null) =>
-      runTransaction(async () => {
-        const next = db
-          .select()
-          .from(orders)
-          .where(and(eq(orders.status, 'queued'), orderMatchFor(machineId)))
-          .orderBy(inserted)
-          .limit(1)
-          .get();
-        if (next === undefined) return undefined;
-        const at = new Date().toISOString();
-        const updated = db
-          .update(orders)
-          .set({
-            status: 'running',
-            updatedAt: at,
-            startedAt: next.startedAt ?? at,
-          })
-          .where(and(eq(orders.id, next.id), eq(orders.status, 'queued')))
-          .returning()
-          .get();
-        return updated;
-      }),
-    stepsOf: async (orderId) =>
+    stepsOf: (orderId) =>
       db
         .select()
         .from(orderSteps)
         .where(eq(orderSteps.orderId, orderId))
         .orderBy(inserted)
         .all(),
-    listSteps,
-    insertStep: async (step) => {
+    listSteps: () => db.select().from(orderSteps).orderBy(inserted).all(),
+    insertStep: (step) => {
       db.insert(orderSteps).values(step).run();
     },
-    updateStep: async (id, patch) => {
+    updateStep: (id, patch) => {
       db.update(orderSteps).set(patch).where(eq(orderSteps.id, id)).run();
     },
-    jobsOf: async (orderId) =>
+    jobsOf: (orderId) =>
       db
         .select()
         .from(jobs)
         .where(eq(jobs.orderId, orderId))
         .orderBy(inserted)
         .all(),
-    listJobs,
-    activeJobs: async () =>
+    listJobs: () => db.select().from(jobs).orderBy(inserted).all(),
+    activeJobs: () =>
       db
         .select()
         .from(jobs)
         .where(inArray(jobs.status, [...ACTIVE]))
         .all(),
-    findJob: async (id) => db.select().from(jobs).where(eq(jobs.id, id)).get(),
-    insertJob: async (job) => {
+    findJob: (id) => db.select().from(jobs).where(eq(jobs.id, id)).get(),
+    insertJob: (job) => {
       db.insert(jobs).values(job).run();
     },
-    updateJob: async (id, patch) => {
+    updateJob: (id, patch) => {
       db.update(jobs).set(patch).where(eq(jobs.id, id)).run();
     },
-    listIncidents,
-    findIncident: async (id) =>
+    listIncidents: () => db.select().from(incidents).orderBy(inserted).all(),
+    findIncident: (id) =>
       db.select().from(incidents).where(eq(incidents.id, id)).get(),
-    openIncidentOf: async (orderId) =>
+    openIncidentOf: (orderId) =>
       db
         .select()
         .from(incidents)
@@ -145,13 +81,13 @@ export const createSqliteStore = (sqlitePath: string): StorePort => {
         )
         .orderBy(desc(inserted))
         .get(),
-    insertIncident: async (incident) => {
+    insertIncident: (incident) => {
       db.insert(incidents).values(incident).run();
     },
-    updateIncident: async (id, patch) => {
+    updateIncident: (id, patch) => {
       db.update(incidents).set(patch).where(eq(incidents.id, id)).run();
     },
-    appendEvent: async (event) => {
+    appendEvent: (event) => {
       const row = db
         .insert(events)
         .values({
@@ -164,14 +100,14 @@ export const createSqliteStore = (sqlitePath: string): StorePort => {
         .get();
       return toStoredEvent(row);
     },
-    latestEventSeq: async () =>
+    latestEventSeq: () =>
       db
         .select({ seq: events.seq })
         .from(events)
         .orderBy(desc(events.seq))
         .limit(1)
         .get()?.seq ?? 0,
-    eventsSince: async (sinceSeq, limit) => {
+    eventsSince: (sinceSeq, limit) => {
       const query = db
         .select()
         .from(events)
@@ -180,17 +116,7 @@ export const createSqliteStore = (sqlitePath: string): StorePort => {
       const rows = limit === undefined ? query.all() : query.limit(limit).all();
       return rows.map(toStoredEvent);
     },
-    getStats: async (options: StatsQueryOptions = {}) =>
-      computeStats({
-        orders: await listOrders(),
-        jobs: await listJobs(),
-        incidents: await listIncidents(),
-        steps: await listSteps(),
-        line: options.line,
-        since: options.since,
-        sinceIso: options.sinceIso,
-      }),
-    close: async () => {
+    close: () => {
       db.$client.close();
     },
   };

@@ -46,31 +46,19 @@ const statusOf = (outcome: JobOutcome): 'completed' | 'failed' =>
     ? 'failed'
     : 'completed';
 
-const tokensUsedOf = (usage: JobTokenUsage | undefined): number | null => {
-  if (usage === undefined) return null;
-  return (
-    usage.inputTokens +
-    usage.outputTokens +
-    usage.cacheReadTokens +
-    usage.cacheWriteTokens
-  );
-};
-
-export const settleJob = async (
+/** Records a finished job and moves its order; call inside a transaction. */
+export const settleJob = (
   context: FactoryContext,
   job: StoredJob,
   completion: Completion,
-): Promise<StoredJob> => {
+): StoredJob => {
   const at = nowOf(context);
   const { outcome, durationMs, runner, model, tier, session, costUsd, usage } =
     completion;
   const detail = detailOf(outcome) ?? null;
-  const status = statusOf(outcome);
-  const tokensUsed = tokensUsedOf(usage);
-  await context.store.updateJob(job.id, {
-    status,
+  context.store.updateJob(job.id, {
+    status: statusOf(outcome),
     durationMs,
-    tokensUsed,
     runner: runner ?? null,
     model: model ?? null,
     tier: tier ?? null,
@@ -80,16 +68,17 @@ export const settleJob = async (
     summary: detail,
     finishedAt: at,
   });
-  await context.store.updateStep(job.stepId, {
+  context.store.updateStep(job.stepId, {
     finishedAt: at,
     ...(outcome.kind === 'passed' && outcome.evidence !== undefined
       ? { evidence: outcome.evidence }
       : {}),
   });
+  // Cleared only now: a requeued job must still recreate the worktree.
   if (!isSideStation(job.stationId)) {
-    await context.store.updateOrder(job.orderId, { resetWorktree: false });
+    context.store.updateOrder(job.orderId, { resetWorktree: false });
   }
-  const order = (await context.store.findOrder(job.orderId))!;
+  const order = context.store.findOrder(job.orderId)!;
   context.publish({
     type: 'job_finished',
     at,
@@ -98,10 +87,9 @@ export const settleJob = async (
     status: outcome.kind,
     detail: detail ?? undefined,
   });
-  const steps = await context.store.stepsOf(order.id);
-  const open = await context.store.openIncidentOf(order.id);
-  const orderJobs = await context.store.jobsOf(order.id);
-  await applyDecision(
+  const steps = context.store.stepsOf(order.id);
+  const open = context.store.openIncidentOf(order.id);
+  applyDecision(
     context,
     order,
     decideAfterJob({
@@ -111,28 +99,13 @@ export const settleJob = async (
       outcome,
       incidentStationId:
         steps.find((step) => step.id === open?.stepId)?.stationId ?? null,
-      mechanicRuns: orderJobs.filter(
-        (entry) => entry.stationId === MECHANIC_STATION && entry.id !== job.id,
-      ).length,
+      mechanicRuns: context.store
+        .jobsOf(order.id)
+        .filter(
+          (entry) =>
+            entry.stationId === MECHANIC_STATION && entry.id !== job.id,
+        ).length,
     }),
   );
-  const settled = (await context.store.findJob(job.id))!;
-  await context.telemetry?.onJobFinished({
-    jobId: settled.id,
-    orderId: settled.orderId,
-    orderSlug: order.slug,
-    stationId: settled.stationId,
-    cellId: settled.cellId,
-    machineId: settled.machineId ?? null,
-    status,
-    outcomeKind: outcome.kind,
-    durationMs,
-    tokensUsed,
-    costUsd: settled.costUsd,
-    runner: settled.runner,
-    model: settled.model,
-    tier: settled.tier,
-    finishedAt: at,
-  });
-  return settled;
+  return context.store.findJob(job.id)!;
 };

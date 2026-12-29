@@ -44,7 +44,6 @@ const hasOrderChanges = (
   existing.priority !== incoming.priority ||
   existing.parentSlug !== incoming.parentSlug ||
   existing.planId !== incoming.planId ||
-  existing.targetMachineId !== incoming.targetMachineId ||
   (incoming.issueNumber !== null &&
     existing.issueNumber !== incoming.issueNumber) ||
   (incoming.issueUrl !== null && existing.issueUrl !== incoming.issueUrl);
@@ -83,16 +82,16 @@ const shouldCancelForIssueSync = (
   return false;
 };
 
-const importOrders = async (
+const importOrders = (
   context: FactoryContext,
   { orders, cancelIssueNumbers, activeIssueNumbers }: ImportInput,
-): Promise<{
+): {
   imported: number;
   updated: number;
   cancelled: number;
   skipped: number;
-}> => {
-  const existingOrders = await context.store.listOrders();
+} => {
+  const existingOrders = context.store.listOrders();
   const bySlug = new Map(existingOrders.map((order) => [order.slug, order]));
   const known = new Set(bySlug.keys());
   const incoming: IncomingOrder[] = [];
@@ -140,10 +139,10 @@ const importOrders = async (
   const at = nowOf(context);
   let cancelled = 0;
 
-  await context.store.transaction(async () => {
+  context.store.transaction(() => {
     for (const { order, steps } of ordered) {
       const id = context.newId('ord');
-      await context.store.insertOrder(
+      context.store.insertOrder(
         {
           ...order,
           id,
@@ -170,7 +169,7 @@ const importOrders = async (
       );
     }
     for (const { existing, next } of updates) {
-      await context.store.updateOrder(existing.id, {
+      context.store.updateOrder(existing.id, {
         title: next.title,
         body: next.body,
         line: next.line,
@@ -178,7 +177,6 @@ const importOrders = async (
         priority: next.priority,
         parentSlug: next.parentSlug,
         planId: next.planId,
-        targetMachineId: next.targetMachineId,
         ...(next.issueNumber !== null ? { issueNumber: next.issueNumber } : {}),
         ...(next.issueUrl !== null ? { issueUrl: next.issueUrl } : {}),
         ...(next.runOptions !== undefined
@@ -188,17 +186,17 @@ const importOrders = async (
       });
     }
     for (const order of toCancel) {
-      const current = await context.store.findOrder(order.id);
+      const current = context.store.findOrder(order.id);
       if (current === undefined || current.status !== 'queued') continue;
-      await applyDecision(context, current, {
-        steps: [],
-        orderStatus: 'cancelled',
-      });
-      await cancelQueuedDescendants(context, current);
+      applyDecision(context, current, { steps: [], orderStatus: 'cancelled' });
+      cancelQueuedDescendants(context, current);
     }
-    cancelled = (await context.store.listOrders()).filter(
-      (order) => order.status === 'cancelled' && !beforeCancelled.has(order.id),
-    ).length;
+    cancelled = context.store
+      .listOrders()
+      .filter(
+        (order) =>
+          order.status === 'cancelled' && !beforeCancelled.has(order.id),
+      ).length;
   });
 
   for (const { order } of ordered) {
@@ -229,8 +227,8 @@ const importOrders = async (
 export const importOrdersProcedure = cliProcedure({
   schema: withZodSchema(importOrdersContract),
 })({
-  handler: async ({ body }, ctx) => ({
+  handler: ({ body }, ctx) => ({
     code: 200 as const,
-    ...(await importOrders(ctx, body)),
+    ...importOrders(ctx, body),
   }),
 });

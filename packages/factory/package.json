@@ -5,8 +5,7 @@
   "private": true,
   "exports": {
     "./start": "./src/start.ts",
-    "./embedded": "./src/embedded.ts",
-    "./store-push": "./src/adapters/turso/push.ts"
+    "./embedded": "./src/embedded.ts"
   },
   "imports": {
     "#*": "./src/*"
@@ -17,7 +16,6 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
-    "@libsql/client": "catalog:",
     "@repo/contract-kit": "workspace:*",
     "@repo/contracts": "workspace:*",
     "@repo/eda": "workspace:*",

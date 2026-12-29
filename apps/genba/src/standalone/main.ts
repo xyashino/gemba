@@ -181,10 +181,10 @@ const reportOnceOutcome = async (
   deps: CliDeps,
   order: ParsedOrder,
   cellId: string,
-  factory: Awaited<ReturnType<typeof createEmbeddedFactory>>,
+  factory: ReturnType<typeof createEmbeddedFactory>,
   interrupted: boolean,
 ): Promise<number> => {
-  const result = (await factory.order(order.slug))!;
+  const result = factory.order(order.slug)!;
   const delivered = result.status === 'delivered';
   if (delivered || interrupted) {
     await factory.homes.close(cellId);
@@ -197,7 +197,7 @@ const reportOnceOutcome = async (
     `${order.slug}: ${result.status}${result.prUrl === null ? '' : ` ${result.prUrl}`}`,
   );
   if (delivered) return EXIT.ok;
-  for (const job of await factory.jobsOf(result.id)) {
+  for (const job of factory.jobsOf(result.id)) {
     if (job.status === 'failed') {
       deps.err(`${job.stationId} #${job.attempt}: ${job.summary ?? ''}`);
     }
@@ -239,7 +239,7 @@ export const runOrderOnce = async (
         `branch ${branch} exists from an earlier run: rename the order file, or remove ${WORKTREES_DIR}/${order.slug} and the branch`,
       );
     }
-    const factory = await createEmbeddedFactory({
+    const factory = createEmbeddedFactory({
       cellId,
       readRepo: readOnce(root, options?.fallbackLine),
       homes: {
@@ -286,7 +286,7 @@ export const runOrderOnce = async (
           fallbackLine: options?.fallbackLine,
           api: untilSettled(
             cellApi,
-            async () => (await factory.order(order.slug))!.status,
+            () => factory.order(order.slug)!.status,
             () => stop.abort(),
           ),
           signal: stop.signal,

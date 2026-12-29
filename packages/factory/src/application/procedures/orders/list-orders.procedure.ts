@@ -50,7 +50,7 @@ const inDateWindow = (
 export const listOrdersProcedure = cliProcedure({
   schema: withZodSchema(listOrdersContract),
 })({
-  handler: async ({ query }, ctx) => {
+  handler: ({ query }, ctx) => {
     const now = new Date(nowOf(ctx));
     const sinceIso = parseBound('since', query.since, now);
     const untilIso = parseBound('until', query.until, now);
@@ -59,7 +59,7 @@ export const listOrdersProcedure = cliProcedure({
         `invalid date window: since (${sinceIso}) is after until (${untilIso})`,
       );
     }
-    const all = await ctx.store.listOrders();
+    const all = ctx.store.listOrders();
     const bySlug = new Map(all.map((order) => [order.slug, order]));
     const matching = all.filter(
       (order) =>

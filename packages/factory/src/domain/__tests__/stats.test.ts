@@ -18,7 +18,6 @@ const orderOf = (
   status: 'delivered',
   parentSlug: null,
   planId: null,
-  targetMachineId: null,
   issueNumber: null,
   issueUrl: null,
   prUrl: null,
@@ -38,7 +37,6 @@ const jobOf = (
 ): Job => ({
   stepId: `${overrides.orderId}-step-1`,
   cellId: 'cell_1',
-  machineId: null,
   stationId: 'build',
   attempt: 1,
   status: 'completed',
@@ -46,7 +44,6 @@ const jobOf = (
   model: 'sonnet',
   tier: 'strong',
   durationMs: 1000,
-  tokensUsed: null,
   session: null,
   costUsd: 0.1,
   usage: {
@@ -120,7 +117,6 @@ describe('computeStats', () => {
       retries: 0,
       flakyChecks: 0,
       durationMs: 0,
-      avgDurationMs: null,
       costUsd: 0,
       usage: {
         inputTokens: 0,
@@ -217,7 +213,6 @@ describe('computeStats', () => {
       retries: 1,
       flakyChecks: 0,
       durationMs: 5000,
-      avgDurationMs: 2500,
       costUsd: 0.75,
       usage: {
         inputTokens: 250,

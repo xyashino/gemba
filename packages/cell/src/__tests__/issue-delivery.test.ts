@@ -172,7 +172,6 @@ const makeJob = (
         orderId: 'ord_1',
         stepId: 'step_1',
         cellId: 'cell_1',
-        machineId: null,
         stationId: 'deliver',
         attempt: 1,
         status: 'running',
@@ -180,7 +179,6 @@ const makeJob = (
         model: null,
         tier: null,
         durationMs: null,
-        tokensUsed: null,
         session: null,
         costUsd: null,
         usage: null,
@@ -198,7 +196,6 @@ const makeJob = (
         status: 'running',
         parentSlug: null,
         planId: null,
-        targetMachineId: null,
         issueNumber:
           overrides.issueNumber === undefined ? 42 : overrides.issueNumber,
         issueUrl:

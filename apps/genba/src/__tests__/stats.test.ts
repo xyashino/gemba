@@ -54,7 +54,6 @@ const EMPTY_STATS: StatsBody = {
     retries: 0,
     flakyChecks: 0,
     durationMs: 0,
-    avgDurationMs: null,
     costUsd: 0,
     usage: {
       inputTokens: 0,
@@ -66,7 +65,6 @@ const EMPTY_STATS: StatsBody = {
     missingUsageJobs: 0,
   },
   byLine: [],
-  byMachine: [],
   byRunnerModel: [],
   topOrders: [],
 };
@@ -95,7 +93,6 @@ const POPULATED_STATS: StatsBody = {
     retries: 1,
     flakyChecks: 0,
     durationMs: 75000,
-    avgDurationMs: 25000,
     costUsd: 1.25,
     usage: {
       inputTokens: 1200,
@@ -133,7 +130,6 @@ const POPULATED_STATS: StatsBody = {
       missingUsageJobs: 1,
     },
   ],
-  byMachine: [],
   byRunnerModel: [
     {
       runner: 'claude',

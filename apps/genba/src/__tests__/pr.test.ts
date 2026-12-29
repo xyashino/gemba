@@ -69,7 +69,6 @@ const orderOf = (
   status,
   parentSlug: null,
   planId: null,
-  targetMachineId: null,
   issueNumber: null,
   issueUrl: null,
   prUrl:

@@ -30,7 +30,6 @@ import { REPO_ENV, runUpdate } from './commands/update.ts';
 import { runWatchFull } from './commands/watch-full.ts';
 import { runMemoryConsolidate } from '../standalone/memory-consolidate.ts';
 import { runRebase } from '../standalone/rebase.ts';
-import { runStorePush } from '../standalone/store-push.ts';
 import type { CliDeps } from './context.ts';
 import { CliError } from './context.ts';
 
@@ -94,7 +93,6 @@ Tunnel / Herdr / Memory:
                                close a cached SSH tunnel and remove its entry
   herdr install-mod [--home <dir>] [--layout <name>] [--sidebar] [--dry-run] [--json]
                                install or update genba herdr-app mods (--sidebar adds grouped UI)
-  store push [--json]          push local SQLite orders and jobs to Turso idempotently
   memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]
                                consolidate notes and decisions into knowledge/`;
 
@@ -537,14 +535,6 @@ const commandsList = (): readonly CommandEntry[] => [
             dryRun: Boolean(values['dry-run']),
             json: Boolean(values.json),
           })
-        : null,
-  ),
-  defineCommand(
-    ['store', 'push'],
-    { json: { type: 'boolean', default: false } },
-    (deps, { values, positionals }) =>
-      positionals.length === 0
-        ? runStorePush(deps, { json: Boolean(values.json) })
         : null,
   ),
   defineCommand(

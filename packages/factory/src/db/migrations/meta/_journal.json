@@ -57,13 +57,6 @@
       "when": 1795738020000,
       "tag": "0008_order_run_options",
       "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "6",
-      "when": 1795738080000,
-      "tag": "0009_multi_vps_targeting",
-      "breakpoints": true
     }
   ]
 }

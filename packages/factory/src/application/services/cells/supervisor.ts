@@ -65,7 +65,7 @@ export type Supervisor = {
   scale(count: number, options?: { force?: boolean }): Promise<void>;
   /** one health pass: bury dead Cells, then respawn up to the target */
   reconcile(): Promise<void>;
-  status(): Promise<{ desired: number; crashLoop: boolean; cells: CellView[] }>;
+  status(): { desired: number; crashLoop: boolean; cells: CellView[] };
   cellOfToken(token: string): string | undefined;
   isStopping(cellId: string): boolean;
   setRunner(cellId: string, runner: RunnerProcess | null): void;
@@ -152,8 +152,8 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
     }
   };
 
-  const jobOf = async (cellId: string) =>
-    (await context.store.activeJobs()).find((job) => job.cellId === cellId);
+  const jobOf = (cellId: string) =>
+    context.store.activeJobs().find((job) => job.cellId === cellId);
 
   const changed = (): void => {
     context.publish({
@@ -165,8 +165,8 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
 
   // Only reached once the Cell and its runner are confirmed dead.
   const release = async (cellId: string, refund: boolean): Promise<void> => {
-    const job = await jobOf(cellId);
-    if (job !== undefined) await requeueJob(context, job, refund);
+    const job = jobOf(cellId);
+    if (job !== undefined) requeueJob(context, job, refund);
     cells.delete(cellId);
     await persist();
     changed();
@@ -281,10 +281,8 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       }
       return;
     }
-    const activeJobs = await context.store.activeJobs();
-    const busyCellIds = new Set(activeJobs.map((job) => job.cellId));
     const idleEntries = sortedDesc(
-      [...cells.values()].filter((entry) => !busyCellIds.has(entry.cellId)),
+      [...cells.values()].filter((entry) => jobOf(entry.cellId) === undefined),
     );
     for (const entry of idleEntries) {
       if (cells.size <= desired && !entry.stopping) continue;
@@ -292,8 +290,8 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       await homes.close(entry.cellId);
       crashed.delete(entry.cellId);
     }
-    const running = [...cells.values()].filter((entry) =>
-      busyCellIds.has(entry.cellId),
+    const running = [...cells.values()].filter(
+      (entry) => jobOf(entry.cellId) !== undefined,
     );
     const active = running.filter((entry) => !entry.stopping);
     if (active.length < desired) {
@@ -318,8 +316,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
 
   const reapDrained = async (): Promise<void> => {
     for (const entry of Array.from(cells.values())) {
-      if (!entry.stopping || (await jobOf(entry.cellId)) !== undefined)
-        continue;
+      if (!entry.stopping || jobOf(entry.cellId) !== undefined) continue;
       await stopCell(entry);
       await homes.close(entry.cellId);
       crashed.delete(entry.cellId);
@@ -351,8 +348,8 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
             }
           }
         }
-        for (const job of await context.store.activeJobs()) {
-          await requeueJob(context, job, true);
+        for (const job of context.store.activeJobs()) {
+          requeueJob(context, job, true);
         }
         await persist();
       }),
@@ -373,28 +370,24 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
         await reapDrained();
         await fill();
       }),
-    status: async () => {
-      const activeJobs = await context.store.activeJobs();
-      const jobByCell = new Map(activeJobs.map((job) => [job.cellId, job]));
-      return {
-        desired,
-        crashLoop,
-        cells: [...cells.values()].map((entry) => {
-          const job = jobByCell.get(entry.cellId);
-          return {
-            cellId: entry.cellId,
-            pid: entry.pid,
-            state: entry.stopping
-              ? 'draining'
-              : job === undefined
-                ? 'idle'
-                : 'running',
-            jobId: job?.id ?? null,
-            startedAt: entry.startedAt,
-          };
-        }),
-      };
-    },
+    status: () => ({
+      desired,
+      crashLoop,
+      cells: [...cells.values()].map((entry) => {
+        const job = jobOf(entry.cellId);
+        return {
+          cellId: entry.cellId,
+          pid: entry.pid,
+          state: entry.stopping
+            ? 'draining'
+            : job === undefined
+              ? 'idle'
+              : 'running',
+          jobId: job?.id ?? null,
+          startedAt: entry.startedAt,
+        };
+      }),
+    }),
     cellOfToken: (token) =>
       [...cells.values()].find((entry) => entry.token === token)?.cellId,
     isStopping: (cellId) => cells.get(cellId)?.stopping ?? true,
@@ -406,9 +399,9 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
     },
     stopCellOfJob: (jobId) =>
       exclusive(async () => {
-        const cellId = (await context.store.findJob(jobId))?.cellId;
+        const cellId = context.store.findJob(jobId)?.cellId;
         const entry = cellId === undefined ? undefined : cells.get(cellId);
-        if (entry !== undefined && (await jobOf(entry.cellId))?.id === jobId) {
+        if (entry !== undefined && jobOf(entry.cellId)?.id === jobId) {
           await stopCell(entry);
         }
       }),

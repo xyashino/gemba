@@ -9,8 +9,8 @@ import { waitingOnOf } from '#domain/waiting-on.ts';
 export const snapshotProcedure = cliProcedure({
   schema: withZodSchema(snapshotContract),
 })({
-  handler: async ({ query }, ctx) => {
-    const seq = await ctx.store.latestEventSeq();
+  handler: ({ query }, ctx) => {
+    const seq = ctx.store.latestEventSeq();
     if (query.sinceSeq !== undefined && query.sinceSeq === seq) {
       return {
         code: 200 as const,
@@ -29,21 +29,21 @@ export const snapshotProcedure = cliProcedure({
       );
     }
 
-    const allOrders = await ctx.store.listOrders();
+    const allOrders = ctx.store.listOrders();
     const bySlug = new Map(allOrders.map((order) => [order.slug, order]));
     const orders = allOrders.map((order) => ({
       ...order,
       waitingOn: waitingOnOf(order, (slug) => bySlug.get(slug)),
     }));
-    const allIncidents = await ctx.store.listIncidents();
+    const allIncidents = ctx.store.listIncidents();
     const incidents = allIncidents.filter(
       (incident) => incident.resolvedAt === null,
     );
     const stats = computeStats({
       orders: allOrders,
-      jobs: await ctx.store.listJobs(),
+      jobs: ctx.store.listJobs(),
       incidents: allIncidents,
-      steps: await ctx.store.listSteps(),
+      steps: ctx.store.listSteps(),
       since: query.statsSince,
       sinceIso,
     });
@@ -56,7 +56,7 @@ export const snapshotProcedure = cliProcedure({
         repoRoot: ctx.repoRoot,
         pid: process.pid,
         eventSeq: seq,
-        ...(await ctx.supervisor.status()),
+        ...ctx.supervisor.status(),
       },
       orders,
       incidents,

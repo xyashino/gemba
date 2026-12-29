@@ -25,24 +25,24 @@ const resolveIncident = (
   context: FactoryContext,
   incidentId: string,
   { resolution, stepId, diagnosis: written }: Resolution,
-): Promise<Incident> =>
-  context.store.transaction(async () => {
+): Incident =>
+  context.store.transaction(() => {
     const diagnosis =
       written === undefined ? undefined : redactSecrets(written);
-    const incident = await context.store.findIncident(incidentId);
+    const incident = context.store.findIncident(incidentId);
     if (incident === undefined) {
       throw new NotFound(`incident ${incidentId} missing`);
     }
     if (incident.resolvedAt !== null) {
       throw new AlreadyResolved('incident is resolved');
     }
-    const order = (await context.store.findOrder(incident.orderId))!;
+    const order = context.store.findOrder(incident.orderId)!;
     if (order.status !== 'blocked') {
       throw new InvalidState(
         `order ${order.slug} is ${order.status}: genba is still working on it`,
       );
     }
-    const steps = await context.store.stepsOf(order.id);
+    const steps = context.store.stepsOf(order.id);
     const decision = applyResolution(
       context.lineOf(order.line, order.runOptions?.fallbackLine),
       steps,
@@ -55,19 +55,19 @@ const resolveIncident = (
     if ('error' in decision) {
       throw new InvalidState(decision.error);
     }
-    await applyDecision(context, order, decision);
-    if (resolution === 'cancel') await cancelQueuedDescendants(context, order);
+    applyDecision(context, order, decision);
+    if (resolution === 'cancel') cancelQueuedDescendants(context, order);
     if (diagnosis !== undefined) {
-      await context.store.updateIncident(incidentId, { diagnosis });
+      context.store.updateIncident(incidentId, { diagnosis });
     }
-    return (await context.store.findIncident(incidentId))!;
+    return context.store.findIncident(incidentId)!;
   });
 
 export const resolveIncidentProcedure = cliProcedure({
   schema: withZodSchema(resolveIncidentContract),
 })({
-  handler: async ({ params, body }, ctx) => ({
+  handler: ({ params, body }, ctx) => ({
     code: 200 as const,
-    incident: await resolveIncident(ctx, params.id, body),
+    incident: resolveIncident(ctx, params.id, body),
   }),
 });
