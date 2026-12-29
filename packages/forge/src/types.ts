@@ -78,6 +78,38 @@ export type ForgeResult = ForgeRef & {
 
 export type IssueLabel = { name: string; color: string; description?: string };
 
+export type IssueState = 'open' | 'closed';
+
+export type ForgeIssue = {
+  number: number;
+  url: string;
+  title: string;
+  body: string;
+  state: IssueState;
+  labels: string[];
+  updatedAt: string;
+};
+
+export type ListIssuesOptions = {
+  label?: string;
+  state?: IssueState | 'all';
+  limit?: number;
+};
+
+export type CreateIssueSpec = {
+  cwd: string;
+  title: string;
+  body: string;
+  labels?: IssueLabel[];
+};
+
+export type SetIssueLabelsSpec = {
+  cwd: string;
+  issueNumber: number;
+  add?: IssueLabel[];
+  remove?: string[];
+};
+
 export type PublishPrSpec = {
   cwd: string;
   branch: string;
@@ -118,7 +150,11 @@ export type ForgeConfig = {
   redact?: (text: string) => string;
   /** throws to stop a publish before any forge CLI call */
   beforePublish?: (
-    spec: PublishPrSpec | UpsertIssueSpec,
+    spec:
+      | PublishPrSpec
+      | UpsertIssueSpec
+      | CreateIssueSpec
+      | { cwd: string; issueNumber: number; body: string },
   ) => void | Promise<void>;
   markers?: MarkerConfig;
 };
@@ -182,6 +218,11 @@ export type GitClient = {
 export type RemoteForgeClient = {
   publishPr(spec: PublishPrSpec): Promise<ForgeResult>;
   upsertIssue(spec: UpsertIssueSpec): Promise<ForgeResult>;
+  listIssues(cwd: string, options?: ListIssuesOptions): Promise<ForgeIssue[]>;
+  getIssue(cwd: string, issueNumber: number): Promise<ForgeIssue>;
+  createIssue(spec: CreateIssueSpec): Promise<ForgeResult>;
+  commentIssue(cwd: string, issueNumber: number, body: string): Promise<void>;
+  setIssueLabels(spec: SetIssueLabelsSpec): Promise<string[]>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
   getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;

@@ -1,12 +1,17 @@
 import { ForgeError } from '@repo/forge/types';
 import type {
+  CreateIssueSpec,
+  ForgeIssue,
   IssueLabel,
+  IssueState,
+  ListIssuesOptions,
   PrDetails,
   PrFileStat,
   PrInfo,
   PrMergeMethod,
   PrMergeOptions,
   PrMergeable,
+  SetIssueLabelsSpec,
 } from '@repo/forge/types';
 import type { PrOutcome } from '@repo/contracts/enums';
 import type { Body, Section } from '../domain/description.ts';
@@ -48,6 +53,11 @@ export type ForgeResult = ForgeRef & {
 export type ForgePort = {
   publishPr(spec: PublishPrSpec): Promise<ForgeResult>;
   upsertAndonIssue(spec: AndonIssueSpec): Promise<ForgeResult>;
+  listIssues(cwd: string, options?: ListIssuesOptions): Promise<ForgeIssue[]>;
+  getIssue(cwd: string, issueNumber: number): Promise<ForgeIssue>;
+  createIssue(spec: CreateIssueSpec): Promise<ForgeResult>;
+  commentIssue(cwd: string, issueNumber: number, body: string): Promise<void>;
+  setIssueLabels(spec: SetIssueLabelsSpec): Promise<string[]>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
   getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;
@@ -62,10 +72,15 @@ export type ForgePort = {
 
 export { ForgeError };
 export type {
+  CreateIssueSpec,
+  ForgeIssue,
+  IssueState,
+  ListIssuesOptions,
   PrDetails,
   PrFileStat,
   PrInfo,
   PrMergeMethod,
   PrMergeOptions,
   PrMergeable,
+  SetIssueLabelsSpec,
 };

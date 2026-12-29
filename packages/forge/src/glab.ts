@@ -17,6 +17,7 @@ import {
 } from './remote-ops.ts';
 import type {
   CheckOutcome,
+  ForgeIssue,
   IssueLabel,
   PrCheck,
   PrDetails,
@@ -34,6 +35,7 @@ const MR_URL = /https?:\/\/\S+\/-\/merge_requests\/(\d+)/;
 // Newer GitLab versions print issues as work items.
 const ISSUE_URL = /https?:\/\/\S+\/-\/(?:issues|work_items)\/(\d+)/;
 const ISSUES_PER_PAGE = 100;
+const DEFAULT_ISSUE_LIMIT = 100;
 const BODY_LIMIT = Math.min(1_000_000, ARG_BYTES_LIMIT);
 // GitLab shows a draft as a `Draft:` title prefix; the client compares and writes titles without it.
 const DRAFT_PREFIX = /^draft:\s*/i;
@@ -57,6 +59,15 @@ const issuesSchema = z.array(
     description: z.string().nullable(),
   }),
 );
+const issueDetailsSchema = z.object({
+  ...refShape,
+  title: z.string(),
+  description: z.string().nullable(),
+  state: z.enum(['opened', 'closed']),
+  labels: z.array(z.string()).default([]),
+  updated_at: z.string().default(''),
+});
+const issueDetailsListSchema = z.array(issueDetailsSchema);
 const mrStateSchema = z.object({
   state: z.enum(['opened', 'locked', 'merged', 'closed']),
 });
@@ -92,6 +103,8 @@ const jobsSchema = z.array(
   }),
 );
 
+const GLAB_ISSUE_STATE = { opened: 'open', closed: 'closed' } as const;
+
 // `locked` is GitLab's short-lived state while a merge is running.
 const MR_STATUS = {
   opened: 'open',
@@ -116,6 +129,18 @@ const mrMergeableOf = (
   }
   return 'mergeable';
 };
+
+const toForgeIssue = (
+  item: z.infer<typeof issueDetailsSchema>,
+): ForgeIssue => ({
+  number: item.iid,
+  url: item.web_url,
+  title: item.title,
+  body: item.description ?? '',
+  state: GLAB_ISSUE_STATE[item.state],
+  labels: item.labels,
+  updatedAt: item.updated_at,
+});
 
 const bareTitle = (title: string): string => title.replace(DRAFT_PREFIX, '');
 
@@ -227,8 +252,8 @@ export const createGlabClient = (
       if (batch.length < ISSUES_PER_PAGE) return jobs;
     }
   };
-  const ensureLabel = async (cwd: string, label: IssueLabel): Promise<void> => {
-    await process.run(
+  const ensureLabelResult = (cwd: string, label: IssueLabel) =>
+    process.run(
       GLAB,
       [
         'label',
@@ -241,8 +266,11 @@ export const createGlabClient = (
       ],
       cwd,
     );
+  const ensureLabel = async (cwd: string, label: IssueLabel): Promise<void> => {
+    await ensureLabelResult(cwd, label);
   };
-  const updateMrLabels = async (
+  const updateLabels = async (
+    kind: 'mr' | 'issue',
     cwd: string,
     id: string,
     labels: readonly IssueLabel[],
@@ -255,7 +283,7 @@ export const createGlabClient = (
     try {
       await glab(
         [
-          'mr',
+          kind,
           'update',
           id,
           ...labels.flatMap((label) => ['--label', label.name]),
@@ -270,6 +298,12 @@ export const createGlabClient = (
       return [`labels not updated: ${error.message}`];
     }
   };
+  const updateMrLabels = (
+    cwd: string,
+    id: string,
+    labels: readonly IssueLabel[],
+    removeLabels: readonly string[],
+  ): Promise<string[]> => updateLabels('mr', cwd, id, labels, removeLabels);
   return {
     publishPr: async (spec) => {
       const {
@@ -411,6 +445,86 @@ export const createGlabClient = (
           return createdRefOf(created, ISSUE_URL, 'glab issue create');
         },
       }),
+    listIssues: async (cwd, options = {}): Promise<ForgeIssue[]> => {
+      const state = options.state ?? 'open';
+      const limit = options.limit ?? DEFAULT_ISSUE_LIMIT;
+      if (limit <= 0) return [];
+      const results: ForgeIssue[] = [];
+      const perPage = Math.min(ISSUES_PER_PAGE, limit);
+      const stateArgs =
+        state === 'closed' ? ['--closed'] : state === 'all' ? ['--all'] : [];
+      for (let page = 1; results.length < limit; page += 1) {
+        const stdout = await glab(
+          [
+            'issue',
+            'list',
+            ...stateArgs,
+            ...(options.label ? ['--label', options.label] : []),
+            '--output',
+            'json',
+            '--page',
+            String(page),
+            '--per-page',
+            String(perPage),
+          ],
+          cwd,
+        );
+        const batch = parseForgeJson(
+          issueDetailsListSchema,
+          stdout,
+          'glab issue list',
+        );
+        for (const item of batch) {
+          results.push(toForgeIssue(item));
+          if (results.length >= limit) break;
+        }
+        if (batch.length < perPage) break;
+      }
+      return results;
+    },
+    getIssue: async (cwd, issueNumber): Promise<ForgeIssue> => {
+      const stdout = await glab(
+        ['issue', 'view', String(issueNumber), '--output', 'json'],
+        cwd,
+      );
+      return toForgeIssue(
+        parseForgeJson(issueDetailsSchema, stdout, 'glab issue view'),
+      );
+    },
+    createIssue: async ({ cwd, title, body, labels = [] }) => {
+      const warnings: string[] = [];
+      for (const label of labels) {
+        const res = await ensureLabelResult(cwd, label);
+        if (res.exitCode !== 0) {
+          const detail = res.stderr.trim();
+          warnings.push(
+            `label "${label.name}" not created: ${redact ? redact(detail) : detail}`,
+          );
+        }
+      }
+      const stdout = await glab(
+        [
+          'issue',
+          'create',
+          ...labels.flatMap((label) => ['--label', label.name]),
+          '--title',
+          fitTitle(title),
+          ...bodyArgs('--description', body),
+          '--yes',
+        ],
+        cwd,
+      );
+      const created = createdRefOf(stdout, ISSUE_URL, 'glab issue create');
+      return { ...created, warnings };
+    },
+    commentIssue: async (cwd, issueNumber, body): Promise<void> => {
+      await glab(
+        ['issue', 'note', String(issueNumber), '--message', body],
+        cwd,
+      );
+    },
+    setIssueLabels: ({ cwd, issueNumber, add = [], remove = [] }) =>
+      updateLabels('issue', cwd, String(issueNumber), add, remove),
     getPrStatus: async (cwd, prNumber) => {
       const stdout = await glab(
         ['mr', 'view', String(prNumber), '--output', 'json'],

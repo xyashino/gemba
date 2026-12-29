@@ -635,6 +635,170 @@ describe('glab client', () => {
     });
   });
 
+  describe('issue apis', () => {
+    it('lists issues with pagination, state/label filters, and limit', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'issue list': (call) => {
+            const page = argValue(call.args, '--page');
+            if (page === '1') {
+              return json([
+                {
+                  iid: 1,
+                  web_url: ISSUE_URL,
+                  title: 'Order 1',
+                  description: null,
+                  state: 'opened',
+                  labels: ['genba:order'],
+                  updated_at: '2026-12-29T00:00:00Z',
+                },
+                {
+                  iid: 2,
+                  web_url: 'https://gitlab.com/acme/repo/-/issues/2',
+                  title: 'Order 2',
+                  description: 'Desc',
+                  state: 'closed',
+                  labels: [],
+                  updated_at: '2026-12-28T00:00:00Z',
+                },
+              ]);
+            }
+            return json([]);
+          },
+        }),
+      );
+
+      const result = await createGlabClient(port).listIssues('/work/a', {
+        label: 'genba:order',
+        state: 'all',
+        limit: 2,
+      });
+
+      expect(result).toEqual([
+        {
+          number: 1,
+          url: ISSUE_URL,
+          title: 'Order 1',
+          body: '',
+          state: 'open',
+          labels: ['genba:order'],
+          updatedAt: '2026-12-29T00:00:00Z',
+        },
+        {
+          number: 2,
+          url: 'https://gitlab.com/acme/repo/-/issues/2',
+          title: 'Order 2',
+          body: 'Desc',
+          state: 'closed',
+          labels: [],
+          updatedAt: '2026-12-28T00:00:00Z',
+        },
+      ]);
+      expect(calls[0]!.args).toContain('--all');
+      expect(argValue(calls[0]!.args, '--label')).toBe('genba:order');
+    });
+
+    it('fetches a single issue', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({
+          'issue view': json({
+            iid: 9,
+            web_url: ISSUE_URL,
+            title: 'Order 9',
+            description: 'Body text',
+            state: 'closed',
+            labels: ['genba:order'],
+            updated_at: '2026-12-29T00:00:00Z',
+          }),
+        }),
+      );
+
+      const result = await createGlabClient(port).getIssue('/work/a', 9);
+
+      expect(result).toEqual({
+        number: 9,
+        url: ISSUE_URL,
+        title: 'Order 9',
+        body: 'Body text',
+        state: 'closed',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00Z',
+      });
+    });
+
+    it('creates an issue, parses work_items URL, and warns on label create failure', async () => {
+      const workItemUrl = 'https://gitlab.com/acme/repo/-/work_items/14';
+      const { port } = scriptedProcess(
+        repliesFor({
+          'label create': failed('token abc denied'),
+          'issue create': ok(`${workItemUrl}\n`),
+        }),
+      );
+
+      const result = await createGlabClient(port, {
+        redact: (text) => text.replace('abc', '[redacted]'),
+      }).createIssue({
+        cwd: '/work/a',
+        title: 'Order 14',
+        body: 'Order body',
+        labels: [{ name: 'genba:order', color: '1D76DB' }],
+      });
+
+      expect(result).toEqual({
+        number: 14,
+        url: workItemUrl,
+        warnings: ['label "genba:order" not created: token [redacted] denied'],
+      });
+    });
+
+    it('comments on an issue with glab issue note and redacts CLI errors', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'issue note': ok() }),
+      );
+      await createGlabClient(port).commentIssue('/work/a', 9, 'Note body');
+      expect(calls[0]!.args).toEqual([
+        'issue',
+        'note',
+        '9',
+        '--message',
+        'Note body',
+      ]);
+
+      const failing = scriptedProcess(
+        repliesFor({ 'issue note': failed('secret abc leaked') }),
+      );
+      await expect(
+        createGlabClient(failing.port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).commentIssue('/work/a', 9, 'Note body'),
+      ).rejects.toThrow('secret [redacted] leaked');
+    });
+
+    it('sets issue labels via glab issue update and warns on failure', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'label create': ok(),
+          'issue update': failed('HTTP 403'),
+        }),
+      );
+
+      const warnings = await createGlabClient(port).setIssueLabels({
+        cwd: '/work/a',
+        issueNumber: 9,
+        add: [{ name: 'genba:order', color: '1D76DB' }],
+        remove: ['old-label'],
+      });
+
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('labels not updated');
+      const update = callOf(calls, 'issue update');
+      expect(update.args).toContain('--label');
+      expect(update.args).toContain('genba:order');
+      expect(update.args).toContain('--unlabel');
+      expect(update.args).toContain('old-label');
+    });
+  });
+
   it('rejects listing output it cannot read as a ForgeError', async () => {
     const { port } = scriptedProcess(repliesFor({ 'mr list': ok('{') }));
 

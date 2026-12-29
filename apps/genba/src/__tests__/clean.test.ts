@@ -157,6 +157,17 @@ const depsOf = (
     forgeOf: () => ({
       publishPr: vi.fn(),
       upsertAndonIssue: vi.fn(),
+      listIssues: async () => [],
+      getIssue: async () => {
+        throw new Error('not used by clean');
+      },
+      createIssue: async () => {
+        throw new Error('not used by clean');
+      },
+      commentIssue: async () => {
+        throw new Error('not used by clean');
+      },
+      setIssueLabels: async () => [],
       checkAuth: async () => true,
       getPrStatus: async (_cwd, prNumber) => prStates[prNumber] ?? 'open',
       getPrInfo: async () => {

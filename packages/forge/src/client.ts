@@ -67,6 +67,20 @@ export const createForge = ({
       await config.beforePublish?.(spec);
       return (await remoteAt(spec.cwd)).upsertIssue(spec);
     },
+    listIssues: async (cwd, options) =>
+      (await remoteAt(cwd)).listIssues(cwd, options),
+    getIssue: async (cwd, issueNumber) =>
+      (await remoteAt(cwd)).getIssue(cwd, issueNumber),
+    createIssue: async (spec) => {
+      await config.beforePublish?.(spec);
+      return (await remoteAt(spec.cwd)).createIssue(spec);
+    },
+    commentIssue: async (cwd, issueNumber, body) => {
+      await config.beforePublish?.({ cwd, issueNumber, body });
+      return (await remoteAt(cwd)).commentIssue(cwd, issueNumber, body);
+    },
+    setIssueLabels: async (spec) =>
+      (await remoteAt(spec.cwd)).setIssueLabels(spec),
     getPrStatus: async (cwd, prNumber) =>
       (await remoteAt(cwd)).getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>

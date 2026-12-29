@@ -35,7 +35,7 @@ const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
     'pr view': ['--json='],
     'issue list': ['--label=', '--state=', '--json=', '--limit='],
     'issue create': ['--label=', '--title=', '--body='],
-    'label create': ['--color=', '--description='],
+    'label create': ['--color=', '--description=', '--force'],
     'auth status': ['--hostname='],
   },
   glab: {
