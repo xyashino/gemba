@@ -13,6 +13,15 @@ Expose <behaviour> over `<route or command>`, using the contract from `add-contr
 
 - <Verified path of the route or command module>
 
+## Decisions & Do not
+
+- <Locked API/error-handling choice — why>
+- Do not <rejected approach> — <why>
+
+## Edge cases & Invariants
+
+- <Auth, idempotency, failure/recovery behavior>
+
 ## Out of scope
 
 - UI that calls this endpoint: the order `add-ui`.

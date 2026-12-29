@@ -37,6 +37,16 @@ Issue title = order title. Issue body = YAML frontmatter, blank line, markdown b
 - Read each `description` in `.genba/lines/*.yml` before choosing. Pick the line whose description fits the order.
 - Never invent a line name, runner or model. Those live in line files, not in orders.
 
+## Harvest chat context (before drafting)
+
+Before writing an order, sweep the current conversation and extract every concrete detail the builder would otherwise lose:
+
+- **Locked decisions & why**: architecture, ownership boundaries, naming, transport/storage choices, and defaults agreed with the user.
+- **Rejected alternatives ("Do not")**: approaches explicitly ruled out and the reason (e.g. why a simpler/common pattern is wrong here). Without this, a fresh builder often re-implements what was already rejected.
+- **Edge cases & failure/recovery paths**: offline states, partial external failures, auth/token rotation, retries, concurrency, platform quirks, and backwards compatibility.
+- **Exact contracts**: CLI flags, HTTP routes, JSON request/response shapes, state-machine states/transitions, error codes, and file paths.
+- **Verified facts & bugs found**: exact file paths, existing helpers to reuse, lint/import boundaries, and bugs uncovered during analysis.
+
 ## Facts and checks
 
 - Read only what the facts need: targeted `grep`, `ls`, `package.json`, the files the change touches. No whole-repo scans.
@@ -55,15 +65,19 @@ Issue title = order title. Issue body = YAML frontmatter, blank line, markdown b
 ## Body
 
 - Start with `## Objective`: what is built, fixed or changed, in one or two sentences.
-- Describe observable behaviour: inputs, outputs, names, paths, errors. No code dumps.
+- **Dense, not thin**: cut prose filler, never cut decisions, rejected approaches, edge cases, invariants, or exact contracts.
+- Describe observable behaviour in full detail: inputs, outputs, flags, routes, JSON shapes, state transitions, paths, and error cases. No giant code dumps, but include exact schemas/shapes when ambiguity would hurt.
+- Include `## Decisions & Do not` whenever design choices or rejected alternatives came up: bullet each locked choice and each explicitly ruled-out approach with a 1-line *why*.
+- Include `## Edge cases & Invariants` for boundary conditions, failure/recovery paths, security rules, and repo boundaries (e.g. forbidden imports, lint rules).
+- Include `## Implementation steps` for non-trivial orders: short ordered checklist naming the exact files/modules to touch so the builder executes cleanly without guesswork.
 - End with `## Done when`: checkable items. Each is a command result or an observable state. Use the repo's own checks.
 - Checked facts stated as facts. Unchecked claims under `## Verify first`, written as a check the builder runs before coding.
 - Unmade choices under `## Open decisions`, each with the default taken.
 - A choice that changes scope or is hard to undo: ask the user before creating the order. Do not create it on a guess.
 - `## Out of scope` when a neighbour could creep in. `## Unchanged` is required for refactors.
-- Optional sections (`Context`, `Verify first`, `Open decisions`, `Out of scope`, `Unchanged`): delete the heading when empty.
+- Optional sections (`Context`, `Decisions & Do not`, `Edge cases & Invariants`, `Implementation steps`, `Verify first`, `Open decisions`, `Out of scope`, `Unchanged`): delete the heading only when genuinely empty.
 - No secrets, tokens, credentials, personal data or real customer data.
-- ASCII, short, no emoji, no filler.
+- ASCII, dense, no emoji, no filler.
 
 ## Templates
 
@@ -79,9 +93,10 @@ Use the template body with `genba orders create --title "<title>" --line <line> 
 
 ## Finish
 
-1. Create the issue(s) via `genba orders create` (labeled `genba:order`).
-2. Verify each issue against Format: title set, `line`, `priority`, `status` (absent or `queued`), `#<n>` parent exists, no cycle, body starts with `## Objective`, `## Done when` present, no chat references, no secrets.
-3. Report: issue numbers/URLs created, order of work (parent chain), choices the user should check (defaults, open decisions, unchecked facts).
+1. **Cold-reader self-check (before creating)**: re-read the drafted body pretending you have zero memory of this chat. Ask: *"What 2-3 wrong turns could a fresh builder model take?"* Close every ambiguity explicitly in `Decisions & Do not`, `Edge cases & Invariants`, or `Implementation steps` before running `genba orders create`.
+2. Create the issue(s) via `genba orders create` (labeled `genba:order`).
+3. Verify each issue against Format: title set, `line`, `priority`, `status` (absent or `queued`), `#<n>` parent exists, no cycle, body starts with `## Objective`, `## Done when` present, no chat references, no secrets.
+4. Report: issue numbers/URLs created, order of work (parent chain), choices the user should check (defaults, open decisions, unchecked facts).
 
 ## Guardrails
 

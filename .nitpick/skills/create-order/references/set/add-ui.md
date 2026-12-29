@@ -13,6 +13,15 @@ Show <data or action> on <screen>, using the contract from `add-contract`.
 
 - <Verified path of the screen or component>
 
+## Decisions & Do not
+
+- <Locked state/interaction choice — why>
+- Do not <rejected approach> — <why>
+
+## Edge cases & Invariants
+
+- <Loading, empty, offline, error, and teardown states>
+
 ## Out of scope
 
 - Backend behaviour: the order `add-api`.

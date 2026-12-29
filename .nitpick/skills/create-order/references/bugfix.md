@@ -24,6 +24,15 @@ Fix <symptom> so that <expected outcome>.
 
 <Observed result today, copied exactly: error text, output, status.>
 
+## Decisions & Do not
+
+- <Fix approach — why>
+- Do not <rejected workaround> — <why>
+
+## Edge cases & Invariants
+
+- <Related edge cases and regression invariants>
+
 ## Verify first
 
 <Claims not yet checked, as checks the builder runs before coding.>

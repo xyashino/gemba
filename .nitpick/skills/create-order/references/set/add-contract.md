@@ -13,6 +13,15 @@ Define <contract name>, the shape that <consumer A> and <consumer B> share.
 - <Verified path of the module the contract joins, e.g. `packages/<pkg>/src/<file>.ts`>
 - <Verified existing types it reuses>
 
+## Decisions & Do not
+
+- <Locked schema/field choice — why>
+- Do not <rejected shape> — <why>
+
+## Edge cases & Invariants
+
+- <Validation boundaries, backward compatibility, zero-IO rules>
+
 ## Out of scope
 
 - Consumers of the contract: the orders that depend on this one.

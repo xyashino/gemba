@@ -10,7 +10,21 @@ priority: medium
 
 ## Context
 
-<Verified facts with paths: files, modules, callers.>
+<Verified facts with paths: files, modules, callers, current pain points.>
+
+## Decisions & Do not
+
+- <Locked structural choice — why>
+- Do not <rejected approach> — <why>
+
+## Edge cases & Invariants
+
+- <Compatibility, recovery, or import-boundary invariant>
+
+## Implementation steps
+
+1. <Step with exact file/module path>
+2. <Step with exact file/module path>
 
 ## Unchanged
 

@@ -10,7 +10,21 @@ priority: medium
 
 ## Context
 
-<Why now. Verified facts with paths and numbers.>
+<Why now. Verified facts with paths, existing helpers to reuse, and numbers.>
+
+## Decisions & Do not
+
+- <Locked design choice — why>
+- Do not <rejected approach> — <why>
+
+## Edge cases & Invariants
+
+- <Boundary condition, error/recovery path, security or import-boundary invariant>
+
+## Implementation steps
+
+1. <Step with exact file/module path>
+2. <Step with exact file/module path>
 
 ## Verify first
 
