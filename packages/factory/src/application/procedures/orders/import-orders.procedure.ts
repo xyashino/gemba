@@ -119,10 +119,12 @@ const importOrders = async (
 
   const ordered = orderedOf(incoming, known).map((order) => ({
     order,
-    steps: initialSteps(context.lineOf(order.line)),
+    steps: initialSteps(
+      context.lineOf(order.line, order.runOptions?.fallbackLine),
+    ),
   }));
   for (const { next } of updates) {
-    context.lineOf(next.line);
+    context.lineOf(next.line, next.runOptions?.fallbackLine);
   }
   const cancelSet = new Set(cancelIssueNumbers ?? []);
   const activeSet =
@@ -150,6 +152,7 @@ const importOrders = async (
           prNumber: null,
           prOutcome: null,
           resetWorktree: false,
+          runOptions: order.runOptions ?? null,
           createdAt: at,
           updatedAt: at,
           startedAt: null,
@@ -178,6 +181,9 @@ const importOrders = async (
         targetMachineId: next.targetMachineId,
         ...(next.issueNumber !== null ? { issueNumber: next.issueNumber } : {}),
         ...(next.issueUrl !== null ? { issueUrl: next.issueUrl } : {}),
+        ...(next.runOptions !== undefined
+          ? { runOptions: next.runOptions }
+          : {}),
         updatedAt: at,
       });
     }

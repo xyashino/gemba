@@ -213,6 +213,7 @@ const makeJob = (
         startedAt: '2026-12-29T00:00:00.000Z',
         deliveredAt: null,
         mergedAt: null,
+        runOptions: null,
       },
       steps: [],
       jobs: [],

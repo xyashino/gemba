@@ -351,7 +351,7 @@ describe('doctor memory checks', () => {
     });
     expect(checkOf(checks, 'config')).toMatchObject({
       level: 'warn',
-      detail: expect.stringContaining('genba config migrate'),
+      detail: expect.stringContaining('genba doctor --fix'),
     });
   });
 

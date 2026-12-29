@@ -27,14 +27,14 @@ node scripts/install.mjs       # copies it to ~/.local/bin
 cd your-repo
 genba init                     # writes .genba/ config, lines and roles
 genba doctor
-genba test pr                  # opens and updates a real PR and issue; close both after
-genba run #42                 # one issue order, to a pull request
-genba run order.md --once      # local markdown order, without daemon or queue
+genba doctor --test-pr          # opens and updates a real PR and issue; close both after
+genba order run #42           # one issue order, to a pull request
+genba order run #42 --no-deliver  # eval run without opening a pull request
 ```
 
 Work orders: GitHub/GitLab Issues labeled `genba:order` (configurable via `orders.label`), with optional YAML frontmatter (`slug`, `line`, `type`, `priority`, `depends_on: "#<n>"`, `plan`).
 
-Queue mode: `genba orders create --title "..." --line standard` (creates a labeled issue; add `--import` to queue immediately), `genba orders inbox` (lists open labeled issues and their sync state), `genba orders import` (syncs open labeled issues, or `genba orders import #42 #43`), `genba start 3`, `genba watch` (`--full` for detailed Cell history), `genba queue`, `genba sync` (records merged or closed PRs), `genba checks` (CI of delivered PRs), `genba incident`, `genba clean`, `genba stop`.
+Queue mode: `genba order create --title "..." --line standard` (creates a labeled issue; add `--import` to queue immediately), `genba order inbox` (lists open labeled issues and their sync state), `genba order import` (syncs open labeled issues, or `genba order import #42 #43`), `genba start 3`, `genba watch` (`--full` for detailed Cell history), `genba order list`, `genba pr sync` (records merged or closed PRs), `genba pr checks` (CI of delivered PRs), `genba pr rebase` (rebases conflicting PRs), `genba incident list`, `genba clean`, `genba stop`.
 
 Config `.genba/config.json` `orders` options: `label` (default `"genba:order"`), `syncStatusLabels` (default `true`), `pollIntervalSeconds` (default `0`; set `> 0` for opt-in background issue polling in the daemon).
 

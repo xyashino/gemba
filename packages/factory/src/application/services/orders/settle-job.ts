@@ -105,7 +105,7 @@ export const settleJob = async (
     context,
     order,
     decideAfterJob({
-      line: context.lineOf(order.line),
+      line: context.lineOf(order.line, order.runOptions?.fallbackLine),
       steps,
       stationId: job.stationId,
       outcome,

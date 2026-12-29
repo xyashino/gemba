@@ -47,7 +47,8 @@ const SCHEMA_STATEMENTS = [
     started_at text,
     delivered_at text,
     merged_at text,
-    reset_worktree integer DEFAULT false NOT NULL
+    reset_worktree integer DEFAULT false NOT NULL,
+    run_options text
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS orders_slug_unique ON orders (slug)`,
   `CREATE INDEX IF NOT EXISTS orders_status_index ON orders (status)`,

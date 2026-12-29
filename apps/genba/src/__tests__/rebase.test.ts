@@ -22,14 +22,14 @@ import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
 import { stateDirOf } from '@repo/line/state-dir';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
-import * as standaloneMain from '../standalone/main.ts';
+import * as orderCommands from '../cli/commands/orders.ts';
 import { runRebase } from '../standalone/rebase.ts';
 
-vi.mock('../standalone/main.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof standaloneMain>();
+vi.mock('../cli/commands/orders.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof orderCommands>();
   return {
     ...actual,
-    runOrderOnce: vi.fn(actual.runOrderOnce),
+    submitAndFollowOrder: vi.fn(actual.submitAndFollowOrder),
   };
 });
 
@@ -182,6 +182,7 @@ const orderOf = (
   startedAt: null,
   deliveredAt: null,
   mergedAt: null,
+  runOptions: null,
 });
 
 const startDaemon = async (repo: string, orders: WorkOrder[]) => {
@@ -346,7 +347,7 @@ describe('genba rebase', () => {
     });
 
     expect(code).toBe(EXIT.ok);
-    expect(standaloneMain.runOrderOnce).not.toHaveBeenCalled();
+    expect(orderCommands.submitAndFollowOrder).not.toHaveBeenCalled();
     const report = JSON.parse(out.join(''));
     expect(report.entries).toEqual([
       expect.objectContaining({
@@ -423,7 +424,9 @@ describe('genba rebase', () => {
       orderOf('clean-pr', 'delivered', 12),
       orderOf('conflict-pr', 'delivered', 13),
     ]);
-    vi.mocked(standaloneMain.runOrderOnce).mockResolvedValueOnce(EXIT.ok);
+    vi.mocked(orderCommands.submitAndFollowOrder).mockResolvedValueOnce(
+      EXIT.ok,
+    );
     const out: string[] = [];
     const deps = makeDeps(
       root,
@@ -482,20 +485,20 @@ describe('genba rebase', () => {
       expect.objectContaining({ pr: 12, status: 'skipped' }),
       expect.objectContaining({ pr: 13, status: 'rebased-agent' }),
     ]);
-    expect(standaloneMain.runOrderOnce).toHaveBeenCalledTimes(1);
-    const [, syntheticOrder, onceOpts] = vi.mocked(standaloneMain.runOrderOnce)
-      .mock.calls[0]!;
+    expect(orderCommands.submitAndFollowOrder).toHaveBeenCalledTimes(1);
+    const [, syntheticOrder, runOpts] = vi.mocked(
+      orderCommands.submitAndFollowOrder,
+    ).mock.calls[0]!;
     expect(syntheticOrder.slug).toBe('rebase-pr-13');
     expect(syntheticOrder.body).toContain('shared.txt');
-    expect(onceOpts).toMatchObject({
+    expect(runOpts).toMatchObject({
       deliver: true,
       baseRef: 'main',
       branch: 'genba/conflict-pr',
       replacesSha: conflictSha,
       skipOrderRemoval: true,
-      allowExistingBranch: true,
     });
-    expect(onceOpts?.fallbackLine?.name).toBe('rebase');
+    expect(runOpts?.fallbackLine?.name).toBe('rebase');
   });
 
   it('reports dry-run results without fetching, creating worktrees, or pushing', async () => {
@@ -581,7 +584,7 @@ describe('genba rebase', () => {
     const code = await runRebase(deps, '55', { dryRun: false, json: false });
 
     expect(code).toBe(EXIT.refused);
-    expect(standaloneMain.runOrderOnce).not.toHaveBeenCalled();
+    expect(orderCommands.submitAndFollowOrder).not.toHaveBeenCalled();
     expect(out.join('\n')).toContain('hc server start');
   });
 
@@ -705,7 +708,9 @@ describe('genba rebase', () => {
       { herdrRunning: true },
     );
     vi.spyOn(deps.git, 'push').mockRejectedValueOnce(new Error('lease failed'));
-    vi.mocked(standaloneMain.runOrderOnce).mockResolvedValueOnce(EXIT.refused);
+    vi.mocked(orderCommands.submitAndFollowOrder).mockResolvedValueOnce(
+      EXIT.refused,
+    );
 
     const pushFailCode = await runRebase(deps, '70', {
       dryRun: false,

@@ -25,9 +25,11 @@ const repoOperatorsOf = (
 
 export const createLineLoader =
   (readRepo: (path: string) => string | undefined) =>
-  (name: string): LineDefinition => {
+  (name: string, fallback?: { name: string; text: string }): LineDefinition => {
     if (!isAssetName(name)) throw invalid(`invalid line name "${name}"`);
-    const source = readRepo(linePathOf(name));
+    const source =
+      readRepo(linePathOf(name)) ??
+      (fallback?.name === name ? fallback.text : undefined);
     if (source === undefined) {
       throw invalid(`unknown line "${name}": add ${linePathOf(name)}`);
     }

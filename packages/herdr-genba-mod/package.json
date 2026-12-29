@@ -6,6 +6,9 @@
   "exports": {
     "./mods": "./src/mods.ts"
   },
+  "dependencies": {
+    "@repo/factory-client": "workspace:*"
+  },
   "scripts": {
     "build": "bun run scripts/build-mods.ts",
     "check-types": "tsc --noEmit",

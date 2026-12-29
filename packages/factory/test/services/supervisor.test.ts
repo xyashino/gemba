@@ -128,6 +128,7 @@ const createHarness = () => {
       deliveredAt: null,
       mergedAt: null,
       resetWorktree: false,
+      runOptions: null,
     };
     const step = {
       id: context.newId('stp'),

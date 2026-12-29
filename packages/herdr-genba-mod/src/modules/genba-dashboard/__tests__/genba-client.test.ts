@@ -121,7 +121,7 @@ describe('genba client', () => {
     });
   });
 
-  it('streams SSE events when fetch response body reader is available', async () => {
+  it('streams SSE events and extracts seq from id headers', async () => {
     const execLocal = vi.fn(async () =>
       ok({
         state: 'connected',
@@ -135,7 +135,7 @@ describe('genba client', () => {
       start(controller) {
         controller.enqueue(
           encoder.encode(
-            'data: {"seq":2,"kind":"agent_turn","cellId":"cell-1","summary":"thinking"}\n\n',
+            'id: 42\ndata: {"type":"agent","at":"2026-12-29T10:00:00.000Z","order":"add-login","detail":"thinking"}\n\n',
           ),
         );
         controller.close();
@@ -160,11 +160,11 @@ describe('genba client', () => {
       abort.signal,
     );
 
-    expect(onEvent).toHaveBeenCalledWith(2, {
-      seq: 2,
-      kind: 'agent_turn',
-      cellId: 'cell-1',
-      summary: 'thinking',
+    expect(onEvent).toHaveBeenCalledWith(42, {
+      type: 'agent',
+      at: '2026-12-29T10:00:00.000Z',
+      order: 'add-login',
+      detail: 'thinking',
     });
     expect(onRecoverableError).not.toHaveBeenCalled();
   });

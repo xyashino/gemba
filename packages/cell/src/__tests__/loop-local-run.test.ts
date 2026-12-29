@@ -12,7 +12,7 @@ import {
 } from '../runtime/station-deliver.ts';
 import { ensureWorktree, runWorktreeHook } from '../runtime/worktree.ts';
 import type { GitPort } from '../ports/git.port.ts';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 import type { RunnerCatalogPort, RunnerPort } from '@repo/runners/runner.port';
 import type { OperatorEndpointPort } from '../ports/operator.port.ts';
 import type { ForgePort } from '../ports/forge.port.ts';
@@ -67,7 +67,10 @@ const jobOf = (stationId: string): JobAssignment['job'] => ({
   finishedAt: null,
 });
 
-const assignmentOf = (stationId: string): JobAssignment => ({
+const assignmentOf = (
+  stationId: string,
+  runOptions: JobAssignment['order']['runOptions'] = null,
+): JobAssignment => ({
   job: jobOf(stationId),
   order: {
     id: ORDER_ID,
@@ -91,6 +94,7 @@ const assignmentOf = (stationId: string): JobAssignment => ({
     startedAt: NOW,
     deliveredAt: null,
     mergedAt: null,
+    runOptions,
   },
   steps: [],
   jobs: [],
@@ -146,22 +150,33 @@ const fakeGit = (): GitPort => {
 
 const runOneJob = async (
   stationId: string,
-  { fs, deliver }: { fs: FsPort; deliver?: boolean },
+  {
+    fs,
+    deliver,
+    runOptions = null,
+  }: {
+    fs: FsPort;
+    deliver?: boolean;
+    runOptions?: JobAssignment['order']['runOptions'];
+  },
 ): Promise<void> => {
   const stop = new AbortController();
   let claimed = false;
-  const api: LoopbackApiPort = {
-    request: async (_method, path) => {
-      if (path !== '/cells/claims') return { code: 200 };
+  const api: CellFactoryClient = {
+    claim: async () => {
       if (claimed) {
         stop.abort();
         return { code: 200, assignment: null };
       }
       claimed = true;
-      return { code: 200, assignment: assignmentOf(stationId) };
+      return { code: 200, assignment: assignmentOf(stationId, runOptions) };
     },
-    events: unusedPort,
-    eventStream: unusedPort,
+    trackRunner: async () => ({ code: 200 }),
+    recordEvent: async () => ({ code: 200 }),
+    completeJob: async () => ({
+      code: 200,
+      job: jobOf(stationId),
+    }),
   };
   await runCellLoop({
     cellId: 'once-1',
@@ -251,5 +266,22 @@ describe('cell loop local run', () => {
 
     expect(files.has(join(runsDir, 'diff.patch'))).toBe(false);
     expect(files.has(join(runsDir, 'metrics.json'))).toBe(false);
+  });
+
+  it('honors assignment.order.runOptions when deps fields are omitted', async () => {
+    const { port: fs, files } = fakeFs({});
+    vi.mocked(runDeliverStation).mockResolvedValue({
+      outcome: { kind: 'passed' },
+    });
+
+    await runOneJob(DELIVER_STATION, {
+      fs,
+      runOptions: { deliver: false },
+    });
+
+    expect(files.get(join(runsDir, 'diff.patch'))).toBe(PATCH);
+    expect(
+      JSON.parse(files.get(join(runsDir, 'metrics.json')) ?? '{}'),
+    ).toMatchObject({ status: 'delivered' });
   });
 });

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
+import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import type { ForgePort } from '@repo/cell/probes';
 import { parseRepoManifest } from '@repo/line/manifest';
 import { syncIssueOrders } from '../cli/services/issue-orders-sync.ts';
@@ -166,26 +166,36 @@ describe('syncIssueOrders', () => {
     const getIssue = vi.fn<ForgePort['getIssue']>(async () => {
       throw new Error('unexpected getIssue');
     });
-    const api: LoopbackApiPort = {
-      request: vi.fn(async (method: string, path: string, body?: unknown) => {
-        if (method === 'GET' && path.startsWith('/orders')) {
-          return { code: 200, items: [], nextCursor: null };
+    const api = createCliFactoryClient({
+      url: 'http://127.0.0.1:7072',
+      token: 'tok',
+      fetch: async (input, init) => {
+        const url = new URL(input);
+        if (init.method === 'GET' && url.pathname === '/api/v1/orders') {
+          return new Response(
+            JSON.stringify({ code: 200, items: [], nextCursor: null }),
+            { status: 200 },
+          );
         }
-        if (method === 'POST' && path === '/orders/import') {
-          posted.push(body);
-          return {
-            code: 200,
-            imported: 2,
-            updated: 0,
-            cancelled: 0,
-            skipped: 0,
-          };
+        if (
+          init.method === 'POST' &&
+          url.pathname === '/api/v1/orders/import'
+        ) {
+          posted.push(JSON.parse(String(init.body)));
+          return new Response(
+            JSON.stringify({
+              code: 200,
+              imported: 2,
+              updated: 0,
+              cancelled: 0,
+              skipped: 0,
+            }),
+            { status: 200 },
+          );
         }
-        throw new Error(`unexpected ${method} ${path}`);
-      }),
-      events: async function* () {},
-      eventStream: async function* () {},
-    };
+        throw new Error(`unexpected ${init.method} ${url.pathname}`);
+      },
+    });
 
     const result = await syncIssueOrders({
       repoRoot: '/repo',

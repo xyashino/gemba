@@ -2,7 +2,9 @@ import { errorResponse } from '@repo/contract-kit/reply';
 import type { ZodContract } from '@repo/contract-kit/types';
 import { z } from 'zod';
 import { orderStatusSchema } from './enums.ts';
+import { incidentSchema } from './incidents.contract.ts';
 import { tokenUsageSchema } from './jobs.contract.ts';
+import { waitingOnSchema, workOrderSchema } from './orders.contract.ts';
 
 const countSchema = z.number().int().min(0);
 
@@ -123,6 +125,17 @@ const topOrderStatsSchema = z.object({
   usage: tokenUsageSchema,
 });
 
+const snapshotHealthSchema = z.object({
+  repoRoot: z.string().min(1),
+  pid: z.number().int().positive(),
+  eventSeq: countSchema,
+  ...fleetShape,
+});
+
+const snapshotOrderSchema = workOrderSchema.extend({
+  waitingOn: waitingOnSchema,
+});
+
 export const healthContract = {
   out: {
     200: z.object({
@@ -197,6 +210,46 @@ export const statsContract = {
   },
 } satisfies ZodContract;
 
+export const snapshotQuerySchema = z.object({
+  sinceSeq: z
+    .union([
+      z.number().int().min(0),
+      z.string().regex(/^\d+$/).transform(Number),
+    ])
+    .pipe(z.number().int().min(0).refine(Number.isSafeInteger))
+    .optional(),
+  statsSince: z.string().min(1).optional(),
+});
+
+export const snapshotUnchangedSchema = z.object({
+  code: z.literal(200),
+  unchanged: z.literal(true),
+  seq: countSchema,
+  factoryId: z.string().min(1).optional(),
+});
+
+export const snapshotFullSchema = z.object({
+  code: z.literal(200),
+  unchanged: z.literal(false),
+  seq: countSchema,
+  factoryId: z.string().min(1).optional(),
+  health: snapshotHealthSchema,
+  orders: z.array(snapshotOrderSchema),
+  incidents: z.array(incidentSchema),
+  stats: statsBodySchema,
+});
+
+export const snapshotContract = {
+  in: { query: snapshotQuerySchema },
+  out: {
+    200: z.discriminatedUnion('unchanged', [
+      snapshotUnchangedSchema,
+      snapshotFullSchema,
+    ]),
+    400: errorResponse(400, 'invalid'),
+  },
+} satisfies ZodContract;
+
 export type StatsQuery = z.infer<typeof statsQuerySchema>;
 export type StatsBody = z.infer<typeof statsBodySchema>;
 export type StatsTotals = z.infer<typeof statsTotalsSchema>;
@@ -206,3 +259,7 @@ export type RunnerModelStats = z.infer<typeof runnerModelStatsSchema>;
 export type TopOrderStats = z.infer<typeof topOrderStatsSchema>;
 export type CellEventKind = z.infer<typeof cellEventKindSchema>;
 export type CellEventBody = z.infer<typeof cellEventBodySchema>;
+export type SnapshotQuery = z.infer<typeof snapshotQuerySchema>;
+export type SnapshotUnchanged = z.infer<typeof snapshotUnchangedSchema>;
+export type SnapshotFull = z.infer<typeof snapshotFullSchema>;
+export type SnapshotReply = z.infer<(typeof snapshotContract.out)[200]>;

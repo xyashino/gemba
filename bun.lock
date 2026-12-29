@@ -25,6 +25,7 @@
         "@repo/cell": "workspace:*",
         "@repo/contracts": "workspace:*",
         "@repo/factory": "workspace:*",
+        "@repo/factory-client": "workspace:*",
         "@repo/herdr-genba-mod": "workspace:*",
         "@repo/line": "workspace:*",
         "@repo/os-kit": "workspace:*",
@@ -47,6 +48,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@repo/contracts": "workspace:*",
+        "@repo/factory-client": "workspace:*",
         "@repo/forge": "workspace:*",
         "@repo/line": "workspace:*",
         "@repo/os-kit": "workspace:*",
@@ -136,6 +138,21 @@
         "vitest": "catalog:",
       },
     },
+    "packages/factory-client": {
+      "name": "@repo/factory-client",
+      "version": "0.0.0",
+      "dependencies": {
+        "@repo/contracts": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@repo/oxlint-config": "workspace:*",
+        "@repo/typescript-config": "workspace:*",
+        "oxlint": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/forge": {
       "name": "@repo/forge",
       "version": "0.0.0",
@@ -156,6 +173,9 @@
     "packages/herdr-genba-mod": {
       "name": "@repo/herdr-genba-mod",
       "version": "0.1.0",
+      "dependencies": {
+        "@repo/factory-client": "workspace:*",
+      },
       "devDependencies": {
         "@repo/oxlint-config": "workspace:*",
         "@repo/typescript-config": "workspace:*",
@@ -400,6 +420,8 @@
     "@repo/eda": ["@repo/eda@workspace:packages/eda"],
 
     "@repo/factory": ["@repo/factory@workspace:packages/factory"],
+
+    "@repo/factory-client": ["@repo/factory-client@workspace:packages/factory-client"],
 
     "@repo/forge": ["@repo/forge@workspace:packages/forge"],
 

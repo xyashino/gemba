@@ -1,0 +1,159 @@
+import { div } from 'gpui-kit';
+import type { ElementBuilder } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import type { Palette } from '../../configuration/palette.ts';
+import { inboxTone } from '../../configuration/palette.ts';
+import type { DashboardFacade } from '../../core/facade.ts';
+import {
+  formatIssueRef,
+  isImportableInboxIssue,
+  isSafeHttpUrl,
+  summarizeImport,
+} from '../../domain/format.ts';
+import type { InboxIssue } from '../../domain/models.ts';
+import { button, runAsync } from '../primitives.ts';
+
+export const renderSelectedInboxDetail = (
+  facade: DashboardFacade,
+  issue: InboxIssue,
+  p: Palette,
+): ElementBuilder => {
+  const tone = inboxTone(p, issue.state);
+  const canImport = isImportableInboxIssue(issue);
+  const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
+  const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
+  const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
+
+  return v_flex()
+    .w_full()
+    .flex_none()
+    .p(14)
+    .gap(10)
+    .rounded(4)
+    .border_1()
+    .border_color(p.kin)
+    .bg(p.panelSelected)
+    .child(
+      h_flex()
+        .w_full()
+        .gap(10)
+        .items_center()
+        .flex_wrap()
+        .child(
+          div()
+            .px(6)
+            .py(2)
+            .rounded(2)
+            .bg(tone.bg)
+            .text_size(10.5)
+            .text_color(tone.fg)
+            .child(issue.state),
+        )
+        .child(
+          div()
+            .text_size(12.5)
+            .font_medium()
+            .text_color(p.ink)
+            .child(issue.slug),
+        )
+        .when(Boolean(issue.title), (row) =>
+          row.child(
+            div()
+              .text_size(12)
+              .text_color(p.muted)
+              .child(issue.title ?? ''),
+          ),
+        )
+        .child(div().flex_1())
+        .when(canImport, (row) =>
+          row.child(
+            button(
+              `awaiting-detail-add-${issue.issueNumber}`,
+              actionLabel,
+              p,
+              (_e, cx) =>
+                runAsync(cx, (notify) =>
+                  facade.act(
+                    `${actionLabel} #${issue.issueNumber}`,
+                    ['order', 'import', `#${issue.issueNumber}`, '--json'],
+                    notify,
+                    { formatNotice: summarizeImport },
+                  ),
+                ),
+              { active: true, disabled: Boolean(facade.state.busy) },
+            ),
+          ),
+        )
+        .child(
+          button(
+            `awaiting-detail-close-${issue.issueNumber}`,
+            'Close',
+            p,
+            (_e, cx) => {
+              facade.selectInboxIssue(issue.issueNumber);
+              cx.notify();
+            },
+          ),
+        ),
+    )
+    .child(
+      h_flex()
+        .gap(12)
+        .items_center()
+        .flex_wrap()
+        .text_size(11)
+        .child(
+          div()
+            .text_color(p.dim)
+            .child(`Line: ${issue.line ?? '-'}`),
+        )
+        .child(
+          div()
+            .text_color(p.dim)
+            .child(`Priority: ${issue.priority ?? '-'}`),
+        )
+        .child(
+          div()
+            .text_color(p.dim)
+            .child(`Parent: ${issue.parentSlug ?? '-'}`),
+        )
+        .child(
+          div()
+            .id(`awaiting-detail-issue-${issue.issueNumber}`)
+            .text_color(issueUrl ? p.kin : p.dim)
+            .when(Boolean(issueUrl), (node) =>
+              node
+                .cursor_pointer()
+                .hover((s) => s.text_color(p.ink))
+                .on_click(() => facade.openUrl(issueUrl!)),
+            )
+            .child(issueUrl ? `Issue ${issueRef} ↗` : `Issue ${issueRef}`),
+        ),
+    )
+    .when(Boolean(issue.error), (el) =>
+      el.child(
+        div()
+          .p(8)
+          .rounded(3)
+          .border_1()
+          .border_color(p.shuBorder)
+          .bg(p.shuSoft)
+          .text_size(11)
+          .text_color(p.shu)
+          .child(issue.error ?? ''),
+      ),
+    )
+    .child(
+      div()
+        .max_h(180)
+        .overflow_y_scroll()
+        .p(12)
+        .rounded(3)
+        .border_1()
+        .border_color(p.border)
+        .bg(p.inset)
+        .text_size(11.5)
+        .text_color(p.muted)
+        .child((issue.body ?? '').slice(0, 1800) || '(no body)'),
+    );
+};

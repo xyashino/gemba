@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { tempDir } from '../support/temp-dir.ts';
 import { CELL_TOKEN, createTestApp } from '../support/test-app.ts';
 
 const ORDER = {
@@ -1051,6 +1053,90 @@ describe('factory server', () => {
     const reply = await replyOf(call('GET', '/stats?since=not-a-date'));
 
     expect(reply.status).toBe(400);
+  });
+
+  it('persists order runOptions and job stats across database reopen', async () => {
+    const dbPath = join(
+      tempDir('factory-persist-stats'),
+      '.genba-local',
+      'genba.db',
+    );
+    const runOptions = {
+      deliver: false,
+      skipOrderRemoval: true,
+      fallbackLine: { name: 'standard', text: 'id: standard\nstations: []' },
+    };
+    const first = createTestApp(undefined, dbPath);
+    try {
+      const imported = await replyOf(
+        first.call('POST', '/orders/import', {
+          body: {
+            orders: [{ ...ORDER, slug: 'eval-order', runOptions }],
+          },
+        }),
+      );
+      expect(imported.status).toBe(200);
+      const claim = await replyOf(
+        first.call('POST', '/cells/claims', {
+          token: CELL_TOKEN,
+          body: { cellId: 'cell_1' },
+        }),
+      );
+      const claimed = claim.body as {
+        assignment: {
+          job: { id: string };
+          order: { runOptions: typeof runOptions | null };
+        };
+      };
+      expect(claimed.assignment.order.runOptions).toEqual(runOptions);
+      await first.call('POST', `/jobs/${claimed.assignment.job.id}/complete`, {
+        token: CELL_TOKEN,
+        body: {
+          cellId: 'cell_1',
+          runner: 'claude',
+          model: 'sonnet',
+          tier: 'strong',
+          durationMs: 4200,
+          costUsd: 0.35,
+          usage: {
+            inputTokens: 1200,
+            outputTokens: 300,
+            cacheReadTokens: 400,
+            cacheWriteTokens: 50,
+          },
+          outcome: { kind: 'passed', summary: 'eval done' },
+        },
+      });
+    } finally {
+      first.close();
+    }
+
+    const reopened = createTestApp(undefined, dbPath);
+    try {
+      const detail = await replyOf(reopened.call('GET', '/orders/eval-order'));
+      const stats = await replyOf(reopened.call('GET', '/stats'));
+
+      expect(detail.body).toMatchObject({
+        order: { slug: 'eval-order', runOptions },
+      });
+      expect(stats.body).toMatchObject({
+        totals: {
+          orders: 1,
+          jobs: 1,
+          passedJobs: 1,
+          durationMs: 4200,
+          costUsd: 0.35,
+          usage: {
+            inputTokens: 1200,
+            outputTokens: 300,
+            cacheReadTokens: 400,
+            cacheWriteTokens: 50,
+          },
+        },
+      });
+    } finally {
+      reopened.close();
+    }
   });
 
   it('filters GET /orders by createdAt with since and until and validates bounds', async () => {

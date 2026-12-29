@@ -1,25 +1,21 @@
-import { claimJobContract } from '@repo/contracts/jobs.contract';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 
-const COMPLETE = /^\/jobs\/[^/]+\/complete$/;
 const SETTLED: readonly string[] = ['delivered', 'blocked', 'cancelled'];
 
 export const untilSettled = (
-  api: LoopbackApiPort,
+  api: CellFactoryClient,
   statusOf: () => string | Promise<string>,
   done: () => void,
-): LoopbackApiPort => ({
-  events: api.events,
-  eventStream: api.eventStream,
-  request: async (method, path, body) => {
-    const reply = await api.request(method, path, body);
-    // One Cell and one order: with no job left, nothing will ever appear.
-    const idle =
-      path === '/cells/claims' &&
-      claimJobContract.out[200].parse(reply).assignment === null;
-    if (idle || (COMPLETE.test(path) && SETTLED.includes(await statusOf()))) {
-      done();
-    }
+): CellFactoryClient => ({
+  ...api,
+  claim: async (body) => {
+    const reply = await api.claim(body);
+    if (reply.assignment === null) done();
+    return reply;
+  },
+  completeJob: async (id, body) => {
+    const reply = await api.completeJob(id, body);
+    if (SETTLED.includes(await statusOf())) done();
     return reply;
   },
 });

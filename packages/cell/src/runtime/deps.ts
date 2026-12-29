@@ -18,7 +18,7 @@ import {
   type HerdrCoreFactEvent,
 } from '@repo/runners/herdr-core';
 import { createRoutingRunner } from '@repo/runners/routing';
-import type { LoopbackApiPort } from '../ports/loopback-api.port.ts';
+import type { CellFactoryClient } from '@repo/factory-client/cell-client';
 import type { ActiveJobTarget } from './context.ts';
 import type { LoopDeps } from './loop.ts';
 
@@ -61,7 +61,7 @@ const detailOfEvent = (
 };
 
 export const createCellEventForwarder = (
-  api: Pick<LoopbackApiPort, 'request'>,
+  api: Pick<CellFactoryClient, 'recordEvent'>,
   getTarget?: () => ActiveJobTarget | undefined,
 ): ((event: HerdrCoreFactEvent) => void) => {
   const lastByAddress = new Map<string, string>();
@@ -105,7 +105,7 @@ export const createCellEventForwarder = (
       ...(detail !== undefined ? { detail } : {}),
     };
     try {
-      void api.request('POST', '/cells/events', body).catch(() => undefined);
+      void api.recordEvent(body).catch(() => undefined);
     } catch {
       // Best-effort telemetry: transport errors must not affect an active station.
     }

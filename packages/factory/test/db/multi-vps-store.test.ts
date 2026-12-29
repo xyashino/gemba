@@ -48,6 +48,7 @@ const makeOrder = (
   deliveredAt: null,
   mergedAt: null,
   resetWorktree: false,
+  runOptions: null,
 });
 
 const makeStep = (id: string, orderId: string): StoredStep => ({

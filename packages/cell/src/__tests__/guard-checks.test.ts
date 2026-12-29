@@ -123,6 +123,7 @@ const assignmentOf = (): JobAssignment => ({
     startedAt: NOW,
     deliveredAt: null,
     mergedAt: null,
+    runOptions: null,
   },
   steps: [],
   jobs: [],

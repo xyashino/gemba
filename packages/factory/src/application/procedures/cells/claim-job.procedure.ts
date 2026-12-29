@@ -43,7 +43,7 @@ const runnableOf = async (
   );
   for (const candidate of ranked) {
     const stationId = nextStationId(
-      context.lineOf(candidate.line),
+      context.lineOf(candidate.line, candidate.runOptions?.fallbackLine),
       await context.store.stepsOf(candidate.id),
     );
     if (stationId !== null) {

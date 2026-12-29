@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiUnreachableError } from '@repo/cell/ports/loopback-api.port';
+import { ApiUnreachableError } from '@repo/factory-client/errors';
 import type { StatsBody } from '@repo/contracts/factory.contract';
 import { runStats } from '../cli/commands/stats.ts';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
 
 const daemon = vi.hoisted(() => ({
-  paths: [] as string[],
+  queries: [] as Array<{ line?: string; since?: string } | undefined>,
   error: null as Error | null,
   payload: null as StatsBody | null,
 }));
@@ -16,8 +16,8 @@ vi.mock('../cli/daemon-link.ts', () => ({
     if (daemon.error !== null) throw daemon.error;
     return {
       api: {
-        request: async (_method: string, path: string) => {
-          daemon.paths.push(path);
+        stats: async (query?: { line?: string; since?: string }) => {
+          daemon.queries.push(query);
           return { code: 200, ...daemon.payload };
         },
       },
@@ -191,7 +191,7 @@ const depsOf = (outputs: string[]): CliDeps => ({
 });
 
 afterEach(() => {
-  daemon.paths = [];
+  daemon.queries = [];
   daemon.error = null;
   daemon.payload = null;
 });
@@ -204,7 +204,7 @@ describe('genba stats', () => {
     const code = await runStats(depsOf(out), { json: false });
 
     expect(code).toBe(EXIT.ok);
-    expect(daemon.paths).toEqual(['/stats']);
+    expect(daemon.queries).toEqual([{ line: undefined, since: undefined }]);
     expect(out.join('\n')).toContain('no matching orders or jobs');
   });
 
@@ -219,7 +219,7 @@ describe('genba stats', () => {
     });
 
     expect(code).toBe(EXIT.ok);
-    expect(daemon.paths).toEqual(['/stats?line=fast&since=7d']);
+    expect(daemon.queries).toEqual([{ line: 'fast', since: '7d' }]);
     const parsed = JSON.parse(out.join('\n')) as Record<string, unknown>;
     expect(parsed).not.toHaveProperty('code');
     expect(parsed).toEqual(POPULATED_STATS);

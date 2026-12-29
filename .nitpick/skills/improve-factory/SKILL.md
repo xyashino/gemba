@@ -31,7 +31,7 @@ A grant covers the run it was given for, not later work. State what you did unde
 ## 2. Preflight
 
 - `genba doctor`: read every line, the `binary` line too. An old binary lacks merged fixes.
-- `genba queue`, `genba incident`: what already runs or is blocked.
+- `genba order list`, `genba incident list`: what already runs or is blocked.
 - `df -h "${TMPDIR:-/tmp}"`, `nproc`: low disk stalls stations. Few CPUs with many Cells cause test timeouts.
 - `git fetch`, `git status`, open PRs: worktrees start from `origin/<base>`. Unpushed commits and unmerged PRs are not in them. Tell the user when orders overlap with open PRs.
 - Order files: each has a known `line`. A `depends_on` parent is in the batch or already imported.
@@ -46,9 +46,9 @@ node .agents/skills/improve-factory/scripts/watch.mjs [slug...]
 ```
 
 - Prints a line per change: `CELLS`, `ORDER`, `INCIDENT`, `CI`, `LOW DISK`, `ERROR`, `RECOVERED`. `--once` prints one snapshot.
-- Read only. `CI` needs a binary with `genba checks`; an older one prints `ERROR checks`.
+- Read only. `CI` needs a binary with `genba pr checks`; an older one prints `ERROR checks`.
 - `ERROR` with a schema message: the CLI and the running daemon may be different versions. Compare with `genba doctor` and ask before a restart.
-- Silence is not progress. A station quiet for long: `genba order <slug>`, then `timeout 60 genba watch --full --order <slug>`.
+- Silence is not progress. A station quiet for long: `genba order show <slug>`, then `timeout 60 genba watch --full --order <slug>`.
 - Stay out of order worktrees: no `cd` into them, no edits.
 
 ## 4. Diagnose a block
@@ -74,7 +74,7 @@ Owner `mechanic`: wait. Owner `supervisor` and order `blocked`: find the cause b
 
 For each delivered PR:
 
-- CI passes (`genba checks` or `gh pr checks <number>`). A local gate can pass because of tools only this host has. Reproduce with those off `PATH`.
+- CI passes (`genba pr checks` or `gh pr checks <number>`). A local gate can pass because of tools only this host has. Reproduce with those off `PATH`.
 - It merges into its base. Compare open PR pairs without touching the checkout, and report conflicting pairs and stacked PRs:
 
   ```sh

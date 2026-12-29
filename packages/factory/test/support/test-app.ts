@@ -33,8 +33,9 @@ type CallOptions = {
 
 export const createTestApp = (
   readRepo: (path: string) => string | undefined = () => STANDARD_LINE,
+  dbPath = ':memory:',
 ) => {
-  const store = createSqliteStore(':memory:');
+  const store = createSqliteStore(dbPath);
   const events = createEdaEventBus(store);
   let ids = 0;
   const app = createApp(
@@ -68,5 +69,5 @@ export const createTestApp = (
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  return { call, events, store };
+  return { call, events, store, close: () => store.close() };
 };

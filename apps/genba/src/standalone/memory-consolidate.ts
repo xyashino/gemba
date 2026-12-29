@@ -13,10 +13,10 @@ import { isAssetName, linePathOf } from '@repo/line/runtime-paths';
 import { BUILTIN_LINES } from '../builtin/registry.ts';
 import { CliError, manifestOf, repoRootOf } from '../cli/context.ts';
 import type { CliDeps } from '../cli/context.ts';
+import { submitAndFollowOrder } from '../cli/commands/orders.ts';
 import { readTextIfPresent } from '../cli/fs.ts';
 import { herdrCheck } from '../cli/services/doctor-env-probes.ts';
 import { EXIT } from '../domain/exit-codes.ts';
-import { runOrderOnce } from './main.ts';
 
 const DEFAULT_LINE = 'memory-consolidate';
 
@@ -231,11 +231,13 @@ export const runMemoryConsolidate = async (
   }
 
   const order = consolidationOrderOf(plan, resolvedLine.name);
-  return runOrderOnce(deps, order, {
+  return submitAndFollowOrder(deps, order, {
     deliver: !options.noPr,
     baseRef,
     skipOrderRemoval: true,
     skipMemoryAutoUpdate: true,
-    fallbackLine: resolvedLine.fallbackLine,
+    ...(resolvedLine.fallbackLine !== undefined
+      ? { fallbackLine: resolvedLine.fallbackLine }
+      : {}),
   });
 };
