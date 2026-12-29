@@ -28,13 +28,19 @@ export const createEdaEventBus = (
   const eda = createEda<FactoryEdaEvent>({ createId, onError });
   return {
     publish: (event) => {
-      const stored = store.appendEvent({
-        id: createId(),
-        type: event.type,
-        payload: event,
-        occurredAt: event.at,
-      });
-      eda.emit(event.type, { event, seq: stored.seq });
+      void store
+        .appendEvent({
+          id: createId(),
+          type: event.type,
+          payload: event,
+          occurredAt: event.at,
+        })
+        .then((stored) => {
+          eda.emit(event.type, { event, seq: stored.seq });
+        })
+        .catch((error: unknown) => {
+          onError(error, -1);
+        });
     },
     subscribe: (listener) =>
       eda.createRegistry(

@@ -8,21 +8,21 @@ import { withZodSchema } from '#application/core/schema/zod.ts';
 type SyncInput = z.output<typeof syncPrsContract.in.body>;
 type SyncOutput = Omit<z.output<(typeof syncPrsContract.out)[200]>, 'code'>;
 
-const syncPrs = (
+const syncPrs = async (
   context: FactoryContext,
   { updates }: SyncInput,
-): SyncOutput => {
+): Promise<SyncOutput> => {
   const at = nowOf(context);
   const updated: SyncOutput['updated'] = [];
   const skipped: string[] = [];
-  context.store.transaction(() => {
+  await context.store.transaction(async () => {
     for (const { slug, outcome } of updates) {
-      const order = context.store.findOrder(slug);
+      const order = await context.store.findOrder(slug);
       if (order === undefined || order.status !== 'delivered') {
         skipped.push(slug);
         continue;
       }
-      context.store.updateOrder(order.id, {
+      await context.store.updateOrder(order.id, {
         status: outcome,
         prOutcome: outcome,
         mergedAt: outcome === 'merged' ? at : null,
@@ -40,5 +40,8 @@ const syncPrs = (
 export const syncPrsProcedure = cliProcedure({
   schema: withZodSchema(syncPrsContract),
 })({
-  handler: ({ body }, ctx) => ({ code: 200 as const, ...syncPrs(ctx, body) }),
+  handler: async ({ body }, ctx) => ({
+    code: 200 as const,
+    ...(await syncPrs(ctx, body)),
+  }),
 });

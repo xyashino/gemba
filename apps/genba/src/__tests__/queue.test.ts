@@ -54,6 +54,7 @@ const makeOrder = (slug: string, createdAt: string): OrderSummary => ({
   status: 'queued',
   parentSlug: null,
   planId: null,
+  targetMachineId: null,
   issueNumber: null,
   issueUrl: null,
   prUrl: null,

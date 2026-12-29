@@ -34,6 +34,7 @@ import { runWatchFull, runWatchSnapshot } from './commands/watch-full.ts';
 import { runOnce } from '../standalone/main.ts';
 import { runMemoryConsolidate } from '../standalone/memory-consolidate.ts';
 import { runRebase } from '../standalone/rebase.ts';
+import { runStorePush } from '../standalone/store-push.ts';
 import type { CliDeps } from './context.ts';
 import { CliError } from './context.ts';
 
@@ -77,6 +78,7 @@ export const USAGE = `usage: genba <command>
                                merge a delivered PR and sync Factory state
   stats [--json] [--line <name>] [--since <iso|duration>]
                                aggregate job cost, token, duration, and retry stats
+  store push [--json]          push local SQLite orders and jobs to Turso idempotently
   snapshot [--since-seq <n>] [--stats-since <iso|duration>] [--activity-limit <n>] [--json]
                                return local dashboard state in one call
   events wait [--since <n>] [--timeout <ms>] [--max <n>] [--json]
@@ -458,6 +460,14 @@ const commandsList = (): readonly CommandEntry[] => [
             line: stringOpt(values.line),
             since: stringOpt(values.since),
           })
+        : null,
+  ),
+  defineCommand(
+    ['store', 'push'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runStorePush(deps, { json: Boolean(values.json) })
         : null,
   ),
   defineCommand(

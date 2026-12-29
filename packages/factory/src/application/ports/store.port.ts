@@ -1,3 +1,4 @@
+import type { StatsBody } from '@repo/contracts/factory.contract';
 import type { Incident } from '@repo/contracts/incidents.contract';
 import type { Job } from '@repo/contracts/jobs.contract';
 import type {
@@ -11,11 +12,13 @@ export type StoredOrder = WorkOrder & { resetWorktree: boolean };
 
 export type StoredStep = OrderStep & {
   feedback: string | null;
-  /** null until a passing run records what it proved; cleared when the step goes back to pending */
   evidence: Evidence[] | null;
 };
 
-export type StoredJob = Job & { summary: string | null };
+export type StoredJob = Job & {
+  summary: string | null;
+  localJobId?: string | null;
+};
 
 export type StoredEvent = {
   seq: number;
@@ -27,33 +30,37 @@ export type StoredEvent = {
 
 export type NewEvent = Omit<StoredEvent, 'seq'>;
 
+export type StatsQueryOptions = {
+  line?: string;
+  since?: string;
+  sinceIso?: string | null;
+};
+
 export type StorePort = {
-  /** all-or-nothing: a throw rolls back every write made inside */
-  transaction<T>(work: () => T): T;
-  listOrders(): StoredOrder[];
-  /** by id or slug */
-  findOrder(key: string): StoredOrder | undefined;
-  insertOrder(order: StoredOrder, steps: readonly StoredStep[]): void;
-  updateOrder(id: string, patch: Partial<StoredOrder>): void;
-  stepsOf(orderId: string): StoredStep[];
-  listSteps(): StoredStep[];
-  insertStep(step: StoredStep): void;
-  updateStep(id: string, patch: Partial<StoredStep>): void;
-  jobsOf(orderId: string): StoredJob[];
-  listJobs(): StoredJob[];
-  activeJobs(): StoredJob[];
-  findJob(id: string): StoredJob | undefined;
-  insertJob(job: StoredJob): void;
-  updateJob(id: string, patch: Partial<StoredJob>): void;
-  /** oldest first */
-  listIncidents(): Incident[];
-  findIncident(id: string): Incident | undefined;
-  /** the order's newest unresolved incident */
-  openIncidentOf(orderId: string): Incident | undefined;
-  insertIncident(incident: Incident): void;
-  updateIncident(id: string, patch: Partial<Incident>): void;
-  appendEvent(event: NewEvent): StoredEvent;
-  latestEventSeq(): number;
-  eventsSince(sinceSeq: number, limit?: number): StoredEvent[];
-  close(): void;
+  transaction<T>(work: () => Promise<T>): Promise<T>;
+  listOrders(): Promise<StoredOrder[]>;
+  findOrder(key: string): Promise<StoredOrder | undefined>;
+  insertOrder(order: StoredOrder, steps: readonly StoredStep[]): Promise<void>;
+  updateOrder(id: string, patch: Partial<StoredOrder>): Promise<void>;
+  claimNextJob(machineId?: string | null): Promise<StoredOrder | undefined>;
+  stepsOf(orderId: string): Promise<StoredStep[]>;
+  listSteps(): Promise<StoredStep[]>;
+  insertStep(step: StoredStep): Promise<void>;
+  updateStep(id: string, patch: Partial<StoredStep>): Promise<void>;
+  jobsOf(orderId: string): Promise<StoredJob[]>;
+  listJobs(): Promise<StoredJob[]>;
+  activeJobs(): Promise<StoredJob[]>;
+  findJob(id: string): Promise<StoredJob | undefined>;
+  insertJob(job: StoredJob): Promise<void>;
+  updateJob(id: string, patch: Partial<StoredJob>): Promise<void>;
+  listIncidents(): Promise<Incident[]>;
+  findIncident(id: string): Promise<Incident | undefined>;
+  openIncidentOf(orderId: string): Promise<Incident | undefined>;
+  insertIncident(incident: Incident): Promise<void>;
+  updateIncident(id: string, patch: Partial<Incident>): Promise<void>;
+  appendEvent(event: NewEvent): Promise<StoredEvent>;
+  latestEventSeq(): Promise<number>;
+  eventsSince(sinceSeq: number, limit?: number): Promise<StoredEvent[]>;
+  getStats(options?: StatsQueryOptions): Promise<StatsBody>;
+  close(): Promise<void>;
 };

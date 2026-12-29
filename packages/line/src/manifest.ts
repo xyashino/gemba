@@ -128,6 +128,12 @@ const ordersConfigSchema = z
     pollIntervalSeconds: 0,
   });
 
+const storeConfigSchema = z
+  .object({
+    adapter: z.enum(['local', 'turso']).default('local'),
+  })
+  .default({ adapter: 'local' });
+
 export const herdrModeSchema = z.literal('core', {
   error: 'use "core"',
 });
@@ -144,6 +150,7 @@ export const repoManifestSchema = z
     /** repo memory config: enabled flag, folder (`knowledge/`, `notes/`, `decisions/`), and in-MR autoUpdate */
     memory: memoryConfigSchema,
     orders: ordersConfigSchema,
+    store: storeConfigSchema,
     // Unknown keys are ignored, so an old custom folder would be dropped silently.
     wiki: z.undefined({ error: 'renamed to "memory"' }).optional(),
     /** run agents in herdr-core terminals */
@@ -190,6 +197,8 @@ export type HerdrMode = z.infer<typeof herdrModeSchema>;
 export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 
 export type OrdersConfig = z.infer<typeof ordersConfigSchema>;
+
+export type StoreConfig = z.infer<typeof storeConfigSchema>;
 
 export type RepoManifest = z.infer<typeof repoManifestSchema>;
 

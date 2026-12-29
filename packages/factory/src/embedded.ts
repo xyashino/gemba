@@ -21,7 +21,7 @@ const noFleet: Supervisor = {
   recover: async () => undefined,
   scale: async () => undefined,
   reconcile: async () => undefined,
-  status: () => ({ desired: 0, crashLoop: false, cells: [] }),
+  status: async () => ({ desired: 0, crashLoop: false, cells: [] }),
   cellOfToken: () => undefined,
   isStopping: () => false,
   setRunner: () => undefined,
@@ -29,12 +29,12 @@ const noFleet: Supervisor = {
   stopAll: async () => undefined,
 };
 
-export const createEmbeddedFactory = ({
+export const createEmbeddedFactory = async ({
   cellId,
   readRepo,
   homes,
 }: EmbeddedFactoryOptions) => {
-  const { store, events, context } = createFactoryCore({
+  const { store, events, context } = await createFactoryCore({
     dbPath: ':memory:',
     readRepo,
   });

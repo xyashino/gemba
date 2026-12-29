@@ -34,6 +34,7 @@ export const orders = sqliteTable(
     status: text('status', { enum: ORDER_STATUSES }).notNull(),
     parentSlug: text('parent_slug'),
     planId: text('plan_id'),
+    targetMachineId: text('target_machine_id'),
     issueNumber: integer('issue_number'),
     issueUrl: text('issue_url'),
     prUrl: text('pr_url'),
@@ -84,6 +85,8 @@ export const jobs = sqliteTable(
       .notNull()
       .references(() => orderSteps.id, { onDelete: 'cascade' }),
     cellId: text('cell_id').notNull(),
+    machineId: text('machine_id'),
+    localJobId: text('local_job_id'),
     stationId: text('station_id').notNull(),
     attempt: integer('attempt').notNull(),
     status: text('status', { enum: JOB_STATUSES }).notNull(),
@@ -91,6 +94,7 @@ export const jobs = sqliteTable(
     model: text('model'),
     tier: text('tier', { enum: MODEL_TIERS }),
     durationMs: integer('duration_ms'),
+    tokensUsed: integer('tokens_used'),
     session: text('session', { mode: 'json' }).$type<JobSession>(),
     costUsd: real('cost_usd'),
     usage: text('usage', { mode: 'json' }).$type<JobTokenUsage>(),
@@ -101,6 +105,10 @@ export const jobs = sqliteTable(
   (table) => [
     index('jobs_order_index').on(table.orderId),
     index('jobs_started_index').on(table.startedAt),
+    uniqueIndex('jobs_machine_local_unique').on(
+      table.machineId,
+      table.localJobId,
+    ),
   ],
 );
 

@@ -9,35 +9,37 @@ import { cancelQueuedDescendants } from '#application/services/orders/cancel-que
 
 const FINISHED = ['delivered', 'merged', 'closed', 'cancelled'];
 
-const cancelOrder = (context: FactoryContext, key: string): StoredOrder =>
-  context.store.transaction(() => {
-    const order = context.store.findOrder(key);
+const cancelOrder = (
+  context: FactoryContext,
+  key: string,
+): Promise<StoredOrder> =>
+  context.store.transaction(async () => {
+    const order = await context.store.findOrder(key);
     if (order === undefined) {
       throw new NotFound(`order ${key} missing`);
     }
     if (FINISHED.includes(order.status)) {
       throw new InvalidState(`order is ${order.status}`);
     }
-    applyDecision(context, order, {
+    await applyDecision(context, order, {
       steps: [],
       orderStatus: 'cancelled',
       incident: { resolution: 'cancel', resolved: true },
     });
-    cancelQueuedDescendants(context, order);
-    return context.store.findOrder(order.id)!;
+    await cancelQueuedDescendants(context, order);
+    return (await context.store.findOrder(order.id))!;
   });
 
 export const cancelOrderProcedure = cliProcedure({
   schema: withZodSchema(cancelOrderContract),
 })({
   handler: async ({ params: { id } }, ctx) => {
-    const target = ctx.store.findOrder(id);
-    const job = ctx.store
-      .activeJobs()
-      .find((entry) => entry.orderId === target?.id);
-    // No Cell may still run the order once it is cancelled.
+    const target = await ctx.store.findOrder(id);
+    const job = (await ctx.store.activeJobs()).find(
+      (entry) => entry.orderId === target?.id,
+    );
     if (job !== undefined) await ctx.supervisor.stopCellOfJob(job.id);
-    const order = cancelOrder(ctx, id);
+    const order = await cancelOrder(ctx, id);
     void ctx.supervisor.reconcile();
     return { code: 200 as const, order };
   },

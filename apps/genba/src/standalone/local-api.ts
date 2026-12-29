@@ -6,7 +6,7 @@ const SETTLED: readonly string[] = ['delivered', 'blocked', 'cancelled'];
 
 export const untilSettled = (
   api: LoopbackApiPort,
-  statusOf: () => string,
+  statusOf: () => string | Promise<string>,
   done: () => void,
 ): LoopbackApiPort => ({
   events: api.events,
@@ -17,7 +17,9 @@ export const untilSettled = (
     const idle =
       path === '/cells/claims' &&
       claimJobContract.out[200].parse(reply).assignment === null;
-    if (idle || (COMPLETE.test(path) && SETTLED.includes(statusOf()))) done();
+    if (idle || (COMPLETE.test(path) && SETTLED.includes(await statusOf()))) {
+      done();
+    }
     return reply;
   },
 });

@@ -69,6 +69,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
               retries: 0,
               flakyChecks: 0,
               durationMs: 0,
+              avgDurationMs: null,
               costUsd: 0,
               usage: {
                 inputTokens: 0,
@@ -80,6 +81,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
               missingUsageJobs: 0,
             },
             byLine: [],
+            byMachine: [],
             byRunnerModel: [],
             topOrders: [],
           };

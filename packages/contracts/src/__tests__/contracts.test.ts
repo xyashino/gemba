@@ -266,6 +266,7 @@ describe('stats contract', () => {
         retries: 1,
         flakyChecks: 0,
         durationMs: 12000,
+        avgDurationMs: 6000,
         costUsd: 0.42,
         usage: {
           inputTokens: 100,
@@ -303,6 +304,7 @@ describe('stats contract', () => {
           missingUsageJobs: 1,
         },
       ],
+      byMachine: [],
       byRunnerModel: [
         {
           runner: 'claude',
