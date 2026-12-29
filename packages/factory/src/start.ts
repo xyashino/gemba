@@ -30,6 +30,11 @@ export type FactoryOptions = {
   repoRoot: string;
   selfCommand: readonly string[];
   cellVerb: string;
+  onStarted?: (info: {
+    repoRoot: string;
+    daemonUrl: string;
+    cliToken: string;
+  }) => Promise<() => void> | (() => void);
 };
 
 const newToken = (): string => randomBytes(TOKEN_BYTES).toString('hex');
@@ -48,6 +53,7 @@ export const startFactory = async ({
   repoRoot,
   selfCommand,
   cellVerb,
+  onStarted,
 }: FactoryOptions): Promise<number> => {
   const root = realpathSync(repoRoot);
   const dataDir = join(root, DATA_DIR);
@@ -72,6 +78,14 @@ export const startFactory = async ({
   });
   const cliToken = newToken();
   const stopped = Promise.withResolvers<void>();
+  let stopHook: (() => void) | undefined;
+  let stopping = false;
+  const stopPolling = () => {
+    stopping = true;
+    const stop = stopHook;
+    stopHook = undefined;
+    stop?.();
+  };
   const appRef: { current: ReturnType<typeof createApp> | null } = {
     current: null,
   };
@@ -126,7 +140,10 @@ export const startFactory = async ({
       supervisor,
       events,
       repoRoot: root,
-      shutdown: () => stopped.resolve(),
+      shutdown: () => {
+        stopPolling();
+        stopped.resolve();
+      },
       auth: createTokenAuth(cliToken, supervisor.cellOfToken),
     }),
     { port },
@@ -140,11 +157,15 @@ export const startFactory = async ({
   }, RECONCILE_MS);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
+      stopPolling();
       void supervisor.stopAll().finally(() => stopped.resolve());
     });
   }
+  stopHook = await onStarted?.({ repoRoot: root, daemonUrl, cliToken });
+  if (stopping) stopPolling();
   console.log(`genba daemon on ${daemonUrl} for ${root}`);
   await stopped.promise;
+  stopPolling();
   clearInterval(timer);
   await server.stop(true);
   context.store.close();

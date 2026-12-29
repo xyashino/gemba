@@ -5,14 +5,12 @@ import {
   orderTypeSchema,
 } from '@repo/contracts/enums';
 import type { OrderPriority, OrderType } from '@repo/contracts/enums';
-import { importOrdersContract } from '@repo/contracts/orders.contract';
 import {
   orderSlugOf,
   parseOrderIssue,
   resolveIssueOrderRefs,
 } from '@repo/line/order';
-import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
-import type { LoopbackApiPort } from '@repo/cell/ports/loopback-api.port';
+import type { ParsedIssueOrder } from '@repo/line/order';
 import { stringify } from 'yaml';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
@@ -28,6 +26,13 @@ import { listLineNames } from '../fs.ts';
 import { table } from '../output.ts';
 import { allOrders, orderDetailOf } from '../services/factory-queries.ts';
 import type { OrderSummary } from '../services/factory-queries.ts';
+import {
+  IssueOrderSyncError,
+  fetchIssueOrders,
+  knownByIssueOf,
+  submitOrderBatch,
+  syncFetchedIssueOrders,
+} from '../services/issue-orders-sync.ts';
 
 const POLL_MS = 500;
 const INTERRUPTED_EXIT = 130;
@@ -130,18 +135,6 @@ const renderIssueBody = (meta: OrderDraftMeta, body: string): string => {
 const waitTextOf = ({ slug, status }: { slug: string; status: string }) =>
   `waiting on ${slug} (${status})`;
 
-const knownByIssueOf = (
-  orders: readonly OrderSummary[],
-): Map<number, string> => {
-  const map = new Map<number, string>();
-  for (const order of orders) {
-    if (order.issueNumber !== null && order.issueNumber !== undefined) {
-      map.set(order.issueNumber, order.slug);
-    }
-  }
-  return map;
-};
-
 const hasIssueOrderChanges = (
   existing: OrderSummary,
   incoming: ParsedIssueOrder,
@@ -155,33 +148,6 @@ const hasIssueOrderChanges = (
   existing.planId !== incoming.planId ||
   existing.issueNumber !== incoming.issueNumber ||
   existing.issueUrl !== incoming.issueUrl;
-
-const submit = async (
-  api: LoopbackApiPort,
-  orders: readonly ParsedOrder[],
-  options?: { activeIssueNumbers?: readonly number[] },
-) =>
-  importOrdersContract.out[200].parse(
-    await api.request('POST', '/orders/import', {
-      orders: orders
-        .filter((order) => order.status === 'queued')
-        .map((order) => ({
-          slug: order.slug,
-          title: order.title,
-          body: order.body,
-          line: order.line,
-          type: order.type,
-          priority: order.priority,
-          parentSlug: order.parentSlug,
-          planId: order.planId,
-          issueNumber: order.issueNumber ?? null,
-          issueUrl: order.issueUrl ?? null,
-        })),
-      ...(options?.activeIssueNumbers === undefined
-        ? {}
-        : { activeIssueNumbers: options.activeIssueNumbers }),
-    }),
-  );
 
 export const parseIssueNumberArg = (raw: string): number | null => {
   const match = ISSUE_NUMBER_RE.exec(raw.trim());
@@ -229,44 +195,28 @@ export const runImport = async (
     }
     return parsed;
   });
-  const isFullSync = issueNumbers.length === 0;
-  const rawIssues = isFullSync
-    ? await forge.listIssues(root, {
-        label: manifest.orders.label,
-        state: 'open',
-      })
-    : await Promise.all(
-        issueNumbers.map((issueNumber) => forge.getIssue(root, issueNumber)),
-      );
-  const { api } = await ensureDaemon(deps);
-  const existingOrders = await allOrders(api);
-  const knownSlugsByIssue = knownByIssueOf(existingOrders);
-  const parsedIssues = rawIssues.map((issue) => {
-    try {
-      return parseOrderIssue(issue, manifest.defaults.line, knownSlugsByIssue);
-    } catch (error) {
-      throw new CliError(
-        `invalid order issue #${issue.number}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  });
-  let resolved: ParsedIssueOrder[];
-  try {
-    resolved = resolveIssueOrderRefs(parsedIssues, knownSlugsByIssue);
-  } catch (error) {
-    throw new CliError(error instanceof Error ? error.message : String(error));
-  }
-  const activeIssueNumbers = isFullSync
-    ? rawIssues.map((issue) => issue.number)
-    : undefined;
-  const { imported, updated, cancelled, skipped } = await submit(
-    api,
-    resolved,
-    { activeIssueNumbers },
+  const { rawIssues, isFullSync } = await fetchIssueOrders(
+    root,
+    manifest,
+    forge,
+    issueNumbers,
   );
-  const notQueued = resolved.filter(
-    (order) => order.status !== 'queued',
-  ).length;
+  const { api } = await ensureDaemon(deps);
+  let outcome: Awaited<ReturnType<typeof syncFetchedIssueOrders>>;
+  try {
+    outcome = await syncFetchedIssueOrders({
+      api,
+      defaultLine: manifest.defaults.line,
+      rawIssues,
+      isFullSync,
+    });
+  } catch (error) {
+    if (error instanceof IssueOrderSyncError) {
+      throw new CliError(error.message);
+    }
+    throw error;
+  }
+  const { imported, updated, cancelled, skipped, notQueued } = outcome;
   if (options.json) {
     deps.out(
       JSON.stringify(
@@ -529,7 +479,7 @@ export const runCreate = async (
     const { api } = await ensureDaemon(deps);
     const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
     parsed = resolveIssueOrderRefs([parsed], knownSlugsByIssue)[0]!;
-    const outcome = await submit(api, [parsed]);
+    const outcome = await submitOrderBatch(api, [parsed]);
     imported = outcome.imported;
     updated = outcome.updated;
     skipped = outcome.skipped;
@@ -688,7 +638,7 @@ export const runRun = async (
   } catch (error) {
     throw new CliError(error instanceof Error ? error.message : String(error));
   }
-  await submit(api, [order]);
+  await submitOrderBatch(api, [order]);
   if (health.desired === 0) {
     await api.request('POST', '/cells/scale', { count: 1 });
   }
