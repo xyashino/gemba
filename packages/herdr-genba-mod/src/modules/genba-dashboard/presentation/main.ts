@@ -61,7 +61,8 @@ export default class GenbaDashboard extends View {
     const store = createDashboardStore();
     const resolveTarget = (): DashboardTarget =>
       store.state.selectedTarget ?? resolveDefaultTarget();
-    const client = createGenbaClient({ execLocal: exec });
+    const getMachines = () => readSharedMachines(shared(SHARED_MACHINES_KEY));
+    const client = createGenbaClient({ execLocal: exec, getMachines });
     const repo = createDashboardRepository(
       createTargetExecutor(resolveTarget, DEFAULT_TIMEOUT_MS),
       openExternalUrl,
@@ -69,7 +70,7 @@ export default class GenbaDashboard extends View {
     );
     this.facade = createDashboardFacade(store, repo, resolveTarget, {
       client,
-      getMachines: () => readSharedMachines(shared(SHARED_MACHINES_KEY)),
+      getMachines,
     });
   }
 

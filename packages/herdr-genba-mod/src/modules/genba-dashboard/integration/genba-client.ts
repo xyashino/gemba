@@ -1,6 +1,7 @@
 import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import type { ExecOptions, ExecResult } from 'herdr';
+import type { SharedMachineEntry } from '../../../shared/domain/genba-machine.ts';
 import {
   TUNNEL_POLL_MS,
   TUNNEL_TIMEOUT_MS,
@@ -58,6 +59,7 @@ export type GenbaClientDeps = {
   pollMs?: number;
   timeoutMs?: number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  getMachines?: () => readonly SharedMachineEntry[];
 };
 
 type RawTunnelResponse = {
@@ -89,12 +91,23 @@ const defaultSleep = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener('abort', onAbort, { once: true });
   });
 
+const resolveSshTarget = (
+  machine: string,
+  getMachines?: () => readonly SharedMachineEntry[],
+): string => {
+  const entry = getMachines?.().find((item) => item.name === machine);
+  return entry?.target && entry.target.length > 0 ? entry.target : machine;
+};
+
 const buildTunnelArgs = (
   subcommand: 'connect' | 'disconnect',
   target: DashboardTarget,
+  getMachines?: () => readonly SharedMachineEntry[],
 ): string[] => {
   const args = ['tunnel', subcommand];
-  if (target.machine) args.push('--ssh', target.machine);
+  if (target.machine) {
+    args.push('--ssh', resolveSshTarget(target.machine, getMachines));
+  }
   if (target.cwd) args.push('--cwd', target.cwd);
   args.push('--json');
   return args;
@@ -159,7 +172,7 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
     try {
       const res = await deps.execLocal(
         'genba',
-        buildTunnelArgs('connect', target),
+        buildTunnelArgs('connect', target, deps.getMachines),
         { timeout: timeoutMs },
       );
       if (res.code !== 0) {
@@ -223,7 +236,7 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
     try {
       await deps.execLocal(
         'genba',
-        buildTunnelArgs('disconnect', targetToClose),
+        buildTunnelArgs('disconnect', targetToClose, deps.getMachines),
         {
           timeout: timeoutMs,
         },

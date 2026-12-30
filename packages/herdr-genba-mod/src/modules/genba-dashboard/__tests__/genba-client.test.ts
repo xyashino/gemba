@@ -77,6 +77,69 @@ describe('genba client', () => {
     expect(client.connected).toBe(false);
   });
 
+  it('uses shared machine target host instead of alias when connecting tunnel', async () => {
+    const execLocal = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
+          state: 'connected',
+          url: 'http://127.0.0.1:41234',
+          localPort: 41234,
+          remotePort: 4200,
+          token: 'tok',
+          eventSeq: 3,
+        }),
+      )
+      .mockResolvedValueOnce(ok({ state: 'disconnected', targetKey: 'k' }));
+    const client = createGenbaClient({
+      execLocal,
+      fetchFn: null,
+      getMachines: () => [
+        {
+          name: 'genba_1',
+          target: 'factory@198.51.100.10',
+          state: 'connected',
+          hasGenba: true,
+        },
+      ],
+    });
+
+    const outcome = await client.connect({
+      machine: 'genba_1',
+      cwd: '/home/factory/genba',
+    });
+    expect(outcome.status).toBe('connected');
+    expect(execLocal).toHaveBeenNthCalledWith(
+      1,
+      'genba',
+      [
+        'tunnel',
+        'connect',
+        '--ssh',
+        'factory@198.51.100.10',
+        '--cwd',
+        '/home/factory/genba',
+        '--json',
+      ],
+      expect.any(Object),
+    );
+    await client.disconnect();
+    expect(execLocal).toHaveBeenNthCalledWith(
+      2,
+      'genba',
+      [
+        'tunnel',
+        'disconnect',
+        '--ssh',
+        'factory@198.51.100.10',
+        '--cwd',
+        '/home/factory/genba',
+        '--json',
+      ],
+      expect.any(Object),
+    );
+  });
+
   it('falls back to unsupported when older genba binary lacks tunnel command', async () => {
     const execLocal = vi.fn(async () => fail('Unknown command: tunnel', 2));
     const client = createGenbaClient({ execLocal, fetchFn: null });
