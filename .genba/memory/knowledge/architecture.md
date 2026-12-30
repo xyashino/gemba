@@ -57,13 +57,14 @@ Why Hono Factory lives in `packages/factory`:
 
 ## Workspace Layout
 
-### `apps/` (1 active, 2 planned)
+### `apps/` (2 active, 2 planned)
 
-Only `apps/genba` exists; `apps/hub` and `apps/web` are planned ([Migration Plan](./migration.md) phases 5-6).
+Only `apps/genba` and `apps/genba-herdr` exist; `apps/hub` and `apps/web` are planned ([Migration Plan](./migration.md) phases 5-6).
 
-| App          | Artifact                       | Responsibility                                                                                                            |
-| :----------- | :----------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
-| `apps/genba` | Single compiled `genba` binary | Thin shell: `bin.ts` lazy dispatch, human CLI, `genba operator` client, built-in line templates, `--once` composition     |
+| App                | Artifact                       | Responsibility                                                                                                            |
+| :----------------- | :----------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
+| `apps/genba`       | Single compiled `genba` binary | Thin shell: `bin.ts` lazy dispatch, human CLI, `genba operator` client, built-in line templates, `--once` composition     |
+| `apps/genba-herdr` | Herdr mods + installer CLI     | Standalone Herdr app mods (`genba-auto-rename`, `genba-dashboard`, `sheet-side-genba`, `sheet-tabs-genba`) + `install-mod` |
 | `apps/hub`   | Optional `genba-hub` server    | Standalone multi-factory Hono server: registry, read projections, SSE fan-out, command outbox (never embedded in `genba`) |
 | `apps/web`   | Optional supervisor Web UI     | Single frontend targeting `apps/hub` or local Factory loopback                                                            |
 

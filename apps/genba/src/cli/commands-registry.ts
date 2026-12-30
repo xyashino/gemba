@@ -5,7 +5,6 @@ import { runClean } from './commands/clean.ts';
 import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
 import { runDoctor } from './commands/doctor.ts';
 import { runEndpoint } from './commands/endpoint.ts';
-import { runHerdrInstallMod } from './commands/herdr.ts';
 import { runIncidentList, runIncidentResolve } from './commands/incidents.ts';
 import { runInit } from './commands/init.ts';
 import {
@@ -84,15 +83,13 @@ Incidents:
   incident resolve <id> <resolution> [--step <station>] [--diagnosis <text>]
                                resolution: ${INCIDENT_RESOLUTIONS.join('|')}
 
-Tunnel / Herdr / Memory:
+Tunnel / Memory:
   tunnel connect [--ssh <target>] [--cwd <path>] [--idle-ms <ms>] [--json]
                                open or reuse a local/SSH loopback tunnel
   tunnel status [--ssh <target>] [--cwd <path>] [--idle-ms <ms>] [--json]
                                report cached tunnel state without spawning SSH
   tunnel disconnect [--ssh <target>] [--cwd <path>] [--json]
                                close a cached SSH tunnel and remove its entry
-  herdr install-mod [--home <dir>] [--layout <name>] [--sidebar] [--dry-run] [--json]
-                               install or update genba herdr-app mods (--sidebar adds grouped UI)
   memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]
                                consolidate notes and decisions into knowledge/`;
 
@@ -513,26 +510,6 @@ const commandsList = (): readonly CommandEntry[] => [
         ? runTunnelDisconnect(deps, {
             ssh: stringOpt(values.ssh),
             cwd: stringOpt(values.cwd),
-            json: Boolean(values.json),
-          })
-        : null,
-  ),
-  defineCommand(
-    ['herdr', 'install-mod'],
-    {
-      home: { type: 'string' },
-      layout: { type: 'string' },
-      sidebar: { type: 'boolean', default: false },
-      'dry-run': { type: 'boolean', default: false },
-      json: { type: 'boolean', default: false },
-    },
-    (deps, { values, positionals }) =>
-      positionals.length === 0
-        ? runHerdrInstallMod(deps, {
-            home: stringOpt(values.home),
-            layout: stringOpt(values.layout),
-            sidebar: Boolean(values.sidebar),
-            dryRun: Boolean(values['dry-run']),
             json: Boolean(values.json),
           })
         : null,

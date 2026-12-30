@@ -4,10 +4,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const textAssetPlugin = {
   name: 'genba-text-assets',
   load(id: string) {
-    if (
-      !/\.(md|yml|sql|svg)$/.test(id) &&
-      !/\/herdr-genba-mod\/(mods|dist)\/.*\.js$/.test(id)
-    ) {
+    if (!/\.(md|yml|sql|svg)$/.test(id)) {
       return null;
     }
     return `export default ${JSON.stringify(readFileSync(id, 'utf8'))};`;

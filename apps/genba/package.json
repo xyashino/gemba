@@ -18,7 +18,6 @@
     "@repo/contracts": "workspace:*",
     "@repo/factory": "workspace:*",
     "@repo/factory-client": "workspace:*",
-    "@repo/herdr-genba-mod": "workspace:*",
     "@repo/os-kit": "workspace:*",
     "@repo/line": "workspace:*",
     "@repo/runners": "workspace:*",

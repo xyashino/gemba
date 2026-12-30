@@ -8,12 +8,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
-import { runHerdrInstallMod } from '../cli/commands/herdr.ts';
-import type { CliDeps } from '../cli/context.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  EXIT,
+  type InstallModDeps,
+  runHerdrInstallMod,
+} from '../cli/install-mod.ts';
 import { runCli } from '../cli/main.ts';
-import { EXIT } from '../domain/exit-codes.ts';
 
 const tempDirs: string[] = [];
 
@@ -43,20 +45,9 @@ const depsOf = (
     stdout: 'check passed\n',
     stderr: '',
   }),
-): CliDeps => ({
+): InstallModDeps => ({
   cwd: tmpdir(),
-  port: 7072,
-  selfCommand: ['genba'],
-  version: '0.1.0',
-  buildCommit: null,
-  sourceDir: null,
-  binaryPath: process.execPath,
-  git: {} as CliDeps['git'],
-  process: { run: processRun } as ProcessPort,
-  catalog: {} as CliDeps['catalog'],
-  forgeOf: () => {
-    throw new Error('unused');
-  },
+  process: { run: processRun },
   out: (text) => out.push(text),
   err: (text) => err.push(text),
 });
@@ -95,7 +86,7 @@ afterEach(() => {
   delete process.env.HERDR_APP_HOME;
 });
 
-describe('herdr install-mod', () => {
+describe('genba-herdr install-mod', () => {
   it('installs mod files and appends 0px layout block on first run', async () => {
     const appHome = createAppHome();
     const out: string[] = [];
@@ -311,13 +302,27 @@ describe('herdr install-mod', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['herdr', 'install-mod', '--home', missing],
+      ['install-mod', '--home', missing],
       depsOf(out, err),
     );
 
     expect(code).toBe(EXIT.refused);
     expect(err.join('\n')).toContain('herdr-app config directory not found');
     expect(err.join('\n')).toContain(missing);
+  });
+
+  it('rejects unknown flags and extra positional args', async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+
+    expect(await runCli(['install-mod', 'extra'], depsOf(out, err))).toBe(
+      EXIT.argument,
+    );
+    expect(await runCli(['install-mod', '--unknown'], depsOf(out, err))).toBe(
+      EXIT.argument,
+    );
+    expect(await runCli(['unknown'], depsOf(out, err))).toBe(EXIT.argument);
+    expect(err.join('\n')).toContain('usage: genba-herdr <command>');
   });
 
   it('uses HERDR_APP_HOME and --layout when provided', async () => {
@@ -329,7 +334,7 @@ describe('herdr install-mod', () => {
     const out: string[] = [];
 
     const code = await runCli(
-      ['herdr', 'install-mod', '--layout', 'custom', '--json'],
+      ['install-mod', '--layout', 'custom', '--json'],
       depsOf(out, []),
     );
 
@@ -491,7 +496,7 @@ describe('herdr install-mod', () => {
     }));
 
     const code = await runCli(
-      ['herdr', 'install-mod', '--home', appHome, '--sidebar', '--json'],
+      ['install-mod', '--home', appHome, '--sidebar', '--json'],
       depsOf(out, [], runMock),
     );
 
