@@ -87,6 +87,9 @@ const makeForge = () => {
       labelCalls.push(spec);
       return [];
     }),
+    listPrs: vi.fn(async () => []),
+    closePr: vi.fn(async () => undefined),
+    setPrDraft: vi.fn(async () => undefined),
     getPrStatus: vi.fn(async () => 'open' as const),
     getPrInfo: vi.fn(async () => {
       throw new Error('unused');

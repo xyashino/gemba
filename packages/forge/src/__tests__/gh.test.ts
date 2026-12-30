@@ -842,6 +842,117 @@ describe('gh client', () => {
     });
   });
 
+  describe('listPrs, closePr, and setPrDraft', () => {
+    it('lists open PRs by default and maps fields', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'pr list': json([
+            {
+              number: 7,
+              url: PR_URL,
+              title: 'feat(a): add a',
+              state: 'OPEN',
+              isDraft: true,
+              mergeable: 'MERGEABLE',
+              headRefName: 'feat/a',
+              baseRefName: 'main',
+              updatedAt: '2026-12-30T00:00:00Z',
+            },
+          ]),
+        }),
+      );
+
+      const result = await createGhClient(port).listPrs('/work/a');
+
+      expect(result).toEqual([
+        {
+          number: 7,
+          url: PR_URL,
+          title: 'feat(a): add a',
+          state: 'open',
+          isDraft: true,
+          mergeable: 'mergeable',
+          headBranch: 'feat/a',
+          baseBranch: 'main',
+          updatedAt: '2026-12-30T00:00:00Z',
+        },
+      ]);
+      expect(argValue(calls[0]!.args, '--state')).toBe('open');
+      expect(argValue(calls[0]!.args, '--limit')).toBe('100');
+      expect(calls[0]!.args).not.toContain('--base');
+    });
+
+    it('passes baseBranch, state, and limit filters to gh pr list', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'pr list': json([]) }),
+      );
+
+      const result = await createGhClient(port).listPrs('/work/a', {
+        baseBranch: 'release',
+        state: 'all',
+        limit: 25,
+      });
+
+      expect(result).toEqual([]);
+      expect(argValue(calls[0]!.args, '--base')).toBe('release');
+      expect(argValue(calls[0]!.args, '--state')).toBe('all');
+      expect(argValue(calls[0]!.args, '--limit')).toBe('25');
+    });
+
+    it('returns empty array without calling gh when limit is non-positive', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'pr list': json([]) }),
+      );
+
+      expect(
+        await createGhClient(port).listPrs('/work/a', { limit: 0 }),
+      ).toEqual([]);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('closes a PR with optional comment and skips empty comment', async () => {
+      const withComment = scriptedProcess(repliesFor({ 'pr close': ok() }));
+      await createGhClient(withComment.port).closePr('/work/a', 7, {
+        comment: 'Superseded by #8',
+      });
+      expect(withComment.calls[0]!.args).toEqual([
+        'pr',
+        'close',
+        '7',
+        '--comment',
+        'Superseded by #8',
+      ]);
+
+      const blankComment = scriptedProcess(repliesFor({ 'pr close': ok() }));
+      await createGhClient(blankComment.port).closePr('/work/a', 7, {
+        comment: '   ',
+      });
+      expect(blankComment.calls[0]!.args).toEqual(['pr', 'close', '7']);
+    });
+
+    it('redacts stderr and throws ForgeError when gh pr close fails', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({ 'pr close': failed('token abc denied') }),
+      );
+
+      await expect(
+        createGhClient(port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).closePr('/work/a', 7),
+      ).rejects.toThrow('gh pr close failed: token [redacted] denied');
+    });
+
+    it('toggles draft status with gh pr ready and --undo', async () => {
+      const { port, calls } = scriptedProcess(repliesFor({ 'pr ready': ok() }));
+
+      await createGhClient(port).setPrDraft('/work/a', 7, true);
+      await createGhClient(port).setPrDraft('/work/a', 7, false);
+
+      expect(calls[0]!.args).toEqual(['pr', 'ready', '7', '--undo']);
+      expect(calls[1]!.args).toEqual(['pr', 'ready', '7']);
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when gh accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

@@ -604,6 +604,149 @@ describe('glab client', () => {
     });
   });
 
+  describe('listPrs, closePr, and setPrDraft', () => {
+    it('lists open MRs by default and maps fields', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'mr list': json([
+            {
+              iid: 3,
+              web_url: MR_URL,
+              title: 'Draft: feat(a): add a',
+              state: 'opened',
+              draft: true,
+              source_branch: 'feat/a',
+              target_branch: 'main',
+              has_conflicts: false,
+              detailed_merge_status: 'mergeable',
+              updated_at: '2026-12-30T00:00:00Z',
+            },
+          ]),
+        }),
+      );
+
+      const result = await createGlabClient(port).listPrs('/work/a');
+
+      expect(result).toEqual([
+        {
+          number: 3,
+          url: MR_URL,
+          title: 'Draft: feat(a): add a',
+          state: 'open',
+          isDraft: true,
+          mergeable: 'mergeable',
+          headBranch: 'feat/a',
+          baseBranch: 'main',
+          updatedAt: '2026-12-30T00:00:00Z',
+        },
+      ]);
+      expect(calls[0]!.args).not.toContain('--closed');
+      expect(calls[0]!.args).not.toContain('--merged');
+      expect(calls[0]!.args).not.toContain('--all');
+      expect(calls[0]!.args).not.toContain('--target-branch');
+    });
+
+    it('passes target-branch, state, and limit pagination to glab mr list', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'mr list': (call) =>
+            argValue(call.args, '--page') === '1'
+              ? json([
+                  {
+                    iid: 1,
+                    web_url: MR_URL,
+                    title: 'MR 1',
+                    state: 'merged',
+                    draft: false,
+                    source_branch: 'feat/1',
+                    target_branch: 'release',
+                    has_conflicts: true,
+                    detailed_merge_status: 'conflict',
+                    updated_at: '2026-12-30T00:00:00Z',
+                  },
+                ])
+              : json([]),
+        }),
+      );
+
+      const result = await createGlabClient(port).listPrs('/work/a', {
+        baseBranch: 'release',
+        state: 'merged',
+        limit: 10,
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0]!.state).toBe('merged');
+      expect(result[0]!.mergeable).toBe('conflicting');
+      expect(calls[0]!.args).toContain('--merged');
+      expect(argValue(calls[0]!.args, '--target-branch')).toBe('release');
+      expect(argValue(calls[0]!.args, '--per-page')).toBe('10');
+    });
+
+    it('returns empty array without calling glab when limit is non-positive', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'mr list': json([]) }),
+      );
+
+      expect(
+        await createGlabClient(port).listPrs('/work/a', { limit: 0 }),
+      ).toEqual([]);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('posts note before closing MR when comment is non-empty', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'mr note': ok(), 'mr close': ok() }),
+      );
+
+      await createGlabClient(port).closePr('/work/a', 3, {
+        comment: 'Closing duplicate',
+      });
+
+      expect(calls[0]!.args).toEqual([
+        'mr',
+        'note',
+        '3',
+        '--message',
+        'Closing duplicate',
+      ]);
+      expect(calls[1]!.args).toEqual(['mr', 'close', '3']);
+    });
+
+    it('skips glab mr note when comment is omitted or blank', async () => {
+      const { port, calls } = scriptedProcess(repliesFor({ 'mr close': ok() }));
+
+      await createGlabClient(port).closePr('/work/a', 3, { comment: '  ' });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.args).toEqual(['mr', 'close', '3']);
+    });
+
+    it('redacts stderr and throws ForgeError when glab mr close fails', async () => {
+      const { port } = scriptedProcess(
+        repliesFor({ 'mr close': failed('token abc denied') }),
+      );
+
+      await expect(
+        createGlabClient(port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).closePr('/work/a', 3),
+      ).rejects.toThrow('glab mr close failed: token [redacted] denied');
+    });
+
+    it('toggles draft status with glab mr update --draft / --ready', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'mr update': ok() }),
+      );
+
+      await createGlabClient(port).setPrDraft('/work/a', 3, true);
+      await createGlabClient(port).setPrDraft('/work/a', 3, false);
+
+      expect(calls[0]!.args).toEqual(['mr', 'update', '3', '--draft', '--yes']);
+      expect(calls[1]!.args).toEqual(['mr', 'update', '3', '--ready', '--yes']);
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when glab accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

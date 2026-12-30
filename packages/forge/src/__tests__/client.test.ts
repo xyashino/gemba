@@ -60,6 +60,9 @@ const OPERATIONS: (keyof ForgeClient)[] = [
   'createIssue',
   'commentIssue',
   'setIssueLabels',
+  'listPrs',
+  'closePr',
+  'setPrDraft',
   'getPrStatus',
   'getPrInfo',
   'getPrDetails',
@@ -130,6 +133,11 @@ const forgeReplies = (call: Call) => {
     case 'auth status':
     case 'pr merge':
     case 'mr merge':
+    case 'pr close':
+    case 'mr close':
+    case 'pr ready':
+    case 'mr note':
+    case 'mr update':
       return ok();
     case 'pr view':
       return ok(
@@ -560,6 +568,40 @@ describe('forge client', () => {
     expect(seen).toEqual([
       { cwd: '/work/a', title: 'Order', body: 'Body' },
       { cwd: '/work/a', issueNumber: 9, body: 'Hello' },
+    ]);
+    expect(binariesUsed(calls)).toContain('gh');
+  });
+
+  it('blocks closePr and setPrDraft when beforePublish throws', async () => {
+    const { client, calls } = clientWith('git@github.com:acme/repo.git', {
+      beforePublish: () => {
+        throw new ForgeError('secret found');
+      },
+    });
+
+    await expect(
+      client.closePr('/work/a', 7, { comment: 'Secret' }),
+    ).rejects.toThrow('secret found');
+    await expect(client.setPrDraft('/work/a', 7, true)).rejects.toThrow(
+      'secret found',
+    );
+    expect(calls.some((call) => call.command === 'gh')).toBe(false);
+  });
+
+  it('delegates listPrs, closePr, and setPrDraft through remoteAt', async () => {
+    const seen: unknown[] = [];
+    const { client, calls } = clientWith('git@github.com:acme/repo.git', {
+      beforePublish: (published) => {
+        seen.push(published);
+      },
+    });
+
+    expect(await client.listPrs('/work/a', { baseBranch: 'main' })).toEqual([]);
+    await client.closePr('/work/a', 7, { comment: 'Closing' });
+    await client.setPrDraft('/work/a', 7, true);
+    expect(seen).toEqual([
+      { cwd: '/work/a', prNumber: 7, comment: 'Closing' },
+      { cwd: '/work/a', prNumber: 7, isDraft: true },
     ]);
     expect(binariesUsed(calls)).toContain('gh');
   });

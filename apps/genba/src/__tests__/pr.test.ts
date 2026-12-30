@@ -205,6 +205,13 @@ const forgeWith = (
   setIssueLabels: async () => {
     throw new Error('not used');
   },
+  listPrs: async () => [],
+  closePr: async () => {
+    throw new Error('not used');
+  },
+  setPrDraft: async () => {
+    throw new Error('not used');
+  },
   getPrStatus: async () => 'open',
   getPrInfo: async () => {
     throw new Error('not used');

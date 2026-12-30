@@ -18,6 +18,7 @@ import {
 import type {
   CheckOutcome,
   ForgeIssue,
+  ForgePrSummary,
   IssueLabel,
   PrCheck,
   PrDetails,
@@ -36,6 +37,9 @@ const ISSUE_URL = /https:\/\/\S+\/issues\/(\d+)/;
 const ISSUE_SCAN_LIMIT = '1000';
 const ISSUE_LIST_FIELDS = 'number,url,title,body,state,labels,updatedAt';
 const DEFAULT_ISSUE_LIMIT = 100;
+const PR_LIST_FIELDS =
+  'number,url,title,state,isDraft,mergeable,headRefName,baseRefName,updatedAt';
+const DEFAULT_PR_LIMIT = 100;
 const BODY_LIMIT = Math.min(65_536, ARG_BYTES_LIMIT);
 const PASSING_CONCLUSIONS = ['SUCCESS', 'NEUTRAL', 'SKIPPED'];
 const PENDING_STATES = ['PENDING', 'EXPECTED'];
@@ -80,6 +84,18 @@ const issueDetailsListSchema = z.array(issueDetailsSchema);
 const prStateSchema = z.object({
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
 });
+const prSummarySchema = z.object({
+  number: z.number().int().positive(),
+  url: z.url(),
+  title: z.string(),
+  state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
+  isDraft: z.boolean(),
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
+  headRefName: z.string(),
+  baseRefName: z.string(),
+  updatedAt: z.string(),
+});
+const prSummaryListSchema = z.array(prSummarySchema);
 const prInfoSchema = z.object({
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
   headRefName: z.string(),
@@ -152,6 +168,20 @@ const toForgeIssue = (
   body: item.body ?? '',
   state: GH_ISSUE_STATE[item.state],
   labels: item.labels.map((label) => label.name),
+  updatedAt: item.updatedAt,
+});
+
+const toForgePrSummary = (
+  item: z.infer<typeof prSummarySchema>,
+): ForgePrSummary => ({
+  number: item.number,
+  url: item.url,
+  title: item.title,
+  state: PR_STATUS[item.state],
+  isDraft: item.isDraft,
+  mergeable: PR_MERGEABLE[item.mergeable],
+  headBranch: item.headRefName,
+  baseBranch: item.baseRefName,
   updatedAt: item.updatedAt,
 });
 
@@ -467,6 +497,48 @@ export const createGhClient = (
         ...(await applyPrLabels(cwd, id, add)),
         ...(await removePrLabels(cwd, id, remove)),
       ];
+    },
+    listPrs: async (cwd, options = {}): Promise<ForgePrSummary[]> => {
+      const state = options.state ?? 'open';
+      const limit = options.limit ?? DEFAULT_PR_LIMIT;
+      if (limit <= 0) return [];
+      const stdout = await gh(
+        [
+          'pr',
+          'list',
+          '--state',
+          state,
+          ...(options.baseBranch ? ['--base', options.baseBranch] : []),
+          '--limit',
+          String(limit),
+          '--json',
+          PR_LIST_FIELDS,
+        ],
+        cwd,
+      );
+      return parseForgeJson(prSummaryListSchema, stdout, 'gh pr list').map(
+        toForgePrSummary,
+      );
+    },
+    closePr: async (cwd, prNumber, options): Promise<void> => {
+      const comment = options?.comment;
+      await gh(
+        [
+          'pr',
+          'close',
+          String(prNumber),
+          ...(comment && comment.trim().length > 0
+            ? ['--comment', comment]
+            : []),
+        ],
+        cwd,
+      );
+    },
+    setPrDraft: async (cwd, prNumber, isDraft): Promise<void> => {
+      await gh(
+        ['pr', 'ready', String(prNumber), ...(isDraft ? ['--undo'] : [])],
+        cwd,
+      );
     },
     getPrStatus: async (cwd, prNumber): Promise<PrOutcome> => {
       const stdout = await gh(

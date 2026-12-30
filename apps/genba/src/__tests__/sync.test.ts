@@ -163,6 +163,13 @@ const forgeWith = (
       mergeable: 'unknown' as const,
     };
   },
+  listPrs: async () => [],
+  closePr: async () => {
+    throw new Error('not used by sync');
+  },
+  setPrDraft: async () => {
+    throw new Error('not used by sync');
+  },
   getPrDetails: async () => {
     throw new Error('not used by sync');
   },

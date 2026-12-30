@@ -28,8 +28,9 @@ const state = JSON.parse(readFileSync(statePath, 'utf8')) as FakeForgeState;
 
 const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
   gh: {
-    'pr list': ['--head=', '--state=', '--json=', '--limit='],
+    'pr list': ['--head=', '--base=', '--state=', '--json=', '--limit='],
     'pr create': ['--base=', '--head=', '--title=', '--body=', '--draft'],
+    'pr close': ['--comment='],
     api: ['--method=', '--hostname=', '--raw-field='],
     'pr ready': ['--undo'],
     'pr view': ['--json='],
@@ -39,7 +40,16 @@ const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
     'auth status': ['--hostname='],
   },
   glab: {
-    'mr list': ['--source-branch=', '--output='],
+    'mr list': [
+      '--source-branch=',
+      '--target-branch=',
+      '--closed',
+      '--merged',
+      '--all',
+      '--page=',
+      '--per-page=',
+      '--output=',
+    ],
     'mr create': [
       '--source-branch=',
       '--target-branch=',
@@ -48,6 +58,8 @@ const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
       '--draft',
       '--yes',
     ],
+    'mr close': [],
+    'mr note': ['--message='],
     'mr update': [
       '--target-branch=',
       '--title=',
@@ -187,13 +199,34 @@ switch (command) {
   case 'pr list':
   case 'mr list': {
     const branch = values['head'] ?? values['source-branch'];
+    const baseBranch = values['base'] ?? values['target-branch'];
+    const wantAll = values['state'] === 'all' || switches.has('all');
+    const wantState =
+      values['state'] ??
+      (switches.has('closed')
+        ? 'closed'
+        : switches.has('merged')
+          ? 'merged'
+          : 'open');
     print(
       state.prs
-        .filter((pr) => pr.branch === branch && pr.state === 'open')
+        .filter(
+          (pr) =>
+            (branch === undefined || pr.branch === branch) &&
+            (baseBranch === undefined || pr.baseBranch === baseBranch) &&
+            (wantAll || pr.state === wantState),
+        )
         .map(prView),
     );
     break;
   }
+  case 'pr close':
+  case 'mr close':
+    change(byNumber(state.prs), { state: 'closed' });
+    break;
+  case 'mr note':
+    byNumber(state.prs);
+    break;
   case 'pr create':
     create(state.prs, 'pull', {
       branch: values['head'],
