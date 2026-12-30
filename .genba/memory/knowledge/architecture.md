@@ -51,7 +51,7 @@ Rule: **`apps/` = deployable entrypoints** (never import another app's `src/`); 
 
 Why Hono Factory lives in `packages/factory`:
 
-1. **Single binary distribution**: `apps/genba` compiles (`bun build --compile`) into one `genba` binary covering CLI, Factory (`__daemon`), Cell (`__cell`), pane executor (`__exec`), and `operator`.
+1. **Single binary distribution**: `apps/genba` compiles (`bun compile` AOT for native targets, `bun build --compile` for cross-targets) into one `genba` binary covering CLI, Factory (`__daemon`), Cell (`__cell`), pane executor (`__exec`), and `operator`.
 2. **Zero-port `--once` mode**: `genba run --once` imports `@repo/factory/embedded` and calls Hono `app.request()` against `:memory:` SQLite — no extra binary, no TCP port, same HTTP contracts.
 3. **Hard runtime isolation**: `packages/factory` and `packages/cell` never import each other.
 
@@ -232,7 +232,7 @@ apps/genba/src/
 ## Build Stamp & `genba update`
 
 - Binary embeds `git rev-parse HEAD` as `GENBA_BUILD_COMMIT` and checkout root as `GENBA_SOURCE_DIR` (`apps/genba/package.json`).
-- Release workflow (`.github/workflows/release.yml`) triggers on `v*` tags (dry-run on `workflow_dispatch`), builds `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, and `windows-x64.exe` with Bun 1.4.4, defines `GENBA_SOURCE_DIR=""` (no CI checkout path), smoke-checks native targets (`--help`), and publishes binaries with two-space `SHA256SUMS` matching `scripts/install-release.sh` (which installs POSIX targets: `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`).
+- Release workflow (`.github/workflows/release.yml`) triggers on `v*` tags (dry-run on `workflow_dispatch`), builds `linux-x64`, `linux-arm64`, `darwin-arm64` (AOT via `bun compile`), and cross-compiled `darwin-x64`, `windows-x64.exe` (`bun build --compile --target`) with Bun 1.5.0, defines `GENBA_SOURCE_DIR=""` (no CI checkout path), smoke-checks native targets (`--help`), and publishes binaries with two-space `SHA256SUMS` matching `scripts/install-release.sh` (which installs POSIX targets: `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`).
 - `@repo/genba#build` sets `cache: false` in `turbo.json`: [keep it uncached](../notes/build/genba-build-uncached.md) so unchanged-tree commits do not replay old stamp.
 - `genba update [--repo <path>] [--force] [--no-restart]` runs `git pull --ff-only`, `bun install --frozen-lockfile`, `bun run build` in checkout (`--repo`, else `GENBA_REPO`, else `GENBA_SOURCE_DIR`), then atomically replaces binary via `<target>.new`.
 - Refuses source run, dirty checkout, or non-`main` branch (`--force` overrides branch and forces rebuild when `HEAD` matches). Idle daemon restarts at saved cell count; busy cells keep old daemon unless `--force`.
