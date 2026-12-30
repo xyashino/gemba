@@ -189,7 +189,24 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
   if (raw.unchanged === true) {
     return { unchanged: true, seq: raw.seq };
   }
-  if (!raw.queue || typeof raw.queue !== 'object' || Array.isArray(raw.queue)) {
+  const rawHealth =
+    raw.health && typeof raw.health === 'object' && !Array.isArray(raw.health)
+      ? (raw.health as Record<string, unknown>)
+      : null;
+  const queue: QueueData | null =
+    raw.queue && typeof raw.queue === 'object' && !Array.isArray(raw.queue)
+      ? (raw.queue as QueueData)
+      : rawHealth && Array.isArray(raw.orders)
+        ? {
+            desired:
+              typeof rawHealth.desired === 'number' ? rawHealth.desired : 0,
+            cells: Array.isArray(rawHealth.cells)
+              ? (rawHealth.cells as QueueData['cells'])
+              : [],
+            orders: raw.orders as QueueData['orders'],
+          }
+        : null;
+  if (!queue) {
     return null;
   }
   const inbox = normalizeInboxData(raw.inbox);
@@ -208,7 +225,7 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
     unchanged: false,
     version,
     seq: raw.seq,
-    queue: raw.queue as QueueData,
+    queue,
     inbox,
     incidents,
     stats,

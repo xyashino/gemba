@@ -106,4 +106,40 @@ describe('dashboard integration mappers', () => {
       ],
     });
   });
+
+  it('adapts raw Factory /api/v1/snapshot payload with health and orders into queue', () => {
+    expect(
+      parseSnapshot(
+        JSON.stringify({
+          code: 200,
+          unchanged: false,
+          seq: 42,
+          health: {
+            repoRoot: '/repo',
+            pid: 123,
+            eventSeq: 42,
+            desired: 1,
+            cells: [{ id: 'cell_1', state: 'idle' }],
+          },
+          orders: [{ slug: 'ord-1', status: 'queued' }],
+          incidents: [],
+          stats: { totals: { orders: 1 } },
+          inbox: { lines: ['default'], issues: [] },
+        }),
+      ),
+    ).toEqual({
+      unchanged: false,
+      version: null,
+      seq: 42,
+      queue: {
+        desired: 1,
+        cells: [{ id: 'cell_1', state: 'idle' }],
+        orders: [{ slug: 'ord-1', status: 'queued' }],
+      },
+      inbox: { lines: ['default'], issues: [] },
+      incidents: [],
+      stats: { totals: { orders: 1 } },
+      activity: [],
+    });
+  });
 });
