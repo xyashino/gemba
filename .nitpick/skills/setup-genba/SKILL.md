@@ -53,7 +53,7 @@ Or build from a Genba checkout:
 
 ```sh
 bun install
-bun run build                            # compiles apps/genba/dist/genba
+bun run build                            # compiles apps/genba-core/dist/gc
 command -v genba && ls -l "$(command -v genba)"   # existing install?
 node scripts/install.mjs                 # copies to ~/.local/bin/genba
 node scripts/install.mjs --prefix <dir>  # copies to <dir>/bin/genba

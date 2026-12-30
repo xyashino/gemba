@@ -26,12 +26,12 @@ esac
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "${tmp:?}"' EXIT
 
-for asset in "genba-$target" SHA256SUMS; do
+for asset in "gc-$target" SHA256SUMS; do
   curl -fsSL -o "$tmp/$asset" "$BASE_URL/$asset"
 done
 
 cd "$tmp"
-awk -v bin="genba-$target" '$2 == bin' SHA256SUMS > check.txt
+awk -v bin="gc-$target" '$2 == bin' SHA256SUMS > check.txt
 if [ "$(wc -l < check.txt)" -ne 1 ]; then
   echo "SHA256SUMS has no entry for $target" >&2
   exit 1
@@ -48,11 +48,11 @@ $verify >/dev/null 2>&1 || {
 
 bin_dir="$PREFIX/bin"
 mkdir -p "$bin_dir"
-cp "$tmp/genba-$target" "$bin_dir/genba.new"
-chmod 0755 "$bin_dir/genba.new"
-mv "$bin_dir/genba.new" "$bin_dir/genba"
+cp "$tmp/gc-$target" "$bin_dir/gc.new"
+chmod 0755 "$bin_dir/gc.new"
+mv "$bin_dir/gc.new" "$bin_dir/gc"
 
-echo "installed $bin_dir/genba"
+echo "installed $bin_dir/gc"
 case ":$PATH:" in
   *":$bin_dir:"*) ;;
   *) echo "add to PATH: export PATH=\"$bin_dir:\$PATH\"" ;;

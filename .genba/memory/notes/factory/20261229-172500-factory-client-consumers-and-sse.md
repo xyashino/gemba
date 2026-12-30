@@ -5,18 +5,18 @@ sources:
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/runtime/deps.ts
   - packages/cell/src/runtime/main.ts
-  - apps/genba/src/cli/daemon-link.ts
-  - apps/genba/src/cli/services/factory-queries.ts
-  - apps/genba/src/standalone/local-api.ts
-  - apps/genba/src/standalone/main.ts
-  - apps/genba/src/__tests__/update.test.ts
+  - apps/genba-core/src/cli/daemon-link.ts
+  - apps/genba-core/src/cli/services/factory-queries.ts
+  - apps/genba-core/src/standalone/local-api.ts
+  - apps/genba-core/src/standalone/main.ts
+  - apps/genba-core/src/__tests__/update.test.ts
   - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
   - apps/genba-herdr/src/modules/genba-dashboard/__tests__/genba-client.test.ts
   - .genba/memory/decisions/20261229-171752-repo-migrate-factory-client.md
 paths:
   - packages/cell/src/runtime/**
-  - apps/genba/src/cli/**
-  - apps/genba/src/standalone/**
+  - apps/genba-core/src/cli/**
+  - apps/genba-core/src/standalone/**
   - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
 verifiedAt: 1ef306f
 ---
@@ -24,7 +24,7 @@ verifiedAt: 1ef306f
 # @repo/factory-client consumer migration and SSE id seq parsing
 
 - `packages/cell/src/adapters/http/loopback-api.ts` and `packages/cell/src/ports/loopback-api.port.ts` deleted.
-  - Cell runtime (`loop.ts`, `deps.ts`, `main.ts`) and `apps/genba/src/standalone/*` use `CellFactoryClient` / `createCellFactoryClient` and `@repo/factory-client/errors`.
+  - Cell runtime (`loop.ts`, `deps.ts`, `main.ts`) and `apps/genba-core/src/standalone/*` use `CellFactoryClient` / `createCellFactoryClient` and `@repo/factory-client/errors`.
   - CLI (`daemon-link.ts`, `commands/*`, `services/*`, `main.ts`) uses `CliFactoryClient` / `createCliFactoryClient` and `@repo/factory-client/errors`.
 - `genba snapshot` makes 1 Factory call: `api.snapshot({ sinceSeq, statsSince })` (returns `{ unchanged: true, seq }` when unchanged). Local `activity` and best-effort `inbox` remain attached client-side. Supersedes the multi-call flow in [genba snapshot and events wait cursor contract](./20261228-164909-snapshot-and-events-wait.md).
 - `genba-client.ts` (`packages/herdr-genba-mod`) dropped hand-rolled `parseSsePayload` and uses `createCliFactoryClient.events.stream`.
@@ -33,5 +33,5 @@ verifiedAt: 1ef306f
   - Captures raw `fetch` error message so `ApiUnreachableError` preserves the original reason via `onRecoverableError`.
   - `ApiError` with status `401` triggers `onRecoverableError('Unauthorized (401)')`.
 - `createCliFactoryClient` validates replies against contracts; fake daemon endpoints in tests must return contract-shaped bodies (e.g. `{ code: 200 }` for `/shutdown`, `{ code: 200, desired, crashLoop, cells }` for `/cells/scale`).
-- `orderDetailOf` in `apps/genba/src/cli/services/factory-queries.ts` normalizes `job.summary` to `string | null` when missing on `api.orders.get`.
+- `orderDetailOf` in `apps/genba-core/src/cli/services/factory-queries.ts` normalizes `job.summary` to `string | null` when missing on `api.orders.get`.
 - Decision: [Migrate cell, CLI, and Herdr mod to @repo/factory-client](../../decisions/20261229-171752-repo-migrate-factory-client.md).

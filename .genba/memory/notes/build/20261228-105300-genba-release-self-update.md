@@ -2,14 +2,14 @@
 title: genba update release self-update
 summary: genba update checks and installs GitHub Releases when sourceDir is null, verifies SHA256SUMS, and swaps Windows binaries via .old backup
 sources:
-  - apps/genba/src/cli/commands/update.ts
-  - apps/genba/src/cli/commands-registry.ts
-  - apps/genba/src/cli/context.ts
-  - apps/genba/src/__tests__/update.test.ts
+  - apps/genba-core/src/cli/commands/update.ts
+  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/context.ts
+  - apps/genba-core/src/__tests__/update.test.ts
 paths:
-  - apps/genba/src/cli/commands/update.ts
-  - apps/genba/src/cli/commands-registry.ts
-  - apps/genba/src/cli/context.ts
+  - apps/genba-core/src/cli/commands/update.ts
+  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/context.ts
 verifiedAt: 1e31fb7
 ---
 

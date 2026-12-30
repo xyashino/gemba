@@ -15,11 +15,11 @@
         "typescript": "catalog:",
       },
     },
-    "apps/genba": {
-      "name": "@repo/genba",
+    "apps/genba-core": {
+      "name": "@repo/genba-core",
       "version": "0.2.2",
       "bin": {
-        "genba": "./src/bin.ts",
+        "gc": "./src/bin.ts",
       },
       "dependencies": {
         "@repo/cell": "workspace:*",
@@ -398,7 +398,7 @@
 
     "@repo/forge": ["@repo/forge@workspace:packages/forge"],
 
-    "@repo/genba": ["@repo/genba@workspace:apps/genba"],
+    "@repo/genba-core": ["@repo/genba-core@workspace:apps/genba-core"],
 
     "@repo/genba-herdr": ["@repo/genba-herdr@workspace:apps/genba-herdr"],
 

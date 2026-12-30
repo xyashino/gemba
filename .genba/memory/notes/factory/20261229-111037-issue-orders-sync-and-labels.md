@@ -8,14 +8,14 @@ sources:
   - packages/factory/src/application/procedures/orders/import-orders.procedure.ts
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/runtime/station-deliver.ts
-  - apps/genba/src/cli/commands/orders.ts
+  - apps/genba-core/src/cli/commands/orders.ts
 paths:
   - packages/line/src/order.ts
   - packages/line/src/manifest.ts
   - packages/factory/src/application/procedures/orders/**
   - packages/cell/src/runtime/station-deliver.ts
   - packages/cell/src/runtime/loop.ts
-  - apps/genba/src/cli/commands/orders.ts
+  - apps/genba-core/src/cli/commands/orders.ts
 verifiedAt: f1ecdbf
 ---
 # Issue-backed orders sync, refs, and label transitions

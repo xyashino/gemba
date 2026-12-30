@@ -2,16 +2,16 @@
 title: on-demand plain-SSH tunnel client and private endpoint cache
 summary: "genba tunnel caches 0600 records under XDG state dir, discovers via 1-shot ssh with local homedir cwd and ~/.local/bin fallback, and recovers on 401/unreachable/idle expiry"
 paths:
-  - apps/genba/src/cli/services/tunnel-cache.ts
-  - apps/genba/src/cli/services/tunnel-manager.ts
-  - apps/genba/src/cli/commands/tunnel.ts
-  - apps/genba/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/services/tunnel-cache.ts
+  - apps/genba-core/src/cli/services/tunnel-manager.ts
+  - apps/genba-core/src/cli/commands/tunnel.ts
+  - apps/genba-core/src/cli/commands-registry.ts
 sources:
-  - apps/genba/src/cli/services/tunnel-cache.ts
-  - apps/genba/src/cli/services/tunnel-manager.ts
-  - apps/genba/src/cli/commands/tunnel.ts
-  - apps/genba/src/cli/commands-registry.ts
-  - apps/genba/src/__tests__/tunnel.test.ts
+  - apps/genba-core/src/cli/services/tunnel-cache.ts
+  - apps/genba-core/src/cli/services/tunnel-manager.ts
+  - apps/genba-core/src/cli/commands/tunnel.ts
+  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/genba-core/src/__tests__/tunnel.test.ts
   - .genba/memory/decisions/20261228-224400-genba-add-ssh-tunnel-client.md
 verifiedAt: 4d28271
 ---

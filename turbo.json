@@ -24,7 +24,7 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
-    "@repo/genba#build": {
+    "@repo/genba-core#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
       "cache": false

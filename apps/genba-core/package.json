@@ -1,0 +1,39 @@
+{
+  "name": "@repo/genba-core",
+  "version": "0.2.2",
+  "type": "module",
+  "private": true,
+  "imports": {
+    "#*": "./src/*"
+  },
+  "scripts": {
+    "build": "bun compile --define GENBA_VERSION=\"\\\"$(bun -e 'console.log(JSON.parse(require(\"fs\").readFileSync(\"package.json\",\"utf8\")).version)')\\\"\" --define GENBA_BUILD_COMMIT=\\\"$(git rev-parse HEAD)\\\" --define GENBA_SOURCE_DIR=\"\\\"$(git rev-parse --show-toplevel)\\\"\" src/bin.ts --outfile dist/gc",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings",
+    "test": "bun --bun vitest run",
+    "test:e2e": "bun --bun vitest run --config vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "@repo/cell": "workspace:*",
+    "@repo/contracts": "workspace:*",
+    "@repo/factory": "workspace:*",
+    "@repo/factory-client": "workspace:*",
+    "@repo/os-kit": "workspace:*",
+    "@repo/line": "workspace:*",
+    "@repo/runners": "workspace:*",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@repo/oxlint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "bin": {
+    "gc": "./src/bin.ts"
+  }
+}

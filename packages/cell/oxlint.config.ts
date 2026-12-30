@@ -11,7 +11,7 @@ const restricted = (patterns: string[], message: string) => ({
 const OTHER_RUNTIMES = [
   '@repo/factory/**',
   '@repo/sqlite-kit/**',
-  '@repo/genba/**',
+  '@repo/genba-core/**',
 ];
 
 const DOMAIN_IO = [

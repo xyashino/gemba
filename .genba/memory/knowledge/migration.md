@@ -5,7 +5,7 @@ paths:
   - apps/**
   - packages/**
 sources:
-  - apps/genba/package.json
+  - apps/genba-core/package.json
   - packages/factory/package.json
   - packages/cell/package.json
   - .genba/memory/decisions/20261127-151300-docs-add-genba-starter-docs.md

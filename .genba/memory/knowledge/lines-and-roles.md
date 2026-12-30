@@ -9,12 +9,12 @@ paths:
   - packages/cell/src/runtime/**
   - packages/cell/src/domain/role.ts
   - packages/cell/src/domain/guidance.ts
-  - apps/genba/src/builtin/**
-  - apps/genba/src/cli/commands/clean.ts
-  - apps/genba/src/cli/commands/config.ts
-  - apps/genba/src/cli/commands/doctor.ts
-  - apps/genba/src/cli/main.ts
-  - apps/genba/src/cli/services/cleaner.ts
+  - apps/genba-core/src/builtin/**
+  - apps/genba-core/src/cli/commands/clean.ts
+  - apps/genba-core/src/cli/commands/config.ts
+  - apps/genba-core/src/cli/commands/doctor.ts
+  - apps/genba-core/src/cli/main.ts
+  - apps/genba-core/src/cli/services/cleaner.ts
 sources:
   - packages/line/src/manifest.ts
   - packages/line/src/line.ts
@@ -38,14 +38,14 @@ sources:
   - packages/runners/src/herdr-core.ts
   - packages/runners/src/routing.ts
   - packages/contracts/src/operator.contract.ts
-  - apps/genba/src/operator/main.ts
-  - apps/genba/src/cli/commands/clean.ts
-  - apps/genba/src/cli/commands/config.ts
-  - apps/genba/src/cli/commands/doctor.ts
-  - apps/genba/src/cli/main.ts
-  - apps/genba/src/cli/services/cleaner.ts
-  - apps/genba/src/standalone/main.ts
-  - apps/genba/src/standalone/rebase.ts
+  - apps/genba-core/src/operator/main.ts
+  - apps/genba-core/src/cli/commands/clean.ts
+  - apps/genba-core/src/cli/commands/config.ts
+  - apps/genba-core/src/cli/commands/doctor.ts
+  - apps/genba-core/src/cli/main.ts
+  - apps/genba-core/src/cli/services/cleaner.ts
+  - apps/genba-core/src/standalone/main.ts
+  - apps/genba-core/src/standalone/rebase.ts
   - packages/line/src/branch.ts
   - packages/line/src/order.ts
   - packages/factory/src/application/services/cells/cell-homes.ts
@@ -98,7 +98,7 @@ Target repos own `.genba/config.json` and `.genba/lines/<name>.yml`; `.genba/rol
 - `defaults`: `{ line: "standard", cells: 1, minRemainingUsagePct: 10 }`.
 
 CLI versioning & migration:
-- `genba --version` / `-v`: prints `GENBA_VERSION` (embedded from `apps/genba/package.json` at build time, `dev` in source mode) plus 7-char `GENBA_BUILD_COMMIT` when built.
+- `genba --version` / `-v`: prints `GENBA_VERSION` (embedded from `apps/genba-core/package.json` at build time, `dev` in source mode) plus 7-char `GENBA_BUILD_COMMIT` when built.
 - `genba doctor`: reports `version` check and `config` check; warns when raw `.genba/config.json` has `configVersion < CONFIG_VERSION` with `genba config migrate` hint.
 - `genba config migrate [--dry-run] [--json]`: runs `migrateManifestConfig` + `parseRepoManifest` and rewrites `.genba/config.json` idempotently when outdated.
 
@@ -168,7 +168,7 @@ Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit cod
 
 ## `genba clean`
 
-- Removes run folders of `closed` PRs (`apps/genba/src/cli/commands/clean.ts`).
+- Removes run folders of `closed` PRs (`apps/genba-core/src/cli/commands/clean.ts`).
 - Removes worktree and local order branch (`genba/<slug>` or `<type>/<slug>` across `ORDER_BRANCH_PREFIXES` via `parseOrderBranch`) for finished PR branches (`merged`/`closed`) or branches merged into base, keeping any with an `open` PR, no own commits in reflog, or uncommitted work (ignored files count unless regenerable: `node_modules`, `.turbo`, `dist`, `.agents`, `.cell`, `.cursor`, `.husky/_`, `.mcp.json`, `AGENTS.md`, `CLAUDE.md`).
 - Non-`genba/` conventional branches are ignored unless owned by a run summary or worktree (`hasGenbaOwner`), so merged human branches are never deleted.
 - Text output reports actual branch name; `--json` emits `orders` as slug strings.
