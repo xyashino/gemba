@@ -29,6 +29,7 @@ export const renderKanbanColumn = (
   cells: readonly CellSummary[],
   p: Palette,
   onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
+  onOpenDetail?: (cx: ViewContext) => void,
 ): ElementBuilder => {
   const tone = statusTone(p, col.id);
   const allOrders = facade.state.queue?.orders ?? items;
@@ -115,14 +116,28 @@ export const renderKanbanColumn = (
               },
               p,
               plan.items.map((order) =>
-                renderKanbanCard(facade, order, cells, p, onOpenPrPreview),
+                renderKanbanCard(
+                  facade,
+                  order,
+                  cells,
+                  p,
+                  onOpenPrPreview,
+                  onOpenDetail,
+                ),
               ),
             );
           }),
         )
         .children(
           grouped.standalone.map((order) =>
-            renderKanbanCard(facade, order, cells, p, onOpenPrPreview),
+            renderKanbanCard(
+              facade,
+              order,
+              cells,
+              p,
+              onOpenPrPreview,
+              onOpenDetail,
+            ),
           ),
         ),
     );

@@ -17,6 +17,7 @@ export const renderKanbanCard = (
   cells: readonly CellSummary[],
   p: Palette,
   onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
+  onOpenDetail?: (cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const selected = state.selectedSlug === order.slug;
@@ -48,9 +49,10 @@ export const renderKanbanCard = (
     .bg(selected ? p.panelSelected : p.panel)
     .cursor_pointer()
     .hover((s) => s.bg(p.panelHover))
-    .on_click((_e, cx) =>
-      runAsync(cx, (notify) => facade.toggleOrder(order.slug, notify)),
-    )
+    .on_click((_e, cx) => {
+      onOpenDetail?.(cx);
+      runAsync(cx, (notify) => facade.toggleOrder(order.slug, notify));
+    })
     .child(
       h_flex()
         .w_full()

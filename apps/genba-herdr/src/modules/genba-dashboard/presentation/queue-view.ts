@@ -11,11 +11,13 @@ import {
   partitionOrdersForBoard,
 } from '../domain/board.ts';
 import { isImportableInboxIssue } from '../domain/format.ts';
-import type { OrderItem } from '../domain/models.ts';
+import type {
+  DashboardState,
+  InboxIssue,
+  OrderItem,
+} from '../domain/models.ts';
 import { renderAwaitingColumn } from './queue/awaiting-column.ts';
-import { renderSelectedInboxDetail } from './queue/inbox-detail.ts';
 import { renderKanbanColumn } from './queue/kanban-column.ts';
-import { renderSelectedDetail } from './queue/order-detail.ts';
 
 const spaceForCell = (
   machine: string | null,
@@ -28,20 +30,18 @@ const spaceForCell = (
       (s.name === cellId || s.name.endsWith(`:${cellId}`)),
   );
 
-export const renderQueue = (
-  facade: DashboardFacade,
-  p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
-): ElementBuilder => {
-  const { state } = facade;
-  const { machine } = facade.target();
+export const resolveSelectedQueueItem = (
+  state: DashboardState,
+): {
+  selectedOrder: OrderItem | null;
+  selectedInboxIssue: InboxIssue | null;
+} => {
+  if (state.tab !== 'queue') {
+    return { selectedOrder: null, selectedInboxIssue: null };
+  }
   const orders = state.queue?.orders ?? [];
-  const cells = state.queue?.cells ?? [];
   const { columns } = partitionOrdersForBoard(orders);
   const awaitingIssues = awaitingInboxIssues(state.inbox?.issues);
-  const importableAwaitingIssues = awaitingIssues.filter(
-    isImportableInboxIssue,
-  );
   const selectedOrder = state.selectedSlug
     ? (KANBAN_COLUMNS.flatMap((col) => columns[col.id]).find(
         (o) => o.slug === state.selectedSlug,
@@ -53,6 +53,24 @@ export const renderQueue = (
           (issue) => issue.issueNumber === state.selectedInboxIssue,
         ) ?? null)
       : null;
+  return { selectedOrder, selectedInboxIssue };
+};
+
+export const renderQueue = (
+  facade: DashboardFacade,
+  p: Palette,
+  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
+  onOpenDetail?: (cx: ViewContext) => void,
+): ElementBuilder => {
+  const { state } = facade;
+  const { machine } = facade.target();
+  const orders = state.queue?.orders ?? [];
+  const cells = state.queue?.cells ?? [];
+  const { columns } = partitionOrdersForBoard(orders);
+  const awaitingIssues = awaitingInboxIssues(state.inbox?.issues);
+  const importableAwaitingIssues = awaitingIssues.filter(
+    isImportableInboxIssue,
+  );
 
   return v_flex()
     .flex_1()
@@ -118,6 +136,7 @@ export const renderQueue = (
             awaitingIssues,
             importableAwaitingIssues,
             p,
+            onOpenDetail,
           ),
         )
         .children(
@@ -129,16 +148,9 @@ export const renderQueue = (
               cells,
               p,
               onOpenPrPreview,
+              onOpenDetail,
             ),
           ),
         ),
-    )
-    .when(Boolean(selectedOrder), (el) =>
-      el.child(
-        renderSelectedDetail(facade, selectedOrder!, p, onOpenPrPreview),
-      ),
-    )
-    .when(Boolean(selectedInboxIssue), (el) =>
-      el.child(renderSelectedInboxDetail(facade, selectedInboxIssue!, p)),
     );
 };
