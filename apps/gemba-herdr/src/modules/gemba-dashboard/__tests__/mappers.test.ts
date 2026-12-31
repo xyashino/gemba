@@ -4,6 +4,7 @@ import {
   parseChecksMap,
   parseCreatedOrder,
   parseFirstRebaseEntry,
+  parseOpenPrs,
   parsePrView,
   parseServerHost,
   parseSnapshot,
@@ -184,5 +185,73 @@ describe('dashboard integration mappers', () => {
       planId: 'plan-x',
       host: 'vps-eu',
     });
+  });
+
+  it('parses open PR list rows and drops invalid entries', () => {
+    expect(parseOpenPrs('not-json')).toBeNull();
+    expect(parseOpenPrs(JSON.stringify({ items: [] }))).toBeNull();
+
+    const parsed = parseOpenPrs(
+      JSON.stringify([
+        {
+          number: 12,
+          url: 'https://github.com/xyashino/gemba/pull/12',
+          title: 'Order PR',
+          state: 'open',
+          isDraft: true,
+          mergeable: 'mergeable',
+          headBranch: 'feat/order',
+          baseBranch: 'main',
+          updatedAt: '2026-12-31T00:00:00Z',
+          orderSlug: 'my-order',
+          orderStatus: 'delivered',
+        },
+        {
+          number: 15,
+          url: '',
+          title: 'Human PR',
+          state: 'open',
+          isDraft: false,
+          mergeable: 'conflicting',
+          headBranch: 'patch-1',
+          baseBranch: 'main',
+          updatedAt: '2026-12-31T01:00:00Z',
+          orderSlug: null,
+          orderStatus: null,
+        },
+        { number: 0, title: 'Invalid zero', state: 'open' },
+        { number: 16, state: 'open' },
+        null,
+      ]),
+    );
+
+    expect(parsed).toEqual([
+      {
+        number: 12,
+        url: 'https://github.com/xyashino/gemba/pull/12',
+        title: 'Order PR',
+        state: 'open',
+        isDraft: true,
+        mergeable: 'mergeable',
+        headBranch: 'feat/order',
+        baseBranch: 'main',
+        updatedAt: '2026-12-31T00:00:00Z',
+        orderSlug: 'my-order',
+        orderStatus: 'delivered',
+      },
+      {
+        number: 15,
+        url: null,
+        title: 'Human PR',
+        state: 'open',
+        isDraft: false,
+        mergeable: 'conflicting',
+        headBranch: 'patch-1',
+        baseBranch: 'main',
+        updatedAt: '2026-12-31T01:00:00Z',
+        orderSlug: null,
+        orderStatus: null,
+      },
+    ]);
   });
 });

@@ -7,11 +7,12 @@ import { statusTone } from '../../configuration/palette.ts';
 import type { DashboardFacade } from '../../core/facade.ts';
 import {
   formatIssueRef,
+  formatOrderUnlockNotice,
   isSafeHttpUrl,
   summarizeRebase,
 } from '../../domain/format.ts';
 import type { OrderItem } from '../../domain/models.ts';
-import { resolveOrderHost } from '../../domain/plans.ts';
+import { isClaimedByOtherHost, resolveOrderHost } from '../../domain/plans.ts';
 import { button, confirmButton, runAsync } from '../primitives.ts';
 
 export const renderSelectedDetail = (
@@ -21,25 +22,40 @@ export const renderSelectedDetail = (
   onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
+  const isExternalPr = Boolean(order.isExternalPr);
   const tone = statusTone(p, order.status);
-  const detail = state.orderDetails[order.slug] ?? null;
+  const detail = isExternalPr ? null : (state.orderDetails[order.slug] ?? null);
   const steps = Array.isArray(detail?.steps) ? detail.steps : [];
-  const waitingOn = detail?.waitingOn ?? order.waitingOn ?? null;
+  const waitingOn = isExternalPr
+    ? null
+    : (detail?.waitingOn ?? order.waitingOn ?? null);
+  const orderHost = isExternalPr
+    ? null
+    : resolveOrderHost(order, state.inbox?.issues, state.currentHost);
+  const isForeignHost =
+    !isExternalPr &&
+    (Boolean(order.isForeignIssue) ||
+      isClaimedByOtherHost(orderHost, state.currentHost));
+  const canUnlockForeign =
+    isForeignHost &&
+    typeof order.issueNumber === 'number' &&
+    (order.status === 'queued' ||
+      order.status === 'running' ||
+      order.status === 'blocked');
   const canCancel =
-    order.status === 'queued' ||
-    order.status === 'running' ||
-    order.status === 'blocked';
-  const canRebase = order.status === 'delivered' && Boolean(order.prNumber);
+    !isExternalPr &&
+    (order.status === 'queued' ||
+      order.status === 'running' ||
+      order.status === 'blocked');
+  const canRebase =
+    !isExternalPr && order.status === 'delivered' && Boolean(order.prNumber);
   const canPreview =
     Boolean(order.prNumber) &&
     (order.status === 'delivered' || order.status === 'blocked');
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
-  const orderHost = resolveOrderHost(
-    order,
-    state.inbox?.issues,
-    state.currentHost,
-  );
+  const heading =
+    isExternalPr && order.prNumber ? `PR #${order.prNumber}` : order.slug;
 
   return v_flex()
     .w_full()
@@ -65,11 +81,7 @@ export const renderSelectedDetail = (
             .child(order.status),
         )
         .child(
-          div()
-            .text_size(12.5)
-            .font_medium()
-            .text_color(p.ink)
-            .child(order.slug),
+          div().text_size(12.5).font_medium().text_color(p.ink).child(heading),
         )
         .when(Boolean(order.title), (row) =>
           row.child(
@@ -91,11 +103,26 @@ export const renderSelectedDetail = (
         .gap(10)
         .items_center()
         .flex_wrap()
-        .child(
-          div()
-            .text_size(11)
-            .text_color(p.dim)
-            .child(`Priority: ${order.priority ?? 'medium'}`),
+        .when(!isExternalPr, (row) =>
+          row.child(
+            div()
+              .text_size(11)
+              .text_color(p.dim)
+              .child(`Priority: ${order.priority ?? 'medium'}`),
+          ),
+        )
+        .when(Boolean(order.isDraft), (row) =>
+          row.child(div().text_size(11).text_color(p.dim).child('Draft')),
+        )
+        .when(
+          Boolean(order.mergeable && order.mergeable !== 'unknown'),
+          (row) =>
+            row.child(
+              div()
+                .text_size(11)
+                .text_color(p.dim)
+                .child(`Mergeable: ${order.mergeable}`),
+            ),
         )
         .when(Boolean(order.planId), (row) =>
           row.child(
@@ -178,6 +205,28 @@ export const renderSelectedDetail = (
             ),
           ),
         )
+        .when(canUnlockForeign, (row) =>
+          row.child(
+            confirmButton(
+              facade,
+              `unlock-${order.slug}`,
+              `unlock-order:${order.issueNumber}`,
+              'Unlock',
+              'Confirm unlock?',
+              p,
+              (cx) =>
+                runAsync(cx, (notify) =>
+                  facade.act(
+                    `Unlock #${order.issueNumber}`,
+                    ['order', 'unlock', String(order.issueNumber), '--json'],
+                    notify,
+                    { formatNotice: formatOrderUnlockNotice },
+                  ),
+                ),
+              { danger: true, disabled: Boolean(state.busy) },
+            ),
+          ),
+        )
         .when(canCancel, (row) =>
           row.child(
             confirmButton(
@@ -195,66 +244,71 @@ export const renderSelectedDetail = (
                     notify,
                   ),
                 ),
-              { danger: true, disabled: Boolean(state.busy) },
+              { danger: true, disabled: Boolean(state.busy) || isForeignHost },
             ),
           ),
         ),
     )
-    .when(steps.length > 0 || state.loadingDetailSlug === order.slug, (box) =>
-      box.child(
-        h_flex()
-          .gap(6)
-          .flex_wrap()
-          .items_center()
-          .when(
-            steps.length === 0 && state.loadingDetailSlug === order.slug,
-            (row) =>
-              row.child(
-                div()
-                  .text_size(10.5)
-                  .text_color(p.dim)
-                  .child('Loading steps...'),
-              ),
-          )
-          .children(
-            steps.map((step) => {
-              const sTone = statusTone(p, step.status);
-              return h_flex()
-                .px(7)
-                .py(2)
-                .gap(5)
-                .items_center()
-                .border_1()
-                .border_color(p.border)
-                .bg(p.inset)
-                .text_size(10.5)
-                .child(div().size(6).bg(sTone.fg))
-                .child(
+    .when(
+      !isExternalPr &&
+        (steps.length > 0 || state.loadingDetailSlug === order.slug),
+      (box) =>
+        box.child(
+          h_flex()
+            .gap(6)
+            .flex_wrap()
+            .items_center()
+            .when(
+              steps.length === 0 && state.loadingDetailSlug === order.slug,
+              (row) =>
+                row.child(
                   div()
-                    .text_color(p.ink)
-                    .child(step.stationId ?? 'step'),
-                )
-                .child(
-                  div()
+                    .text_size(10.5)
                     .text_color(p.dim)
-                    .child(
-                      `${step.status} (${step.attemptsUsed ?? 0}/${step.maxAttempts ?? 0})`,
-                    ),
-                );
-            }),
-          ),
-      ),
+                    .child('Loading steps...'),
+                ),
+            )
+            .children(
+              steps.map((step) => {
+                const sTone = statusTone(p, step.status);
+                return h_flex()
+                  .px(7)
+                  .py(2)
+                  .gap(5)
+                  .items_center()
+                  .border_1()
+                  .border_color(p.border)
+                  .bg(p.inset)
+                  .text_size(10.5)
+                  .child(div().size(6).bg(sTone.fg))
+                  .child(
+                    div()
+                      .text_color(p.ink)
+                      .child(step.stationId ?? 'step'),
+                  )
+                  .child(
+                    div()
+                      .text_color(p.dim)
+                      .child(
+                        `${step.status} (${step.attemptsUsed ?? 0}/${step.maxAttempts ?? 0})`,
+                      ),
+                  );
+              }),
+            ),
+        ),
     )
-    .child(
-      div()
-        .max_h(180)
-        .overflow_y_scroll()
-        .p(12)
-        .border_1()
-        .border_color(p.border)
-        .bg(p.inset)
-        .text_size(11.5)
-        .text_color(p.muted)
-        .child((order.body ?? '').slice(0, 1800) || '(no body)'),
+    .when(!isExternalPr, (box) =>
+      box.child(
+        div()
+          .max_h(180)
+          .overflow_y_scroll()
+          .p(12)
+          .border_1()
+          .border_color(p.border)
+          .bg(p.inset)
+          .text_size(11.5)
+          .text_color(p.muted)
+          .child((order.body ?? '').slice(0, 1800) || '(no body)'),
+      ),
     );
 };

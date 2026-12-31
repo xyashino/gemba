@@ -57,6 +57,10 @@ export type OrderItem = {
   planId?: string | null;
   host?: string | null;
   body?: string;
+  isExternalPr?: boolean;
+  isForeignIssue?: boolean;
+  isDraft?: boolean;
+  mergeable?: string | null;
 };
 
 export type OrderDetail = {
@@ -68,6 +72,20 @@ export type QueueData = {
   desired?: number;
   cells?: CellSummary[];
   orders?: OrderItem[];
+};
+
+export type OpenPrItem = {
+  number: number;
+  url: string | null;
+  title: string;
+  state: string;
+  isDraft: boolean;
+  mergeable: string;
+  headBranch: string | null;
+  baseBranch: string | null;
+  updatedAt: string | null;
+  orderSlug: string | null;
+  orderStatus: string | null;
 };
 
 export type InboxIssue = {
@@ -199,6 +217,8 @@ export type PrPreviewState = {
   slug: string;
   status: string;
   prUrl: string | null;
+  prNumber?: number | null;
+  isExternalPr?: boolean;
   loading: boolean;
   error: string | null;
   notice: string | null;
@@ -263,6 +283,7 @@ export type DashboardState = {
   orderDetails: Record<string, OrderDetail>;
   loadingDetailSlug: string | null;
   inbox: InboxData | null;
+  openPrs: OpenPrItem[];
   incidents: IncidentItem[];
   stats: StatsData | null;
   activity: ActivityEvent[];
@@ -274,6 +295,7 @@ export type DashboardState = {
   targetGeneration: number;
   lastChecksAt: number | null;
   lastInboxAt: number | null;
+  lastOpenPrsAt: number | null;
   lastSyncAt: number | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;

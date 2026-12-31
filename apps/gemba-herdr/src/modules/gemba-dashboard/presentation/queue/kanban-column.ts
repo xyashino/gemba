@@ -29,9 +29,10 @@ export const renderKanbanColumn = (
   cells: readonly CellSummary[],
   p: Palette,
   onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
+  allBoardItems?: readonly OrderItem[],
 ): ElementBuilder => {
   const tone = statusTone(p, col.id);
-  const allOrders = facade.state.queue?.orders ?? items;
+  const allOrders = allBoardItems ?? facade.state.queue?.orders ?? items;
   const inboxIssues = facade.state.inbox?.issues;
   const grouped = groupByPlan(items);
   return v_flex()
