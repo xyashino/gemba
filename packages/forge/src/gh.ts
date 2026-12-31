@@ -455,6 +455,19 @@ export const createGhClient = (
       const created = createdRefOf(stdout, ISSUE_URL, 'gh issue create');
       return { ...created, warnings };
     },
+    closeIssue: async (cwd, issueNumber): Promise<void> => {
+      try {
+        await gh(['issue', 'close', String(issueNumber)], cwd);
+      } catch (error) {
+        if (
+          error instanceof ForgeError &&
+          /already\s+(?:been\s+)?closed/i.test(error.message)
+        ) {
+          return;
+        }
+        throw error;
+      }
+    },
     commentIssue: async (cwd, issueNumber, body): Promise<void> => {
       await gh(
         ['issue', 'comment', String(issueNumber), ...bodyArgs('--body', body)],

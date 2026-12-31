@@ -58,6 +58,7 @@ const OPERATIONS: (keyof ForgeClient)[] = [
   'listIssues',
   'getIssue',
   'createIssue',
+  'closeIssue',
   'commentIssue',
   'setIssueLabels',
   'getPrStatus',
@@ -122,6 +123,7 @@ const forgeReplies = (call: Call) => {
           updatedAt: '2026-12-29T00:00:00Z',
         }),
       );
+    case 'issue close':
     case 'issue comment':
     case 'issue note':
     case 'label create':
@@ -549,6 +551,7 @@ describe('forge client', () => {
       body: 'Body',
     });
     expect(created.number).toBe(9);
+    await client.closeIssue('/work/a', 9);
     await client.commentIssue('/work/a', 9, 'Hello');
     expect(
       await client.setIssueLabels({

@@ -84,6 +84,9 @@ const depsOf = (repo: string, installed: string[]): CliDeps => {
       createIssue: async () => {
         throw new Error('not used by doctor');
       },
+      closeIssue: async () => {
+        throw new Error('not used by doctor');
+      },
       commentIssue: async () => {
         throw new Error('not used by doctor');
       },

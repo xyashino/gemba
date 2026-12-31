@@ -1003,6 +1003,43 @@ export const runCancel = async (
   return EXIT.ok;
 };
 
+export const runOrderClose = async (
+  deps: CliDeps,
+  target: string,
+  options: { json: boolean },
+): Promise<number> => {
+  const issueNumber = parseIssueNumberArg(target);
+  if (issueNumber === null) {
+    throw new CliError(
+      `invalid issue number "${target}": expected #<number> or <number>`,
+    );
+  }
+  const root = await repoRootOf(deps);
+  const manifest = await manifestOf(deps, root);
+  const forge = deps.forgeOf(manifest);
+  const issue = await forge.getIssue(root, issueNumber);
+  const alreadyClosed = issue.state === 'closed';
+  if (!alreadyClosed) {
+    await forge.closeIssue(root, issueNumber);
+  }
+  const result = {
+    issueNumber,
+    closed: true,
+    url: issue.url,
+    ...(alreadyClosed ? { alreadyClosed: true } : {}),
+  };
+  if (options.json) {
+    deps.out(JSON.stringify(result, null, 2));
+    return EXIT.ok;
+  }
+  deps.out(
+    alreadyClosed
+      ? `already closed #${issueNumber}`
+      : `closed #${issueNumber}${issue.url ? ` ${issue.url}` : ''}`,
+  );
+  return EXIT.ok;
+};
+
 export const runOrderUnlock = async (
   deps: CliDeps,
   target: string,

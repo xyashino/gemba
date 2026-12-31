@@ -102,6 +102,9 @@ const forgeWith = (checks: Record<number, PrCheck[] | Error>): ForgePort => ({
   createIssue: async () => {
     throw new Error('not used');
   },
+  closeIssue: async () => {
+    throw new Error('not used');
+  },
   commentIssue: async () => {
     throw new Error('not used');
   },

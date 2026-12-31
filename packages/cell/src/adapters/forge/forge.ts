@@ -122,6 +122,8 @@ export const createForgeRouter = ({
       (await resolveAt(cwd)).forge.getIssue(cwd, issueNumber),
     createIssue: async (spec) =>
       (await resolveAt(spec.cwd)).forge.createIssue(spec),
+    closeIssue: async (cwd, issueNumber) =>
+      (await resolveAt(cwd)).forge.closeIssue(cwd, issueNumber),
     commentIssue: async (cwd, issueNumber, body) =>
       (await resolveAt(cwd)).forge.commentIssue(cwd, issueNumber, body),
     setIssueLabels: async (spec) =>

@@ -230,6 +230,7 @@ export type RemoteForgeClient = {
   listIssues(cwd: string, options?: ListIssuesOptions): Promise<ForgeIssue[]>;
   getIssue(cwd: string, issueNumber: number): Promise<ForgeIssue>;
   createIssue(spec: CreateIssueSpec): Promise<ForgeResult>;
+  closeIssue(cwd: string, issueNumber: number): Promise<void>;
   commentIssue(cwd: string, issueNumber: number, body: string): Promise<void>;
   setIssueLabels(spec: SetIssueLabelsSpec): Promise<string[]>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;

@@ -751,6 +751,32 @@ describe('glab client', () => {
       });
     });
 
+    it('closes an issue and ignores already closed errors', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'issue close': ok() }),
+      );
+      await createGlabClient(port).closeIssue('/work/a', 9);
+      expect(calls[0]!.args).toEqual(['issue', 'close', '9']);
+
+      const alreadyClosed = scriptedProcess(
+        repliesFor({
+          'issue close': failed('issue #9 has already been closed'),
+        }),
+      );
+      await expect(
+        createGlabClient(alreadyClosed.port).closeIssue('/work/a', 9),
+      ).resolves.toBeUndefined();
+
+      const failing = scriptedProcess(
+        repliesFor({ 'issue close': failed('secret abc leaked') }),
+      );
+      await expect(
+        createGlabClient(failing.port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).closeIssue('/work/a', 9),
+      ).rejects.toThrow('secret [redacted] leaked');
+    });
+
     it('comments on an issue with glab issue note and redacts CLI errors', async () => {
       const { port, calls } = scriptedProcess(
         repliesFor({ 'issue note': ok() }),

@@ -80,6 +80,7 @@ const makeForge = () => {
     createIssue: vi.fn(async () => {
       throw new Error('unused');
     }),
+    closeIssue: vi.fn(async () => undefined),
     commentIssue: vi.fn(async (_cwd, issueNumber, body) => {
       commentCalls.push({ issueNumber, body });
     }),

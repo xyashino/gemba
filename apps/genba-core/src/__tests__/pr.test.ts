@@ -214,6 +214,9 @@ const forgeWith = (
   createIssue: async () => {
     throw new Error('not used');
   },
+  closeIssue: async () => {
+    throw new Error('not used');
+  },
   commentIssue: async () => {
     throw new Error('not used');
   },

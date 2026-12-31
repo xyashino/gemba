@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   emptyOrderDraft,
   evidencePathOf,
+  formatCloseIssueNotice,
   formatCost,
   formatCreatedOrderNotice,
   formatDuration,
@@ -97,6 +98,15 @@ describe('dashboard formatters and validation', () => {
       ),
     ).toBe('imported 2, updated 1');
     expect(summarizeImport('bad')).toBe('Import ok');
+    expect(
+      formatCloseIssueNotice(JSON.stringify({ issueNumber: 42, closed: true })),
+    ).toBe('Closed #42');
+    expect(
+      formatCloseIssueNotice(
+        JSON.stringify({ issueNumber: 42, closed: true, alreadyClosed: true }),
+      ),
+    ).toBe('Already closed #42');
+    expect(formatCloseIssueNotice('bad')).toBe('Close issue ok');
   });
 
   it('validates order drafts and derives slugs from titles', () => {

@@ -147,6 +147,9 @@ const forgeWith = (
   createIssue: async () => {
     throw new Error('not used by sync');
   },
+  closeIssue: async () => {
+    throw new Error('not used by sync');
+  },
   commentIssue: async () => {
     throw new Error('not used by sync');
   },

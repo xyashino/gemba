@@ -284,6 +284,7 @@ const makeForge = (issues: ForgeIssue[]): ForgePort => {
       warnings: [],
       ...spec,
     })),
+    closeIssue: vi.fn(async () => undefined),
     commentIssue: vi.fn(async () => undefined),
     setIssueLabels: vi.fn(async () => []),
     getPrStatus: vi.fn(),
@@ -797,5 +798,113 @@ describe('genba run', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(err.join('\n')).toContain('issue number');
+  });
+});
+
+describe('genba order close', () => {
+  it('closes an open issue with #N and returns JSON when --json is set', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 42,
+        url: 'https://github.com/acme/app/issues/42',
+        title: 'Close me',
+        body: 'Body',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['order', 'close', '#42', '--json'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(err).toEqual([]);
+    expect(forge.closeIssue).toHaveBeenCalledWith(root, 42);
+    expect(JSON.parse(out.join('\n'))).toEqual({
+      issueNumber: 42,
+      closed: true,
+      url: 'https://github.com/acme/app/issues/42',
+    });
+  });
+
+  it('closes an open issue with plain number and prints human output', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 42,
+        url: 'https://github.com/acme/app/issues/42',
+        title: 'Close me',
+        body: 'Body',
+        state: 'open',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['order', 'close', '42'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(err).toEqual([]);
+    expect(forge.closeIssue).toHaveBeenCalledWith(root, 42);
+    expect(out.join('\n')).toBe(
+      'closed #42 https://github.com/acme/app/issues/42',
+    );
+  });
+
+  it('handles an already closed issue cleanly without calling closeIssue', async () => {
+    const root = makeRepo();
+    const forge = makeForge([
+      {
+        number: 42,
+        url: 'https://github.com/acme/app/issues/42',
+        title: 'Already closed',
+        body: 'Body',
+        state: 'closed',
+        labels: ['genba:order'],
+        updatedAt: '2026-12-29T00:00:00.000Z',
+      },
+    ]);
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['order', 'close', '42', '--json'],
+      makeDeps(root, out, err, forge),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(err).toEqual([]);
+    expect(forge.closeIssue).not.toHaveBeenCalled();
+    expect(JSON.parse(out.join('\n'))).toEqual({
+      issueNumber: 42,
+      closed: true,
+      url: 'https://github.com/acme/app/issues/42',
+      alreadyClosed: true,
+    });
+  });
+
+  it('rejects invalid issue numbers', async () => {
+    const root = makeRepo();
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['order', 'close', 'not-a-number'],
+      makeDeps(root, out, err),
+    );
+
+    expect(code).toBe(EXIT.refused);
+    expect(err.join('\n')).toContain('invalid issue number');
   });
 });
