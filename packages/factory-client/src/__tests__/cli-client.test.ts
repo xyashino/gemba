@@ -109,7 +109,8 @@ describe('createCliFactoryClient', () => {
       if (call.url.endsWith('/health')) {
         return jsonResponse({
           code: 200,
-          repoRoot: '/repo',
+          host: 'test-host',
+          projectsCount: 1,
           pid: 42,
           eventSeq: 9,
           desired: 1,
@@ -150,7 +151,8 @@ describe('createCliFactoryClient', () => {
             unchanged: false,
             seq: 6,
             health: {
-              repoRoot: '/repo',
+              host: 'test-host',
+              projectsCount: 1,
               pid: 42,
               eventSeq: 6,
               desired: 1,

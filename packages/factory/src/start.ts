@@ -11,13 +11,12 @@ import {
   ADDR_FILE,
   CLI_TOKEN_FILE,
   DAEMON_HOST,
-  DATA_DIR,
   DB_FILE,
   PORT_ENV,
   daemonUrlOf,
   portOf,
 } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostDataDirOf, hostStateDirOf } from '@repo/line/state-dir';
 import { createCellHomes } from './application/services/cells/cell-homes.ts';
 import { createTokenAuth } from './adapters/auth/token-auth.adapter.ts';
 import { createApp } from './app.ts';
@@ -27,12 +26,11 @@ import { createSupervisor } from './application/services/cells/supervisor.ts';
 
 const DAEMON_MARKER = '__daemon';
 
-export type FactoryOptions = {
-  repoRoot: string;
+export type HostFactoryOptions = {
+  repoRoot?: string;
   selfCommand: readonly string[];
   cellVerb: string;
   onStarted?: (info: {
-    repoRoot: string;
     daemonUrl: string;
     cliToken: string;
   }) => Promise<() => void> | (() => void);
@@ -50,34 +48,39 @@ const isDaemonAlive = async (
   return command !== null && command.includes(DAEMON_MARKER);
 };
 
-export const startFactory = async ({
+export const startHostFactory = async ({
   repoRoot,
   selfCommand,
   cellVerb,
   onStarted,
-}: FactoryOptions): Promise<number> => {
-  const root = realpathSync(repoRoot);
-  const dataDir = join(root, DATA_DIR);
-  const stateDir = stateDirOf(root);
+}: HostFactoryOptions): Promise<number> => {
+  const dataDir = hostDataDirOf();
+  const stateDir = hostStateDirOf();
+  const root = repoRoot !== undefined ? realpathSync(repoRoot) : dataDir;
   const requestedPort = portOf(process.env[PORT_ENV]);
   const bindPort = requestedPort ?? 0;
   const fs = createNodeFs();
   const processes = createProcessAdapter();
+  ensurePrivateDir(dataDir);
   const pidFile = createPidFile('daemon.pid', (pid) =>
     isDaemonAlive(processes, pid),
   );
   if (!(await pidFile.acquire(dataDir, process.pid))) {
-    console.error('a genba daemon already serves this repo');
+    console.error('a gc server is already running on this host');
     return 1;
   }
   const { events, context } = createFactoryCore({
     dbPath: join(dataDir, DB_FILE),
     readRepo: (path) => {
+      if (repoRoot === undefined) return undefined;
       const full = join(root, path);
       return existsSync(full) ? readFileSync(full, 'utf8') : undefined;
     },
   });
-  if (context.store.findProjectByRoot(root) === undefined) {
+  if (
+    repoRoot !== undefined &&
+    context.store.findProjectByRoot(root) === undefined
+  ) {
     const at = new Date(context.clock.now()).toISOString();
     const id =
       context.store.getProject(DEFAULT_PROJECT_ID) === undefined
@@ -114,12 +117,10 @@ export const startFactory = async ({
   };
   let server: ReturnType<typeof Bun.serve>;
   try {
-    // Bind before touching anything a running daemon might own.
     server = Bun.serve({
       hostname: DAEMON_HOST,
       port: bindPort,
       maxRequestBodySize: MAX_BODY_BYTES,
-      // An SSE client stays open far longer than the default idle limit.
       idleTimeout: 0,
       fetch: (request) =>
         appRef.current === null
@@ -184,9 +185,9 @@ export const startFactory = async ({
       void supervisor.stopAll().finally(() => stopped.resolve());
     });
   }
-  stopHook = await onStarted?.({ repoRoot: root, daemonUrl, cliToken });
+  stopHook = await onStarted?.({ daemonUrl, cliToken });
   if (stopping) stopPolling();
-  console.log(`genba daemon on ${daemonUrl} for ${root}`);
+  console.log(`gc server on ${daemonUrl}`);
   await stopped.promise;
   stopPolling();
   clearInterval(timer);

@@ -1059,7 +1059,7 @@ describe('factory server', () => {
     const dbPath = join(
       tempDir('factory-persist-stats'),
       '.genba-local',
-      'genba.db',
+      'factory.db',
     );
     const runOptions = {
       deliver: false,

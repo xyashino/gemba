@@ -113,7 +113,8 @@ const topOrderStatsSchema = z.object({
 });
 
 const snapshotHealthSchema = z.object({
-  repoRoot: z.string().min(1),
+  host: z.string().min(1),
+  projectsCount: countSchema,
   pid: z.number().int().positive(),
   eventSeq: countSchema,
   ...fleetShape,
@@ -127,7 +128,8 @@ export const healthContract = {
   out: {
     200: z.object({
       code: z.literal(200),
-      repoRoot: z.string().min(1),
+      host: z.string().min(1),
+      projectsCount: countSchema,
       pid: z.number().int().positive(),
       eventSeq: countSchema,
       ...fleetShape,

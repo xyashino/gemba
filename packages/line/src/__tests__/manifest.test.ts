@@ -192,12 +192,7 @@ describe('Repo manifest parser', () => {
   });
 
   it('rejects reserved and malformed variable names in the allowlist', () => {
-    for (const envAllowlist of [
-      ['GENBA_PORT'],
-      ['BAD-NAME'],
-      ['1ABC'],
-      ['A=B'],
-    ]) {
+    for (const envAllowlist of [['GC_PORT'], ['BAD-NAME'], ['1ABC'], ['A=B']]) {
       expect(() =>
         parseRepoManifest({ project: 'demo', envAllowlist }),
       ).toThrow();

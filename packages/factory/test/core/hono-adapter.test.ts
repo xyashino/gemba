@@ -77,8 +77,9 @@ describe('honoAdapter type inference', () => {
     expect(client).toBeDefined();
     expectTypeOf<HealthRes>().toExtend<{
       code: 200;
+      host: string;
+      projectsCount: number;
       pid: number;
-      repoRoot: string;
     }>();
   });
 });

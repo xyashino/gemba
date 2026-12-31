@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { snapshotContract } from '@repo/contracts/factory.contract';
 import { nowOf } from '#application/core/context.ts';
 import { BadRequest } from '#application/core/error-handling.ts';
@@ -58,7 +59,8 @@ export const snapshotProcedure = cliProcedure({
       unchanged: false as const,
       seq,
       health: {
-        repoRoot: ctx.repoRoot,
+        host: hostname(),
+        projectsCount: ctx.store.listProjects().length,
         pid: process.pid,
         eventSeq: seq,
         ...ctx.supervisor.status(),

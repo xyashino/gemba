@@ -1,10 +1,10 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostStateDirOf } from '@repo/line/state-dir';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
-import { CliError, repoRootOf } from '../context.ts';
+import { CliError } from '../context.ts';
 import { findDaemon } from '../daemon-link.ts';
 import { createTunnelCache } from '../services/tunnel-cache.ts';
 import {
@@ -21,21 +21,18 @@ import type {
 
 export type TunnelConnectOptions = {
   ssh?: string;
-  cwd?: string;
   idleMs?: string;
   json: boolean;
 };
 
 export type TunnelStatusOptions = {
   ssh?: string;
-  cwd?: string;
   idleMs?: string;
   json: boolean;
 };
 
 export type TunnelDisconnectOptions = {
   ssh?: string;
-  cwd?: string;
   json: boolean;
 };
 
@@ -48,19 +45,18 @@ const parseIdleMs = (raw: string | undefined): number => {
   return parsed;
 };
 
-const findLocalDaemonFor = async (
+const findLocalDaemon = async (
   deps: CliDeps,
-  cwd: string,
 ): Promise<LocalDaemonInfo | null> => {
-  const scopedDeps: CliDeps = { ...deps, cwd };
-  const link = await findDaemon(scopedDeps);
+  const link = await findDaemon(deps);
   if (link === null) return null;
-  const tokenPath = join(stateDirOf(link.health.repoRoot), CLI_TOKEN_FILE);
+  const tokenPath = join(hostStateDirOf(), CLI_TOKEN_FILE);
   const token = existsSync(tokenPath)
     ? readFileSync(tokenPath, 'utf8').trim()
     : '';
   return {
-    repoRoot: link.health.repoRoot,
+    host: link.health.host,
+    projectsCount: link.health.projectsCount,
     port: Number(new URL(link.url).port),
     url: link.url,
     token,
@@ -68,22 +64,12 @@ const findLocalDaemonFor = async (
   };
 };
 
-const resolveTargetCwd = async (
-  deps: CliDeps,
-  ssh: string | undefined,
-  cwd: string | undefined,
-): Promise<string> => {
-  if (cwd !== undefined && cwd.length > 0) return cwd;
-  if (ssh !== undefined && ssh.length > 0) return deps.cwd;
-  return realpathSync(await repoRootOf(deps));
-};
-
 const buildManager = (deps: CliDeps): TunnelManager =>
   createTunnelManager({
     cache: createTunnelCache(),
     process: deps.process,
     fetch: deps.fetch,
-    findLocalDaemon: (cwd) => findLocalDaemonFor(deps, cwd),
+    findLocalDaemon: () => findLocalDaemon(deps),
   });
 
 const formatResult = (
@@ -96,7 +82,7 @@ const formatResult = (
       return `connected  ${result.url}  local=${result.localPort}  remote=${result.remotePort}  seq=${result.eventSeq}${pidPart}`;
     }
     case 'no_daemon':
-      return `no_daemon  ${result.repoRoot}`;
+      return `no_daemon  ${result.host}`;
     case 'disconnected': {
       const pidPart =
         result.sshPid !== undefined ? `  pid=${result.sshPid}` : '';
@@ -115,11 +101,9 @@ export const runTunnelConnect = async (
   options: TunnelConnectOptions,
 ): Promise<number> => {
   const idleMs = parseIdleMs(options.idleMs);
-  const cwd = await resolveTargetCwd(deps, options.ssh, options.cwd);
   const manager = buildManager(deps);
   const result = await manager.connect({
     sshTarget: options.ssh ?? null,
-    cwd,
     idleMs,
   });
   deps.out(options.json ? JSON.stringify(result) : formatResult(result));
@@ -131,11 +115,9 @@ export const runTunnelStatus = async (
   options: TunnelStatusOptions,
 ): Promise<number> => {
   const idleMs = parseIdleMs(options.idleMs);
-  const cwd = await resolveTargetCwd(deps, options.ssh, options.cwd);
   const manager = buildManager(deps);
   const result = await manager.status({
     sshTarget: options.ssh ?? null,
-    cwd,
     idleMs,
   });
   deps.out(options.json ? JSON.stringify(result) : formatResult(result));
@@ -146,11 +128,9 @@ export const runTunnelDisconnect = async (
   deps: CliDeps,
   options: TunnelDisconnectOptions,
 ): Promise<number> => {
-  const cwd = await resolveTargetCwd(deps, options.ssh, options.cwd);
   const manager = buildManager(deps);
   const result = await manager.disconnect({
     sshTarget: options.ssh ?? null,
-    cwd,
   });
   deps.out(options.json ? JSON.stringify(result) : formatResult(result));
   return EXIT.ok;

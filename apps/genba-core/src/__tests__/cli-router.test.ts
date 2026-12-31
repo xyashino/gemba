@@ -56,21 +56,23 @@ describe('cli router', () => {
     expect(help).toContain('Incidents:');
     expect(help).toContain('Tunnel / Memory:');
     expect(help).toContain('doctor [--test-pr] [--fix] [--dry-run] [--json]');
-    expect(help).toContain('order list');
+    expect(help).toContain('order ls|list');
     expect(help).toContain('order show <slug> [--json]');
     expect(help).toContain('order inbox [--json]');
     expect(help).toContain('order create');
     expect(help).toContain('order import [<issue>...] [--json]');
     expect(help).toContain('order run <#issue|issue> [--no-deliver]');
     expect(help).toContain('order cancel <slug>');
-    expect(help).toContain('pr view <slug> [--json]');
-    expect(help).toContain('pr merge <slug>');
+    expect(help).toContain('pr view <slug> [--project <id>] [--json]');
+    expect(help).toContain('pr merge <slug> [--project <id>]');
     expect(help).toContain('pr checks [--json]');
     expect(help).toContain('pr sync [--json]');
     expect(help).toContain('pr rebase [slug|pr]');
-    expect(help).toContain('incident list [--all] [--json]');
+    expect(help).toContain(
+      'incident ls|list [--project <id>] [--all] [--json]',
+    );
     expect(help).toContain('incident resolve <id> <resolution>');
-    expect(help).toContain('stats [--json]');
+    expect(help).toContain('stats [--project <id>] [--json]');
     expect(help).not.toContain('snapshot');
     expect(help).not.toContain('events wait');
     expect(help).not.toContain('watch --once');

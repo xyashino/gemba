@@ -16,6 +16,7 @@ export type OrderSummary = z.infer<
 export type OrderDetail = z.infer<typeof orderDetailSchema>;
 
 export type OrderFilters = {
+  projectId?: string;
   since?: string;
   until?: string;
 };
@@ -45,6 +46,7 @@ export const allOrders = async (
   let cursor: string | null = '0';
   while (cursor !== null) {
     const page = await api.orders.list({
+      projectId: filters?.projectId,
       limit: PAGE_SIZE,
       cursor,
       since: filters?.since,

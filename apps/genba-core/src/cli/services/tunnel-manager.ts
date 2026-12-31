@@ -1,6 +1,6 @@
 import { chmodSync, closeSync, openSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { healthContract } from '@repo/contracts/factory.contract';
 import { DAEMON_HOST, daemonUrlOf } from '@repo/line/runtime-paths';
@@ -25,7 +25,8 @@ const healthSchema = healthContract.out[200];
 const remoteEndpointSchema = z.discriminatedUnion('state', [
   z.object({
     state: z.literal('running'),
-    repoRoot: z.string(),
+    host: z.string(),
+    projectsCount: z.number().int().nonnegative(),
     port: z.number().int().min(1).max(65_535),
     url: z.string(),
     token: z.string(),
@@ -33,12 +34,13 @@ const remoteEndpointSchema = z.discriminatedUnion('state', [
   }),
   z.object({
     state: z.literal('stopped'),
-    repoRoot: z.string(),
+    host: z.string(),
   }),
 ]);
 
 export type LocalDaemonInfo = {
-  repoRoot: string;
+  host: string;
+  projectsCount: number;
   port: number;
   url: string;
   token: string;
@@ -47,7 +49,6 @@ export type LocalDaemonInfo = {
 
 export type TunnelTarget = {
   sshTarget?: string | null;
-  cwd: string;
   idleMs?: number;
 };
 
@@ -63,7 +64,7 @@ export type ConnectedTunnel = {
 
 export type NoDaemonTunnel = {
   state: 'no_daemon';
-  repoRoot: string;
+  host: string;
 };
 
 export type DisconnectedTunnel = {
@@ -97,7 +98,7 @@ export type TunnelManagerDeps = {
   allocatePort?: () => Promise<number>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-  findLocalDaemon: (cwd: string) => Promise<LocalDaemonInfo | null>;
+  findLocalDaemon: () => Promise<LocalDaemonInfo | null>;
   healthTimeoutMs?: number;
   healthPollMs?: number;
   terminateGraceMs?: number;
@@ -112,7 +113,6 @@ export type TunnelManager = {
   status: (target: TunnelTarget) => Promise<TunnelStatusResult>;
   disconnect: (target: {
     sshTarget?: string | null;
-    cwd: string;
   }) => Promise<DisconnectedTunnel>;
   sweepIdle: (idleMs?: number) => Promise<string[]>;
 };
@@ -124,9 +124,6 @@ type HealthCheckResult =
   | { status: 'error'; httpStatus: number };
 
 type RemoteEndpoint = z.infer<typeof remoteEndpointSchema>;
-
-const shellQuote = (value: string): string =>
-  `'${value.replaceAll("'", "'\\''")}'`;
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -183,19 +180,17 @@ const checkHealth = async (
 const discoverRemoteEndpoint = async (
   processPort: ProcessPort,
   sshTarget: string,
-  cwd: string,
 ): Promise<RemoteEndpoint> => {
-  const quotedCwd = shellQuote(cwd);
   const localCwd = homedir();
   let result = await processPort.run(
     'ssh',
-    [sshTarget, `cd ${quotedCwd} && ${REMOTE_DISCOVER_CMD}`],
+    [sshTarget, REMOTE_DISCOVER_CMD],
     localCwd,
   );
   if (result.exitCode === EXIT_COMMAND_NOT_FOUND) {
     result = await processPort.run(
       'ssh',
-      [sshTarget, `cd ${quotedCwd} && ${REMOTE_DISCOVER_FALLBACK_CMD}`],
+      [sshTarget, REMOTE_DISCOVER_FALLBACK_CMD],
       localCwd,
     );
   }
@@ -287,15 +282,10 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
   const openRemoteTunnel = async (
     targetKey: string,
     sshTarget: string,
-    cwd: string,
   ): Promise<TunnelConnectResult> => {
-    const discovered = await discoverRemoteEndpoint(
-      deps.process,
-      sshTarget,
-      cwd,
-    );
+    const discovered = await discoverRemoteEndpoint(deps.process, sshTarget);
     if (discovered.state === 'stopped') {
-      return { state: 'no_daemon', repoRoot: discovered.repoRoot };
+      return { state: 'no_daemon', host: discovered.host };
     }
     const localPort = await allocatePort();
     ensurePrivateDir(deps.cache.dir);
@@ -323,7 +313,6 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
       const record: TunnelRecord = {
         targetKey,
         sshTarget,
-        cwd,
         remotePort: discovered.port,
         localPort,
         token: discovered.token,
@@ -339,10 +328,10 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
     }
   };
 
-  const connectLocal = async (cwd: string): Promise<TunnelConnectResult> => {
-    const local = await deps.findLocalDaemon(cwd);
+  const connectLocal = async (): Promise<TunnelConnectResult> => {
+    const local = await deps.findLocalDaemon();
     if (local === null) {
-      return { state: 'no_daemon', repoRoot: cwd };
+      return { state: 'no_daemon', host: hostname() };
     }
     return {
       state: 'connected',
@@ -360,10 +349,10 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
   ): Promise<TunnelConnectResult> => {
     const sshTarget = target.sshTarget ?? null;
     if (sshTarget === null) {
-      return connectLocal(target.cwd);
+      return connectLocal();
     }
     const idleMs = target.idleMs ?? DEFAULT_IDLE_MS;
-    const targetKey = tunnelTargetKey(sshTarget, target.cwd);
+    const targetKey = tunnelTargetKey(sshTarget);
     const cached = deps.cache.get(targetKey);
     if (cached !== null) {
       if (options.forceRediscover) {
@@ -393,7 +382,7 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
         await killAndRemove(cached);
       }
     }
-    return openRemoteTunnel(targetKey, sshTarget, target.cwd);
+    return openRemoteTunnel(targetKey, sshTarget);
   };
 
   const recover = (target: TunnelTarget): Promise<TunnelConnectResult> =>
@@ -402,10 +391,10 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
   const status = async (target: TunnelTarget): Promise<TunnelStatusResult> => {
     const sshTarget = target.sshTarget ?? null;
     if (sshTarget === null) {
-      return connectLocal(target.cwd);
+      return connectLocal();
     }
     const idleMs = target.idleMs ?? DEFAULT_IDLE_MS;
-    const targetKey = tunnelTargetKey(sshTarget, target.cwd);
+    const targetKey = tunnelTargetKey(sshTarget);
     const cached = deps.cache.get(targetKey);
     if (cached === null) {
       return { state: 'disconnected', targetKey };
@@ -434,9 +423,8 @@ export const createTunnelManager = (deps: TunnelManagerDeps): TunnelManager => {
 
   const disconnect = async (target: {
     sshTarget?: string | null;
-    cwd: string;
   }): Promise<DisconnectedTunnel> => {
-    const targetKey = tunnelTargetKey(target.sshTarget ?? null, target.cwd);
+    const targetKey = tunnelTargetKey(target.sshTarget ?? null);
     const cached = deps.cache.get(targetKey);
     if (cached === null) {
       return { state: 'disconnected', targetKey };

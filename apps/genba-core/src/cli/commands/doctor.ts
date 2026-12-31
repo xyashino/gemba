@@ -143,7 +143,7 @@ export const runDoctor = async (
     detail:
       link === null
         ? 'not running'
-        : `running with ${link.health.cells.length}/${link.health.desired} cells${link.health.crashLoop ? ' (crash loop)' : ''}`,
+        : `running on ${link.health.host} (${link.health.projectsCount} projects, ${link.health.cells.length}/${link.health.desired} cells${link.health.crashLoop ? ', crash loop' : ''})`,
   });
   deps.out(
     json

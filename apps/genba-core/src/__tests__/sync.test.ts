@@ -15,7 +15,7 @@ import type { OrderStatus, PrOutcome } from '@repo/contracts/enums';
 import type { WorkOrder } from '@repo/contracts/orders.contract';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostStateDirOf } from '@repo/line/state-dir';
 import { runSync } from '../cli/commands/sync.ts';
 import type { CliDeps } from '../cli/context.ts';
 
@@ -36,8 +36,8 @@ const makeRepo = (baseBranch?: string): string => {
       ...(baseBranch === undefined ? {} : { git: { baseBranch } }),
     }),
   );
-  mkdirSync(stateDirOf(dir), { recursive: true });
-  writeFileSync(join(stateDirOf(dir), CLI_TOKEN_FILE), TOKEN);
+  mkdirSync(hostStateDirOf(), { recursive: true });
+  writeFileSync(join(hostStateDirOf(), CLI_TOKEN_FILE), TOKEN);
   return dir;
 };
 
@@ -92,7 +92,8 @@ const startDaemon = async (
     if (path === '/api/v1/health') {
       return reply(200, {
         code: 200,
-        repoRoot: repo,
+        host: 'test-host',
+        projectsCount: 1,
         pid: 1,
         eventSeq: 0,
         desired: 0,
@@ -443,6 +444,6 @@ describe('genba sync', () => {
 
     await expect(
       runSync(depsOf(repo, port, {}, [], []), { json: false }),
-    ).rejects.toThrow('no genba daemon is running: run `gc start`');
+    ).rejects.toThrow('no gc server is running: run `gc server start`');
   });
 });

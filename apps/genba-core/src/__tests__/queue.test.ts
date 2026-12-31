@@ -13,6 +13,16 @@ const daemon = vi.hoisted(() => ({
 }));
 
 vi.mock('../cli/daemon-link.ts', () => ({
+  resolveProjectOf: async () => ({
+    id: 'default',
+    name: 'demo',
+    adapter: 'git-forge',
+    rootPath: '/tmp',
+    maxCells: 1,
+    configJson: null,
+    createdAt: '2026-12-30T00:00:00.000Z',
+    updatedAt: '2026-12-30T00:00:00.000Z',
+  }),
   requireDaemon: async () => ({
     api: {
       orders: {
@@ -51,7 +61,8 @@ vi.mock('../cli/daemon-link.ts', () => ({
     },
     health: {
       code: 200,
-      repoRoot: '',
+      host: 'test-host',
+      projectsCount: 1,
       pid: 1,
       eventSeq: 0,
       desired: 1,

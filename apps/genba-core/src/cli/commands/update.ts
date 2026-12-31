@@ -317,14 +317,7 @@ const withRecovery = async <T>(
   }
 };
 
-const runningDaemonOf = async (deps: CliDeps) => {
-  const inRepo = await deps.process.run(
-    'git',
-    ['rev-parse', '--git-dir'],
-    deps.cwd,
-  );
-  return inRepo.exitCode === 0 ? findDaemon(deps) : null;
-};
+const runningDaemonOf = async (deps: CliDeps) => findDaemon(deps);
 
 const reloadDaemon = async (
   deps: CliDeps,
@@ -332,7 +325,7 @@ const reloadDaemon = async (
 ): Promise<void> => {
   if (noRestart) {
     deps.out(
-      'if a daemon is running, restart it to load this binary: `gc stop && gc start`',
+      'if a server is running, restart it to load this binary: `gc server stop && gc server start`',
     );
     return;
   }
@@ -344,22 +337,22 @@ const reloadDaemon = async (
   const busy = link.health.cells.filter((cell) => cell.state === 'running');
   if (busy.length > 0 && !force) {
     deps.err(
-      `active cell(s) ${busy.map((cell) => cell.cellId).join(', ')} still run the previous binary: once idle, run \`gc stop && gc start\``,
+      `active cell(s) ${busy.map((cell) => cell.cellId).join(', ')} still run the previous binary: once idle, run \`gc server stop && gc server start\``,
     );
     return;
   }
   const { desired } = link.health;
   await withRecovery(
     runStop(deps),
-    'binary updated, daemon still runs the previous binary: run `gc stop && gc start`',
+    'binary updated, server still runs the previous binary: run `gc server stop && gc server start`',
   );
   const { api } = await withRecovery(
     ensureDaemon(deps),
-    `binary updated, daemon stopped, restart failed: run \`gc start ${desired}\``,
+    `binary updated, server stopped, restart failed: run \`gc server start --cells ${desired}\``,
   );
   await withRecovery(
     api.cells.scale({ count: desired }),
-    `binary updated, daemon running, scale failed: run \`gc scale ${desired}\``,
+    `binary updated, server running, scale failed: run \`gc cell scale ${desired}\``,
   );
   deps.out(`gc restarted with ${desired} cell(s)`);
 };

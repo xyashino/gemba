@@ -12,33 +12,46 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitAdapter } from '@repo/cell/probes';
-import { startFactory } from '@repo/factory/start';
+import { startHostFactory } from '@repo/factory/start';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import {
   ADDR_FILE,
   CLI_TOKEN_FILE,
-  DATA_DIR,
   PORT_ENV,
   daemonUrlOf,
 } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
-import { afterEach, describe, expect, it } from 'vitest';
+import { hostDataDirOf, hostStateDirOf } from '@repo/line/state-dir';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliDeps } from '../cli/context.ts';
 import {
-  PortConflictError,
   ensureDaemon,
   findDaemon,
+  resolveProjectOf,
 } from '../cli/daemon-link.ts';
+import { createCliFactoryClient } from '@repo/factory-client/cli-client';
+import type { Project } from '@repo/contracts/projects.contract';
 
 const TOKEN = 'daemon-test-token';
 const tempDirs: string[] = [];
 const activeStops: (() => Promise<void>)[] = [];
+const savedPort = process.env[PORT_ENV];
+
+const setupHostDirs = (): { dataHome: string; stateHome: string } => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gc-daemon-link-')));
+  tempDirs.push(root);
+  const dataHome = join(root, 'data');
+  const stateHome = join(root, 'state');
+  vi.stubEnv('XDG_DATA_HOME', dataHome);
+  vi.stubEnv('XDG_STATE_HOME', stateHome);
+  mkdirSync(hostDataDirOf(), { recursive: true });
+  mkdirSync(hostStateDirOf(), { recursive: true });
+  return { dataHome, stateHome };
+};
 
 const makeGitRepo = (): string => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genba-daemon-link-')));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gc-repo-')));
   tempDirs.push(dir);
   execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'pipe' });
-  mkdirSync(stateDirOf(dir), { recursive: true });
   return dir;
 };
 
@@ -51,7 +64,7 @@ const makeDeps = (cwd: string, overrides: Partial<CliDeps> = {}): CliDeps => {
     version: null,
     buildCommit: null,
     sourceDir: null,
-    binaryPath: 'genba',
+    binaryPath: 'gc',
     git: createGitAdapter(processes),
     process: processes,
     catalog: {} as CliDeps['catalog'],
@@ -64,7 +77,7 @@ const makeDeps = (cwd: string, overrides: Partial<CliDeps> = {}): CliDeps => {
   };
 };
 
-const startStubDaemon = (repoRoot: string, token = TOKEN) => {
+const startStubDaemon = (projectsCount = 0, token = TOKEN) => {
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -74,8 +87,9 @@ const startStubDaemon = (repoRoot: string, token = TOKEN) => {
       }
       return Response.json({
         code: 200,
+        host: 'test-host',
+        projectsCount,
         pid: process.pid,
-        repoRoot,
         eventSeq: 0,
         desired: 0,
         crashLoop: false,
@@ -127,29 +141,33 @@ afterEach(async () => {
     const dir = tempDirs.pop();
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   }
+  vi.unstubAllEnvs();
+  if (savedPort === undefined) delete process.env[PORT_ENV];
+  else process.env[PORT_ENV] = savedPort;
 });
 
-describe('daemon-link auto-port discovery', () => {
-  it('discovers a running daemon via addr file when port is null', async () => {
-    const repo = makeGitRepo();
-    const stateDir = stateDirOf(repo);
-    const { url } = startStubDaemon(repo);
+describe('daemon-link host discovery', () => {
+  it('discovers a running host server via addr file when port is null', async () => {
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
+    const { url } = startStubDaemon(2);
     writeFileSync(join(stateDir, CLI_TOKEN_FILE), TOKEN);
     writeFileSync(join(stateDir, ADDR_FILE), `${url}\n`);
 
-    const link = await findDaemon(makeDeps(repo));
+    const link = await findDaemon(makeDeps(stateHome));
 
     expect(link).not.toBeNull();
     expect(link?.url).toBe(url);
-    expect(link?.health.repoRoot).toBe(repo);
+    expect(link?.health.host).toBe('test-host');
+    expect(link?.health.projectsCount).toBe(2);
   });
 
   it('returns null when addr file is missing or malformed', async () => {
-    const repo = makeGitRepo();
-    const stateDir = stateDirOf(repo);
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
     writeFileSync(join(stateDir, CLI_TOKEN_FILE), TOKEN);
 
-    expect(await findDaemon(makeDeps(repo))).toBeNull();
+    expect(await findDaemon(makeDeps(stateHome))).toBeNull();
 
     for (const bad of [
       '',
@@ -158,21 +176,21 @@ describe('daemon-link auto-port discovery', () => {
       'http://127.0.0.1:99999',
     ]) {
       writeFileSync(join(stateDir, ADDR_FILE), bad);
-      expect(await findDaemon(makeDeps(repo))).toBeNull();
+      expect(await findDaemon(makeDeps(stateHome))).toBeNull();
     }
   });
 
   it('treats a stale addr pointing at a closed port as null and lets ensureDaemon rewrite it', async () => {
-    const repo = makeGitRepo();
-    const stateDir = stateDirOf(repo);
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
     const closedPort = await freePort();
     writeFileSync(join(stateDir, CLI_TOKEN_FILE), TOKEN);
     writeFileSync(join(stateDir, ADDR_FILE), daemonUrlOf(closedPort));
 
-    expect(await findDaemon(makeDeps(repo))).toBeNull();
+    expect(await findDaemon(makeDeps(stateHome))).toBeNull();
 
-    const { url: freshUrl } = startStubDaemon(repo);
-    const deps = makeDeps(repo, {
+    const { url: freshUrl } = startStubDaemon();
+    const deps = makeDeps(stateHome, {
       process: {
         ...createProcessAdapter(),
         spawnDetached: async () => {
@@ -189,110 +207,27 @@ describe('daemon-link auto-port discovery', () => {
     expect(readFileSync(join(stateDir, ADDR_FILE), 'utf8')).toBe(freshUrl);
   });
 
-  it('throws PortConflictError when addr points to a daemon serving another repo', async () => {
-    const repo = makeGitRepo();
-    const otherRepo = makeGitRepo();
-    const stateDir = stateDirOf(repo);
-    const { url } = startStubDaemon(otherRepo);
-    writeFileSync(join(stateDir, CLI_TOKEN_FILE), TOKEN);
-    writeFileSync(join(stateDir, ADDR_FILE), url);
-
-    await expect(findDaemon(makeDeps(repo))).rejects.toBeInstanceOf(
-      PortConflictError,
-    );
-  });
-
   it('prefers explicit port over addr file', async () => {
-    const repo = makeGitRepo();
-    const stateDir = stateDirOf(repo);
-    const explicit = startStubDaemon(repo);
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
+    const explicit = startStubDaemon();
     const closedPort = await freePort();
     writeFileSync(join(stateDir, CLI_TOKEN_FILE), TOKEN);
     writeFileSync(join(stateDir, ADDR_FILE), daemonUrlOf(closedPort));
 
-    const link = await findDaemon(makeDeps(repo, { port: explicit.port }));
+    const link = await findDaemon(makeDeps(stateHome, { port: explicit.port }));
 
     expect(link?.url).toBe(explicit.url);
   });
 });
 
-describe('factory auto-port startup and shutdown', () => {
-  it('binds distinct ports per repo, writes mode 0600 addr files, and removes them on shutdown', async () => {
-    const repoA = makeGitRepo();
-    const repoB = makeGitRepo();
-    const stateA = stateDirOf(repoA);
-    const stateB = stateDirOf(repoB);
-    const savedPort = process.env[PORT_ENV];
+describe('host factory startup and shutdown', () => {
+  it('writes mode 0600 addr and cli-token files in host state dir and removes them on shutdown', async () => {
+    setupHostDirs();
+    const stateDir = hostStateDirOf();
     delete process.env[PORT_ENV];
 
-    try {
-      const doneA = startFactory({
-        repoRoot: repoA,
-        selfCommand: ['bun', '--version'],
-        cellVerb: '__cell',
-      });
-      const doneB = startFactory({
-        repoRoot: repoB,
-        selfCommand: ['bun', '--version'],
-        cellVerb: '__cell',
-      });
-      await Promise.all([
-        waitForFile(join(stateA, ADDR_FILE)),
-        waitForFile(join(stateB, ADDR_FILE)),
-      ]);
-
-      const urlA = readFileSync(join(stateA, ADDR_FILE), 'utf8').trim();
-      const urlB = readFileSync(join(stateB, ADDR_FILE), 'utf8').trim();
-      const tokenA = readFileSync(join(stateA, CLI_TOKEN_FILE), 'utf8').trim();
-      const tokenB = readFileSync(join(stateB, CLI_TOKEN_FILE), 'utf8').trim();
-      activeStops.push(async () => {
-        if (existsSync(join(stateA, ADDR_FILE)))
-          await stopFactoryAt(urlA, tokenA);
-        if (existsSync(join(stateB, ADDR_FILE)))
-          await stopFactoryAt(urlB, tokenB);
-        await Promise.all([doneA, doneB]);
-      });
-
-      expect(urlA).not.toBe(urlB);
-      expect(statSync(join(stateA, ADDR_FILE)).mode & 0o777).toBe(0o600);
-      expect(statSync(join(stateB, ADDR_FILE)).mode & 0o777).toBe(0o600);
-
-      const linkA = await findDaemon(makeDeps(repoA));
-      const linkB = await findDaemon(makeDeps(repoB));
-      expect(linkA?.url).toBe(urlA);
-      expect(linkB?.url).toBe(urlB);
-
-      await stopFactoryAt(urlA, tokenA);
-      await stopFactoryAt(urlB, tokenB);
-      expect(await doneA).toBe(0);
-      expect(await doneB).toBe(0);
-      expect(existsSync(join(stateA, ADDR_FILE))).toBe(false);
-      expect(existsSync(join(stateB, ADDR_FILE))).toBe(false);
-    } finally {
-      if (savedPort === undefined) delete process.env[PORT_ENV];
-      else process.env[PORT_ENV] = savedPort;
-    }
-  });
-
-  it('reclaims a stale daemon.pid held by an unrelated live process', async () => {
-    const repo = makeGitRepo();
-    const stateDir = stateDirOf(repo);
-    const dataDir = join(repo, DATA_DIR);
-    const unrelated = spawn(
-      process.execPath,
-      ['-e', 'setInterval(() => {}, 1000)'],
-      {
-        stdio: 'ignore',
-      },
-    );
-    activeStops.push(async () => {
-      unrelated.kill('SIGKILL');
-    });
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(join(dataDir, 'daemon.pid'), `${unrelated.pid}\n`);
-
-    const done = startFactory({
-      repoRoot: repo,
+    const done = startHostFactory({
       selfCommand: ['bun', '--version'],
       cellVerb: '__cell',
     });
@@ -306,10 +241,153 @@ describe('factory auto-port startup and shutdown', () => {
       await done;
     });
 
-    const link = await findDaemon(makeDeps(repo));
+    expect(statSync(join(stateDir, ADDR_FILE)).mode & 0o777).toBe(0o600);
+    expect(statSync(join(stateDir, CLI_TOKEN_FILE)).mode & 0o777).toBe(0o600);
+
+    const link = await findDaemon(makeDeps(makeGitRepo()));
     expect(link?.url).toBe(url);
 
     await stopFactoryAt(url, token);
     expect(await done).toBe(0);
+    expect(existsSync(join(stateDir, ADDR_FILE))).toBe(false);
+    expect(existsSync(join(stateDir, CLI_TOKEN_FILE))).toBe(false);
+  });
+
+  it('reclaims a stale daemon.pid held by an unrelated live process', async () => {
+    setupHostDirs();
+    const stateDir = hostStateDirOf();
+    const dataDir = hostDataDirOf();
+    const unrelated = spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)'],
+      {
+        stdio: 'ignore',
+      },
+    );
+    activeStops.push(async () => {
+      unrelated.kill('SIGKILL');
+    });
+    writeFileSync(join(dataDir, 'daemon.pid'), `${unrelated.pid}\n`);
+
+    const done = startHostFactory({
+      selfCommand: ['bun', '--version'],
+      cellVerb: '__cell',
+    });
+    await waitForFile(join(stateDir, ADDR_FILE));
+
+    const url = readFileSync(join(stateDir, ADDR_FILE), 'utf8').trim();
+    const token = readFileSync(join(stateDir, CLI_TOKEN_FILE), 'utf8').trim();
+    activeStops.push(async () => {
+      if (existsSync(join(stateDir, ADDR_FILE)))
+        await stopFactoryAt(url, token);
+      await done;
+    });
+
+    const link = await findDaemon(makeDeps(stateDir));
+    expect(link?.url).toBe(url);
+
+    await stopFactoryAt(url, token);
+    expect(await done).toBe(0);
+  });
+});
+
+describe('resolveProjectOf', () => {
+  const projectFixture = (overrides: Partial<Project> = {}): Project => ({
+    id: 'proj-1',
+    name: 'demo',
+    adapter: 'git-forge',
+    rootPath: '/tmp/demo',
+    maxCells: 1,
+    configJson: null,
+    createdAt: '2026-12-30T00:00:00.000Z',
+    updatedAt: '2026-12-30T00:00:00.000Z',
+    ...overrides,
+  });
+
+  const makeProjectsApi = (initial: Project[] = []) => {
+    const items = [...initial];
+    const created: Array<Record<string, unknown>> = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/projects' && request.method === 'GET') {
+          return Response.json({ code: 200, items });
+        }
+        if (url.pathname === '/api/v1/projects' && request.method === 'POST') {
+          const body = (await request.json()) as {
+            name: string;
+            adapter: 'git-forge' | 'dir';
+            rootPath: string;
+            maxCells: number;
+          };
+          created.push(body);
+          const project = projectFixture({
+            id: `proj-${items.length + 1}`,
+            ...body,
+          });
+          items.push(project);
+          return Response.json({ code: 201, project }, { status: 201 });
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    activeStops.push(async () => {
+      await server.stop(true);
+    });
+    const api = createCliFactoryClient({
+      url: daemonUrlOf(server.port!),
+      token: TOKEN,
+    });
+    return { api, items, created };
+  };
+
+  it('resolves an explicit project flag by id or name', async () => {
+    const { api, created } = makeProjectsApi([
+      projectFixture({ id: 'p-123', name: 'alpha', rootPath: '/repos/alpha' }),
+    ]);
+    const deps = makeDeps(tmpdir());
+
+    expect((await resolveProjectOf(deps, api, 'p-123')).id).toBe('p-123');
+    expect((await resolveProjectOf(deps, api, 'alpha')).id).toBe('p-123');
+    expect(created).toEqual([]);
+  });
+
+  it('throws when an explicit project flag does not match any project', async () => {
+    const { api } = makeProjectsApi([]);
+
+    await expect(
+      resolveProjectOf(makeDeps(tmpdir()), api, 'missing'),
+    ).rejects.toThrow('project "missing" not found');
+  });
+
+  it('auto-registers the current git repo by realpath and reuses it on repeat calls', async () => {
+    const repo = makeGitRepo();
+    const { api, created } = makeProjectsApi([]);
+    const deps = makeDeps(repo);
+
+    const first = await resolveProjectOf(deps, api);
+    const second = await resolveProjectOf(deps, api);
+
+    expect(first.rootPath).toBe(repo);
+    expect(second.id).toBe(first.id);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      adapter: 'git-forge',
+      rootPath: repo,
+      maxCells: 1,
+    });
+  });
+
+  it('throws an actionable error when outside a git repo without --project', async () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'gc-no-git-')));
+    tempDirs.push(outside);
+    const { api, created } = makeProjectsApi([]);
+
+    await expect(resolveProjectOf(makeDeps(outside), api)).rejects.toThrow(
+      'not inside a registered project; pass --project <id> or run gc project add',
+    );
+    expect(created).toEqual([]);
   });
 });

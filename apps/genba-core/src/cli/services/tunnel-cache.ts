@@ -8,11 +8,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
+import { hostStateDirOf } from '@repo/line/state-dir';
 import { ensurePrivateDir } from '@repo/os-kit/fs/private-dir';
 import { z } from 'zod';
 
-const APP_DIR = 'genba';
 const TUNNELS_DIR = 'tunnels';
 const HASH_LENGTH = 16;
 const FILE_MODE = 0o600;
@@ -20,7 +20,6 @@ const FILE_MODE = 0o600;
 const tunnelRecordSchema = z.object({
   targetKey: z.string().min(1),
   sshTarget: z.string().nullable(),
-  cwd: z.string().min(1),
   remotePort: z.number().int().min(1).max(65_535),
   localPort: z.number().int().min(1).max(65_535),
   token: z.string(),
@@ -48,13 +47,6 @@ export type TunnelCache = {
   pruneDead: (isAlive: (pid: number) => boolean) => TunnelRecord[];
 };
 
-const baseStateDirOf = (env: Env, home: string): string => {
-  const stateHome = env['XDG_STATE_HOME'];
-  return stateHome !== undefined && isAbsolute(stateHome)
-    ? stateHome
-    : join(home, '.local', 'state');
-};
-
 const recordPathOf = (dir: string, targetKey: string): string =>
   join(dir, `${targetKey}.json`);
 
@@ -69,19 +61,16 @@ const readRecordFile = (path: string): TunnelRecord | null => {
   }
 };
 
-export const tunnelTargetKey = (
-  sshTarget: string | null | undefined,
-  cwd: string,
-): string =>
+export const tunnelTargetKey = (sshTarget?: string | null): string =>
   createHash('sha256')
-    .update(JSON.stringify([sshTarget ?? null, cwd]))
+    .update(JSON.stringify([sshTarget ?? null]))
     .digest('hex')
     .slice(0, HASH_LENGTH);
 
 export const tunnelsDirOf = (
   env: Env = process.env,
   home: string = homedir(),
-): string => join(baseStateDirOf(env, home), APP_DIR, TUNNELS_DIR);
+): string => join(hostStateDirOf(env, home), TUNNELS_DIR);
 
 export const createTunnelCache = (
   options: TunnelCacheOptions = {},

@@ -225,7 +225,8 @@ const serveDaemon = async (
   if (request.method === 'GET' && path === '/health') {
     return replyWith(response, 200, {
       code: 200,
-      repoRoot: fake.repoRoot,
+      host: 'test-host',
+      projectsCount: 1,
       pid: fake.pid,
       eventSeq: 0,
       desired: fake.desired,
@@ -619,7 +620,7 @@ describe('gc update', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(globals.errs.join('\n')).toMatch(
-      /daemon 4242 did not exit[\s\S]*binary updated, daemon still runs the previous binary[\s\S]*gc stop && gc start/,
+      /daemon 4242 did not exit[\s\S]*binary updated, server still runs the previous binary[\s\S]*gc server stop && gc server start/,
     );
     expect(readBinary(binaryPath)).toBe(NEW_BINARY);
     expect(fake.requests).not.toContain('POST /cells/scale {"count":3}');
@@ -634,7 +635,7 @@ describe('gc update', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(globals.errs.join('\n')).toMatch(
-      /the genba daemon did not start[\s\S]*binary updated, daemon stopped[\s\S]*gc start 3/,
+      /the gc server did not start[\s\S]*binary updated, server stopped[\s\S]*gc server start --cells 3/,
     );
     expect(readBinary(binaryPath)).toBe(NEW_BINARY);
   });
@@ -648,7 +649,7 @@ describe('gc update', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(globals.errs.join('\n')).toMatch(
-      /scale refused[\s\S]*binary updated, daemon running[\s\S]*gc scale 3/,
+      /scale refused[\s\S]*binary updated, server running[\s\S]*gc cell scale 3/,
     );
     expect(readBinary(binaryPath)).toBe(NEW_BINARY);
     expect(fake.requests).toContain('POST /cells/scale {"count":3}');
@@ -666,32 +667,10 @@ describe('gc update', () => {
     const second = await run();
 
     expect(first).toBe(EXIT.refused);
-    expect(globals.errs.join('\n')).toContain('gc scale 3');
+    expect(globals.errs.join('\n')).toContain('gc cell scale 3');
     expect(second).toBe(EXIT.ok);
     expect(globals.outs.join('\n')).toContain('already up to date');
     expect(fake.requests).toEqual(requestsAfterFirstRun);
-  });
-
-  it('names gc doctor when another repo daemon holds the port', async () => {
-    const { run, binaryPath, fake } = await setup({
-      daemon: {
-        cells: [idle('cell_1')],
-        desired: 3,
-        repoRoot: plainDir(),
-      },
-    });
-
-    const code = await run();
-
-    expect(code).toBe(EXIT.refused);
-    expect(globals.errs.join('\n')).toContain(
-      'another genba daemon holds port',
-    );
-    expect(globals.errs.join('\n')).toContain(
-      'binary updated, daemon state unknown: run `gc doctor`',
-    );
-    expect(readBinary(binaryPath)).toBe(NEW_BINARY);
-    expect(fake.requests).toEqual([]);
   });
 
   it('keeps a busy daemon running and names its active cells', async () => {
@@ -705,7 +684,9 @@ describe('gc update', () => {
     expect(readBinary(binaryPath)).toBe(NEW_BINARY);
     expect(fake.requests).toEqual([]);
     expect(globals.errs.join('\n')).toContain('cell_2');
-    expect(globals.errs.join('\n')).toContain('gc stop && gc start');
+    expect(globals.errs.join('\n')).toContain(
+      'gc server stop && gc server start',
+    );
   });
 
   it('restarts a busy daemon when forced', async () => {
@@ -729,7 +710,9 @@ describe('gc update', () => {
     expect(code).toBe(EXIT.ok);
     expect(readBinary(binaryPath)).toBe(NEW_BINARY);
     expect(fake.requests).toEqual([]);
-    expect(globals.outs.join('\n')).toContain('gc stop && gc start');
+    expect(globals.outs.join('\n')).toContain(
+      'gc server stop && gc server start',
+    );
   });
 
   it('lists the update command in --help', async () => {
@@ -934,7 +917,7 @@ describe('gc update', () => {
     const code = await run();
 
     expect(code).toBe(EXIT.refused);
-    expect(globals.errs.join('\n')).toContain('gc scale 2');
+    expect(globals.errs.join('\n')).toContain('gc cell scale 2');
     expect(readBinary(binaryPath)).toBe(RELEASE_BINARY);
   });
 

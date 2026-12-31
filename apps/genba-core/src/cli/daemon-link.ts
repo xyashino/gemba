@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join } from 'node:path';
 import { healthContract } from '@repo/contracts/factory.contract';
+import type { Project } from '@repo/contracts/projects.contract';
 import { z } from 'zod';
 import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import type { CliFactoryClient } from '@repo/factory-client/cli-client';
@@ -9,17 +12,19 @@ import {
   ADDR_FILE,
   CLI_TOKEN_FILE,
   DAEMON_HOST,
-  DATA_DIR,
   PORT_ENV,
   daemonUrlOf,
 } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostDataDirOf, hostStateDirOf } from '@repo/line/state-dir';
 import type { CliDeps } from './context.ts';
 import { CliError, repoRootOf } from './context.ts';
 
 const BOOT_TIMEOUT_MS = 15_000;
 const POLL_MS = 100;
 const LOG_TAIL_CHARS = 2_000;
+const NAME_HASH_LENGTH = 6;
+const NOT_IN_PROJECT_ERROR =
+  'not inside a registered project; pass --project <id> or run gc project add';
 
 export const healthSchema = healthContract.out[200];
 
@@ -36,10 +41,14 @@ type DaemonTarget = {
   port: number;
 };
 
+export type EnsureDaemonOptions = {
+  port?: number;
+};
+
 export class PortConflictError extends CliError {}
 
 const portHint = (port: number): string =>
-  `another genba daemon holds port ${port}: stop it, or set ${PORT_ENV}`;
+  `another process holds port ${port}: stop it, or set ${PORT_ENV}`;
 
 const parseAddrTarget = (raw: string): DaemonTarget | null => {
   const trimmed = raw.trim();
@@ -64,32 +73,38 @@ const parseAddrTarget = (raw: string): DaemonTarget | null => {
   return { url: daemonUrlOf(port), port };
 };
 
-const targetOf = async (
-  deps: CliDeps,
-  root: string,
-): Promise<DaemonTarget | null> => {
+const targetOf = (deps: CliDeps): DaemonTarget | null => {
   if (deps.port !== null) {
     return { url: daemonUrlOf(deps.port), port: deps.port };
   }
-  const addrPath = join(stateDirOf(root), ADDR_FILE);
+  const addrPath = join(hostStateDirOf(), ADDR_FILE);
   if (!existsSync(addrPath)) return null;
   return parseAddrTarget(readFileSync(addrPath, 'utf8'));
 };
 
+const uniqueProjectName = (
+  root: string,
+  existing: readonly Project[],
+): string => {
+  const base = basename(root) || 'project';
+  if (!existing.some((project) => project.name === base)) return base;
+  const suffix = createHash('sha256')
+    .update(root)
+    .digest('hex')
+    .slice(0, NAME_HASH_LENGTH);
+  return `${base}-${suffix}`;
+};
+
 export const findDaemon = async (deps: CliDeps): Promise<DaemonLink | null> => {
-  const root = realpathSync(await repoRootOf(deps));
-  const target = await targetOf(deps, root);
+  const target = targetOf(deps);
   if (target === null) return null;
-  const tokenPath = join(stateDirOf(root), CLI_TOKEN_FILE);
+  const tokenPath = join(hostStateDirOf(), CLI_TOKEN_FILE);
   const token = existsSync(tokenPath)
     ? readFileSync(tokenPath, 'utf8').trim()
     : 'none';
   const api = createCliFactoryClient({ url: target.url, token });
   try {
     const health = await api.health();
-    if (health.repoRoot !== root) {
-      throw new PortConflictError(portHint(target.port));
-    }
     return { api, health, url: target.url };
   } catch (error) {
     if (error instanceof ApiUnreachableError) return null;
@@ -103,30 +118,38 @@ export const findDaemon = async (deps: CliDeps): Promise<DaemonLink | null> => {
 export const requireDaemon = async (deps: CliDeps): Promise<DaemonLink> => {
   const link = await findDaemon(deps);
   if (link === null) {
-    throw new CliError('no genba daemon is running: run `gc start`');
+    throw new CliError('no gc server is running: run `gc server start`');
   }
   return link;
 };
 
-export const ensureDaemon = async (deps: CliDeps): Promise<DaemonLink> => {
-  const running = await findDaemon(deps);
+export const ensureDaemon = async (
+  deps: CliDeps,
+  options: EnsureDaemonOptions = {},
+): Promise<DaemonLink> => {
+  const scopedDeps: CliDeps =
+    options.port !== undefined ? { ...deps, port: options.port } : deps;
+  const running = await findDaemon(scopedDeps);
   if (running !== null) return running;
-  const root = realpathSync(await repoRootOf(deps));
-  const logPath = join(root, DATA_DIR, 'logs', 'daemon.log');
-  await deps.git.excludeLocally(root, `${DATA_DIR}/`);
+  const logPath = join(hostDataDirOf(), 'logs', 'daemon.log');
   const [command = '', ...prefix] = deps.selfCommand;
+  const env: Record<string, string> = {};
+  if (options.port !== undefined) {
+    env[PORT_ENV] = String(options.port);
+  } else if (deps.port !== null) {
+    env[PORT_ENV] = String(deps.port);
+  }
   const pid = await deps.process.spawnDetached({
     command,
     args: [...prefix, '__daemon'],
-    env: {},
-    cwd: root,
+    env,
+    cwd: homedir(),
     logPath,
   });
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
   while (Date.now() < deadline && deps.process.isAlive(pid)) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    // The token file appears only once the daemon is ready, so earlier 401s are expected.
-    const link = await findDaemon(deps).catch((error) => {
+    const link = await findDaemon(scopedDeps).catch((error) => {
       if (error instanceof PortConflictError) throw error;
       if (error instanceof CliError) return null;
       throw error;
@@ -135,6 +158,41 @@ export const ensureDaemon = async (deps: CliDeps): Promise<DaemonLink> => {
   }
   const log = existsSync(logPath) ? readFileSync(logPath, 'utf8') : '';
   throw new CliError(
-    `the genba daemon did not start\n${log.slice(-LOG_TAIL_CHARS)}`,
+    `the gc server did not start\n${log.slice(-LOG_TAIL_CHARS)}`,
   );
+};
+
+export const resolveProjectOf = async (
+  deps: CliDeps,
+  api: CliFactoryClient,
+  projectFlag?: string,
+): Promise<Project> => {
+  const { items } = await api.projects.list();
+  if (projectFlag !== undefined && projectFlag.length > 0) {
+    const matched = items.find(
+      (project) => project.id === projectFlag || project.name === projectFlag,
+    );
+    if (matched === undefined) {
+      throw new CliError(
+        `project "${projectFlag}" not found; run \`gc project ls\``,
+      );
+    }
+    return matched;
+  }
+  let rawRoot: string;
+  try {
+    rawRoot = await repoRootOf(deps);
+  } catch {
+    throw new CliError(NOT_IN_PROJECT_ERROR);
+  }
+  const root = realpathSync(rawRoot);
+  const existing = items.find((project) => project.rootPath === root);
+  if (existing !== undefined) return existing;
+  const created = await api.projects.create({
+    name: uniqueProjectName(root, items),
+    adapter: 'git-forge',
+    rootPath: root,
+    maxCells: 1,
+  });
+  return created.project;
 };

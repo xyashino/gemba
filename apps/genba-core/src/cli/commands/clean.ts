@@ -5,6 +5,7 @@ import { orderRunsDirOf } from '@repo/line/cells';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { manifestOf, repoRootOf } from '../context.ts';
+import { requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import {
   isRemovable,
   loadRuns,
@@ -19,6 +20,7 @@ const CLEAN_CONCURRENCY = 4;
 type CleanOptions = {
   dryRun: boolean;
   json: boolean;
+  project?: string;
 };
 
 type CleanReport = {
@@ -58,9 +60,13 @@ const emitReport = (
 
 export const runClean = async (
   deps: CliDeps,
-  { dryRun, json }: CleanOptions,
+  { dryRun, json, project }: CleanOptions,
 ): Promise<number> => {
-  const root = await repoRootOf(deps);
+  const root =
+    project !== undefined
+      ? (await resolveProjectOf(deps, (await requireDaemon(deps)).api, project))
+          .rootPath
+      : await repoRootOf(deps);
   const manifest = await manifestOf(deps, root);
   const runs = await loadRuns(deps, root, deps.forgeOf(manifest));
   const base = await deps.git.baseRef(root, manifest.git.baseBranch);

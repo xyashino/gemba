@@ -4,6 +4,7 @@ import type { TimelineFilter } from '@repo/line/timeline';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError, isTtyOf, onSignalOf, repoRootOf } from '../context.ts';
+import { requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import { timelineReader } from '../services/timeline-reader.ts';
 
 const POLL_MS = 500;
@@ -11,6 +12,7 @@ const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
 
 export type WatchFullOptions = {
   clear?: boolean;
+  project?: string;
 };
 
 export const runWatchFull = async (
@@ -21,7 +23,16 @@ export const runWatchFull = async (
   if (filter.cell !== undefined && !isCellId(filter.cell)) {
     throw new CliError(`--cell takes a name like cell_1, found ${filter.cell}`);
   }
-  const root = await repoRootOf(deps);
+  const root =
+    options.project !== undefined
+      ? (
+          await resolveProjectOf(
+            deps,
+            (await requireDaemon(deps)).api,
+            options.project,
+          )
+        ).rootPath
+      : await repoRootOf(deps);
   const read = timelineReader(root, filter);
   const color = isTtyOf(deps);
   const stop = new AbortController();

@@ -2,22 +2,34 @@ import { resolveIncidentContract } from '@repo/contracts/incidents.contract';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
-import { requireDaemon } from '../daemon-link.ts';
+import { requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import { table } from '../output.ts';
 import { allOrders } from '../services/factory-queries.ts';
 
 export const runIncidentList = async (
   deps: CliDeps,
-  { all, json }: { all: boolean; json: boolean },
+  { all, json, project }: { all: boolean; json: boolean; project?: string },
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  const { items } = await api.incidents.list({ limit: 100, openOnly: !all });
+  const resolvedProject =
+    project !== undefined
+      ? await resolveProjectOf(deps, api, project)
+      : undefined;
+  const projectId = resolvedProject?.id;
+  const { items } = await api.incidents.list({
+    projectId,
+    limit: 100,
+    openOnly: !all,
+  });
   if (json) {
     deps.out(JSON.stringify(items, null, 2));
     return EXIT.ok;
   }
   const slugs = new Map(
-    (await allOrders(api)).map((order) => [order.id, order.slug]),
+    (await allOrders(api, { projectId })).map((order) => [
+      order.id,
+      order.slug,
+    ]),
   );
   deps.out(
     items.length === 0

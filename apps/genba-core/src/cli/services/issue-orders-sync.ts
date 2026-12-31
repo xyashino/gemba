@@ -40,11 +40,15 @@ export const submitOrderBatch = async (
   api: Pick<CliFactoryClient, 'orders'>,
   orders: readonly ParsedOrder[],
   options?: {
+    projectId?: string;
     activeIssueNumbers?: readonly number[];
     runOptions?: OrderRunOptions | null;
   },
 ) =>
   api.orders.import({
+    ...(options?.projectId !== undefined
+      ? { projectId: options.projectId }
+      : {}),
     orders: orders
       .filter((order) => order.status === 'queued')
       .map((order) => ({
@@ -89,16 +93,18 @@ export const fetchIssueOrders = async (
 
 export const syncFetchedIssueOrders = async ({
   api,
+  projectId,
   defaultLine,
   rawIssues,
   isFullSync,
 }: {
   api: CliFactoryClient;
+  projectId?: string;
   defaultLine: string;
   rawIssues: readonly ForgeIssueItem[];
   isFullSync: boolean;
 }): Promise<IssueSyncResult> => {
-  const existingOrders = await allOrders(api);
+  const existingOrders = await allOrders(api, { projectId });
   const knownSlugsByIssue = knownByIssueOf(existingOrders);
   const parsedIssues = rawIssues.map((issue) => {
     try {
@@ -123,7 +129,7 @@ export const syncFetchedIssueOrders = async ({
   const { imported, updated, cancelled, skipped } = await submitOrderBatch(
     api,
     resolved,
-    { activeIssueNumbers },
+    { projectId, activeIssueNumbers },
   );
   const notQueued = resolved.filter(
     (order) => order.status !== 'queued',
@@ -133,12 +139,14 @@ export const syncFetchedIssueOrders = async ({
 
 export const syncIssueOrders = async ({
   repoRoot,
+  projectId,
   manifest,
   forge,
   api,
   issueNumbers = [],
 }: {
   repoRoot: string;
+  projectId?: string;
   manifest: RepoManifest;
   forge: Pick<ForgePort, 'listIssues' | 'getIssue'>;
   api: CliFactoryClient;
@@ -152,6 +160,7 @@ export const syncIssueOrders = async ({
   );
   return syncFetchedIssueOrders({
     api,
+    projectId,
     defaultLine: manifest.defaults.line,
     rawIssues,
     isFullSync,
