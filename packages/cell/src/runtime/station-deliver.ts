@@ -16,6 +16,14 @@ import type {
 } from '../domain/pr-body.ts';
 import { templateProblemsOf } from '../domain/pr-template.ts';
 import type { ForgeResult } from '../ports/forge.port.ts';
+import {
+  orderLockRefOf,
+  planFromLabels,
+  planLockRefOf,
+  statusLabelFromLabels,
+  statusTransitionOf,
+} from '@repo/line/claim-labels';
+import type { IssueStatusPhase } from '@repo/line/claim-labels';
 import { isOnceCellId } from '@repo/line/cells';
 import { decisionsDirOf, PR_TEMPLATE_PATH } from '@repo/line/runtime-paths';
 import { describeFindings, redactSecrets } from '@repo/line/secrets';
@@ -42,34 +50,6 @@ const REBASE_LABEL = {
   color: '1D76DB',
   description: 'Automated rebase in progress or blocked',
 };
-const RUNNING_LABEL = {
-  name: 'genba:running',
-  color: '0E8A16',
-  description: 'Genba is actively working on this order',
-};
-const DELIVERED_LABEL = {
-  name: 'genba:delivered',
-  color: '5319E7',
-  description: 'Genba delivered a pull request for this order',
-};
-const BLOCKED_LABEL = {
-  name: 'genba:blocked',
-  color: 'D93F0B',
-  description: 'Genba is blocked and waiting for a human',
-};
-const ISSUE_LABEL_TRANSITIONS: Record<
-  IssueStatusPhase,
-  { add: (typeof RUNNING_LABEL)[]; remove: string[] }
-> = {
-  running: { add: [RUNNING_LABEL], remove: [BLOCKED_LABEL.name] },
-  delivered: {
-    add: [DELIVERED_LABEL],
-    remove: [RUNNING_LABEL.name, BLOCKED_LABEL.name],
-  },
-  blocked: { add: [BLOCKED_LABEL], remove: [RUNNING_LABEL.name] },
-};
-
-type IssueStatusPhase = 'running' | 'delivered' | 'blocked';
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -90,6 +70,53 @@ const isRebaseOrder = (job: JobContext): boolean =>
   job.assignment.order.line === 'rebase' ||
   job.assignment.order.slug.startsWith('rebase-pr-');
 
+const releaseDeliveryLock = async (
+  job: Pick<
+    JobContext,
+    | 'assignment'
+    | 'manifest'
+    | 'deliver'
+    | 'forgeOf'
+    | 'git'
+    | 'repoRoot'
+    | 'note'
+  >,
+): Promise<string[]> => {
+  const { issueNumber, planId } = job.assignment.order;
+  if (!deliversOf(job) || issueNumber === null || issueNumber === undefined) {
+    return [];
+  }
+  try {
+    if (planId === null) {
+      await job.git.releaseRemoteLock(
+        job.repoRoot,
+        orderLockRefOf(issueNumber),
+      );
+      return [];
+    }
+    const openIssues = await job
+      .forgeOf(job.manifest)
+      .listIssues(job.repoRoot, {
+        label: job.manifest.orders.label,
+        state: 'open',
+      });
+    const remaining = openIssues.some(
+      (issue) =>
+        issue.number !== issueNumber &&
+        planFromLabels(issue.labels) === planId &&
+        statusLabelFromLabels(issue.labels) !== 'delivered',
+    );
+    if (!remaining) {
+      await job.git.releaseRemoteLock(job.repoRoot, planLockRefOf(planId));
+    }
+    return [];
+  } catch (error) {
+    const warning = `lock release failed: ${messageOf(error)}`;
+    await job.note('lock warning', warning).catch(() => undefined);
+    return [warning];
+  }
+};
+
 export const syncIssueStatusLabels = async (
   job: Pick<
     JobContext,
@@ -106,7 +133,7 @@ export const syncIssueStatusLabels = async (
   ) {
     return [];
   }
-  const { add, remove } = ISSUE_LABEL_TRANSITIONS[phase];
+  const { add, remove } = statusTransitionOf(phase);
   try {
     return await job.forgeOf(job.manifest).setIssueLabels({
       cwd: job.repoRoot,
@@ -307,6 +334,7 @@ export const runDeliverStation = async (
       throw error;
     }
     labelWarnings.push(...(await syncIssueStatusLabels(job, 'delivered')));
+    labelWarnings.push(...(await releaseDeliveryLock(job)));
   }
   // The branch is pushed, so a leftover directory must not fail the delivery.
   await removeWorktree(job, workspace).catch(() => undefined);

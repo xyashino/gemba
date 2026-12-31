@@ -255,6 +255,9 @@ const makeGit = (): GitPort => ({
   rebaseAbort: unused,
   isRebaseInProgress: async () => false,
   aheadBehind: unused,
+  acquireRemoteLock: async () => 'acquired',
+  releaseRemoteLock: async () => undefined,
+  listRemoteLocks: async () => [],
 });
 
 const makeCatalog = (): RunnerCatalogPort => ({

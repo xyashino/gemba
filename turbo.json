@@ -10,7 +10,8 @@
     "XDG_CONFIG_HOME",
     "APPDATA",
     "LOCALAPPDATA",
-    "HERDR_APP_HOME"
+    "HERDR_APP_HOME",
+    "GC_HOST_NAME"
   ],
   "tasks": {
     "//#format:check": {

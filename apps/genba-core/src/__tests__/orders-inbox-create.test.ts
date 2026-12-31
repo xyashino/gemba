@@ -296,6 +296,13 @@ const makeForge = (issues: ForgeIssue[]): ForgePort => {
   return forgeFields as ForgePort;
 };
 
+const stubGitFields: Partial<CliDeps['git']> = {
+  headSha: vi.fn(async () => 'base123'),
+  acquireRemoteLock: vi.fn(async () => 'acquired' as const),
+  releaseRemoteLock: vi.fn(async () => undefined),
+  listRemoteLocks: vi.fn(async () => []),
+};
+
 const makeDeps = (
   root: string,
   out: string[],
@@ -310,7 +317,7 @@ const makeDeps = (
   buildCommit: null,
   sourceDir: null,
   binaryPath: 'genba',
-  git: {} as CliDeps['git'],
+  git: stubGitFields as CliDeps['git'],
   process: {
     run: async () => ({
       exitCode: 0,
@@ -400,9 +407,9 @@ describe('genba orders inbox', () => {
         number: 1,
         url: 'https://github.com/acme/app/issues/1',
         title: 'Ready Order',
-        body: '---\nline: fast\npriority: high\nparent: "#2"\n---\n\nDo it\n',
+        body: '---\nline: fast\npriority: high\nparent: "#2"\nplan: alpha\n---\n\nDo it\n',
         state: 'open',
-        labels: ['genba:order'],
+        labels: ['genba:order', 'genba:host:vps-eu', 'genba:queued'],
         updatedAt: '2026-12-29T00:00:00.000Z',
       },
       {
@@ -459,6 +466,9 @@ describe('genba orders inbox', () => {
       line: 'fast',
       priority: 'high',
       parentSlug: 'known-order',
+      planId: 'alpha',
+      host: 'vps-eu',
+      statusLabel: 'queued',
     });
   });
 

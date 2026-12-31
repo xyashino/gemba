@@ -12,6 +12,14 @@ import type {
   OrderRunOptions,
 } from '@repo/contracts/orders.contract';
 import {
+  hostFromLabels,
+  orderLockRefOf,
+  planFromLabels,
+  resolveHostSlug,
+  statusLabelFromLabels,
+  unlockRemovalsOf,
+} from '@repo/line/claim-labels';
+import {
   orderSlugOf,
   parseOrderIssue,
   resolveIssueOrderRefs,
@@ -85,6 +93,9 @@ export type InboxItem = {
   line: string | null;
   priority: OrderPriority | null;
   parentSlug: string | null;
+  planId: string | null;
+  host: string | null;
+  statusLabel: string | null;
   status: string | null;
   body: string | null;
   state: InboxState;
@@ -287,6 +298,11 @@ export const runImport = async (
       defaultLine: manifest.defaults.line,
       rawIssues,
       isFullSync,
+      repoRoot: root,
+      git: deps.git,
+      host: resolveHostSlug(),
+      forge,
+      syncStatusLabels: manifest.orders.syncStatusLabels,
     });
   } catch (error) {
     if (error instanceof IssueOrderSyncError) {
@@ -294,11 +310,27 @@ export const runImport = async (
     }
     throw error;
   }
-  const { imported, updated, cancelled, skipped, notQueued } = outcome;
+  const {
+    imported,
+    updated,
+    cancelled,
+    skipped,
+    notQueued,
+    skippedLocked = 0,
+    warnings = [],
+  } = outcome;
   if (options.json) {
     deps.out(
       JSON.stringify(
-        { imported, updated, cancelled, skipped, notQueued },
+        {
+          imported,
+          updated,
+          cancelled,
+          skipped,
+          notQueued,
+          skippedLocked,
+          warnings,
+        },
         null,
         2,
       ),
@@ -306,8 +338,11 @@ export const runImport = async (
     return EXIT.ok;
   }
   deps.out(
-    `imported ${imported}, updated ${updated}, cancelled ${cancelled}, already known ${skipped}, not queued ${notQueued}`,
+    `imported ${imported}, updated ${updated}, cancelled ${cancelled}, already known ${skipped}, not queued ${notQueued}${skippedLocked > 0 ? `, locked by another host ${skippedLocked}` : ''}`,
   );
+  for (const warning of warnings) {
+    deps.err(`warning: ${warning}`);
+  }
   return EXIT.ok;
 };
 
@@ -351,6 +386,9 @@ export const readInboxResult = async (
   }
 
   const issues: InboxItem[] = rawIssues.map((issue) => {
+    const labelHost = hostFromLabels(issue.labels ?? []);
+    const labelPlanId = planFromLabels(issue.labels ?? []);
+    const statusLabel = statusLabelFromLabels(issue.labels ?? []);
     const parseError = errorsByNumber.get(issue.number);
     const parsed = parsedByNumber.get(issue.number);
     if (parseError !== undefined || parsed === undefined) {
@@ -362,6 +400,9 @@ export const readInboxResult = async (
         line: null,
         priority: null,
         parentSlug: null,
+        planId: labelPlanId,
+        host: labelHost,
+        statusLabel,
         status: null,
         body: null,
         state: 'invalid',
@@ -382,6 +423,9 @@ export const readInboxResult = async (
           line: parsed.line,
           priority: parsed.priority,
           parentSlug: null,
+          planId: parsed.planId ?? labelPlanId,
+          host: labelHost,
+          statusLabel,
           status: parsed.status,
           body: parsed.body,
           state: 'invalid',
@@ -408,6 +452,9 @@ export const readInboxResult = async (
       line: resolved.line,
       priority: resolved.priority,
       parentSlug: resolved.parentSlug,
+      planId: resolved.planId ?? labelPlanId,
+      host: labelHost,
+      statusLabel,
       status: resolved.status,
       body: resolved.body,
       state,
@@ -917,8 +964,101 @@ export const runCancel = async (
   slug: string,
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
+  const detail = await orderDetailOf(api, slug).catch(() => null);
   await api.orders.cancel(slug);
+  const issueNumber = detail?.order.issueNumber ?? null;
+  const planId = detail?.order.planId ?? null;
+  if (issueNumber !== null && planId === null) {
+    const root = await repoRootOf(deps).catch(() => null);
+    if (root !== null) {
+      await deps.git
+        .releaseRemoteLock(root, orderLockRefOf(issueNumber))
+        .catch((error: unknown) => {
+          deps.err(
+            `warning: failed to release lock for #${issueNumber}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      const manifest = await manifestOf(deps, root).catch(() => null);
+      if (manifest !== null) {
+        const forge = deps.forgeOf(manifest);
+        const issue = await forge.getIssue(root, issueNumber).catch(() => null);
+        if (issue !== null) {
+          const remove = unlockRemovalsOf(issue.labels).filter((label) =>
+            issue.labels.includes(label),
+          );
+          if (remove.length > 0) {
+            await forge
+              .setIssueLabels({ cwd: root, issueNumber, remove })
+              .catch((error: unknown) => {
+                deps.err(
+                  `warning: failed to remove labels from #${issueNumber}: ${error instanceof Error ? error.message : String(error)}`,
+                );
+              });
+          }
+        }
+      }
+    }
+  }
   deps.out(`cancelled ${slug}`);
+  return EXIT.ok;
+};
+
+export const runOrderUnlock = async (
+  deps: CliDeps,
+  target: string,
+  options: { project?: string; json: boolean },
+): Promise<number> => {
+  const issueNumber = parseIssueNumberArg(target);
+  if (issueNumber === null) {
+    throw new CliError(
+      `invalid issue number "${target}": expected #<number> or <number>`,
+    );
+  }
+  const root = await repoRootOf(deps);
+  const manifest = await manifestOf(deps, root);
+  const lockRef = orderLockRefOf(issueNumber);
+  await deps.git.releaseRemoteLock(root, lockRef);
+  const forge = deps.forgeOf(manifest);
+  const warnings: string[] = [];
+  let removedLabels: string[] = [];
+  try {
+    const issue = await forge.getIssue(root, issueNumber);
+    if (statusLabelFromLabels(issue.labels) !== 'delivered') {
+      const remove = unlockRemovalsOf(issue.labels).filter((label) =>
+        issue.labels.includes(label),
+      );
+      if (remove.length > 0) {
+        const labelWarnings = await forge.setIssueLabels({
+          cwd: root,
+          issueNumber,
+          remove,
+        });
+        warnings.push(...labelWarnings);
+        removedLabels = remove;
+      }
+    }
+  } catch (error) {
+    warnings.push(
+      `issue #${issueNumber} label cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const result = {
+    issueNumber,
+    lockRef,
+    unlocked: true,
+    removedLabels,
+    warnings,
+  };
+  if (options.json) {
+    deps.out(JSON.stringify(result, null, 2));
+    return EXIT.ok;
+  }
+  deps.out(
+    `unlocked #${issueNumber} (${lockRef})${removedLabels.length > 0 ? `, removed ${removedLabels.join(', ')}` : ''}`,
+  );
+  for (const warning of warnings) {
+    deps.err(`warning: ${warning}`);
+  }
   return EXIT.ok;
 };
 

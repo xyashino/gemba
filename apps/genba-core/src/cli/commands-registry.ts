@@ -14,10 +14,12 @@ import {
   runImport,
   runInbox,
   runOrder,
+  runOrderUnlock,
   runPublish,
   runQueue,
   runRun,
 } from './commands/orders.ts';
+import { runPlanImport, runPlanUnlock } from './commands/plans.ts';
 import { runPrMerge, runPrView } from './commands/pr.ts';
 import {
   runProjectAdd,
@@ -93,6 +95,12 @@ Orders:
   order run <#issue|issue> [--no-deliver]
                                queue one order issue on the daemon and follow it to the end
   order cancel <slug>          cancel an order
+  order unlock <issue> [--project <id>] [--json]
+                               release an order lock ref and clear active host/status labels
+  plan import <plan> [--project <id>] [--json]
+                               atomically claim and import all open issues in a plan
+  plan unlock <plan> [--project <id>] [--json]
+                               release a plan lock ref and clear active host/status labels
 
 PRs:
   pr view <slug> [--project <id>] [--json]
@@ -520,6 +528,54 @@ const commandsList = (): readonly CommandEntry[] => [
       ? runCancel(deps, slug)
       : null;
   }),
+  defineCommand(
+    ['order', 'unlock'],
+    {
+      project: { type: 'string', short: 'p' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [issue] = positionals;
+      return positionals.length === 1 && issue !== undefined
+        ? runOrderUnlock(deps, issue, {
+            project: stringOpt(values.project),
+            json: Boolean(values.json),
+          })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['plan', 'import'],
+    {
+      project: { type: 'string', short: 'p' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [planId] = positionals;
+      return positionals.length === 1 && planId !== undefined
+        ? runPlanImport(deps, planId, {
+            project: stringOpt(values.project),
+            json: Boolean(values.json),
+          })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['plan', 'unlock'],
+    {
+      project: { type: 'string', short: 'p' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [planId] = positionals;
+      return positionals.length === 1 && planId !== undefined
+        ? runPlanUnlock(deps, planId, {
+            project: stringOpt(values.project),
+            json: Boolean(values.json),
+          })
+        : null;
+    },
+  ),
   defineCommand(
     ['pr', 'view'],
     {
