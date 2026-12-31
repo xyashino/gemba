@@ -182,6 +182,7 @@ export const refreshDashboard = async (
     store.state.lastEventSeq = nextSeq;
     if (!parsed.unchanged) {
       store.state.version = parsed.version ?? null;
+      store.state.currentHost = parsed.host ?? null;
       store.state.queue = parsed.queue;
       store.state.inbox = parsed.inbox ?? null;
       pruneSelectedInboxIssue(store);

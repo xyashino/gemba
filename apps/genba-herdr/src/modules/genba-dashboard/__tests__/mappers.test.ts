@@ -5,6 +5,7 @@ import {
   parseCreatedOrder,
   parseFirstRebaseEntry,
   parsePrView,
+  parseServerHost,
   parseSnapshot,
 } from '../integration/mappers.ts';
 
@@ -140,6 +141,48 @@ describe('dashboard integration mappers', () => {
       incidents: [],
       stats: { totals: { orders: 1 } },
       activity: [],
+    });
+  });
+
+  it('parses server host and inbox planId and host fields', () => {
+    expect(
+      parseServerHost(JSON.stringify({ status: 'running', host: 'vps-eu' })),
+    ).toBe('vps-eu');
+    expect(
+      parseServerHost(
+        JSON.stringify({ status: 'running', host: 'genba:host:local' }),
+      ),
+    ).toBe('local');
+    expect(parseServerHost(JSON.stringify({ status: 'stopped' }))).toBeNull();
+    expect(parseServerHost('invalid')).toBeNull();
+
+    const parsed = parseSnapshot(
+      JSON.stringify({
+        seq: 9,
+        health: { desired: 1, cells: [], host: 'vps-eu' },
+        orders: [{ slug: 'ord-1', status: 'queued', planId: 'plan-x' }],
+        inbox: {
+          lines: ['default'],
+          issues: [
+            {
+              issueNumber: 14,
+              slug: 'ord-1',
+              state: 'ready',
+              planId: 'plan-x',
+              host: 'genba:host:vps-eu',
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed?.unchanged).toBe(false);
+    if (!parsed || parsed.unchanged) return;
+    expect(parsed.host).toBe('vps-eu');
+    expect(parsed.inbox?.issues?.[0]).toMatchObject({
+      issueNumber: 14,
+      planId: 'plan-x',
+      host: 'vps-eu',
     });
   });
 });

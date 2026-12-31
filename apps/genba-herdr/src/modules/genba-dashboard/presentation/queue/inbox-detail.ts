@@ -11,6 +11,7 @@ import {
   summarizeImport,
 } from '../../domain/format.ts';
 import type { InboxIssue } from '../../domain/models.ts';
+import { isClaimedByOtherHost, normalizeHost } from '../../domain/plans.ts';
 import { button, runAsync } from '../primitives.ts';
 
 export const renderSelectedInboxDetail = (
@@ -23,6 +24,12 @@ export const renderSelectedInboxDetail = (
   const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
   const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
   const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
+  const issueHost = normalizeHost(issue.host);
+  const claimedByOther = isClaimedByOtherHost(
+    issueHost,
+    facade.state.currentHost,
+  );
+  const importLabel = claimedByOther ? `Claimed by ${issueHost}` : actionLabel;
 
   return v_flex()
     .w_full()
@@ -69,7 +76,7 @@ export const renderSelectedInboxDetail = (
           row.child(
             button(
               `awaiting-detail-add-${issue.issueNumber}`,
-              actionLabel,
+              importLabel,
               p,
               (_e, cx) =>
                 runAsync(cx, (notify) =>
@@ -80,7 +87,10 @@ export const renderSelectedInboxDetail = (
                     { formatNotice: summarizeImport },
                   ),
                 ),
-              { active: true, disabled: Boolean(facade.state.busy) },
+              {
+                active: !claimedByOther,
+                disabled: Boolean(facade.state.busy) || claimedByOther,
+              },
             ),
           ),
         )
@@ -116,6 +126,16 @@ export const renderSelectedInboxDetail = (
           div()
             .text_color(p.dim)
             .child(`Parent: ${issue.parentSlug ?? '-'}`),
+        )
+        .when(Boolean(issue.planId), (el) =>
+          el.child(div().text_color(p.dim).child(`Plan: ${issue.planId}`)),
+        )
+        .when(issueHost !== null, (el) =>
+          el.child(
+            div()
+              .text_color(claimedByOther ? p.shu : p.dim)
+              .child(`Host: ${issueHost}`),
+          ),
         )
         .child(
           div()

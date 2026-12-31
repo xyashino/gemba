@@ -34,6 +34,8 @@ export const createDashboardStore = (): DashboardStore => ({
     activity: [],
     activityFilter: 'all',
     version: null,
+    currentHost: null,
+    collapsedPlans: {},
     lastEventSeq: null,
     targetGeneration: 0,
     lastChecksAt: null,

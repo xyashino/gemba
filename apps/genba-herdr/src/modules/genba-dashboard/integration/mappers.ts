@@ -1,3 +1,4 @@
+import { normalizeHost } from '../domain/plans.ts';
 import type {
   ActivityEvent,
   CheckRow,
@@ -85,6 +86,18 @@ const normalizeInboxData = (parsed: unknown): InboxData | null => {
           : {}),
         ...(typeof entry.parentSlug === 'string'
           ? { parentSlug: entry.parentSlug }
+          : {}),
+        ...(typeof entry.planId === 'string' && entry.planId.trim().length > 0
+          ? { planId: entry.planId.trim() }
+          : {}),
+        ...(normalizeHost(
+          typeof entry.host === 'string' ? entry.host : null,
+        ) !== null
+          ? {
+              host: normalizeHost(
+                typeof entry.host === 'string' ? entry.host : null,
+              ),
+            }
           : {}),
         ...(typeof entry.status === 'string' ? { status: entry.status } : {}),
         ...(typeof entry.error === 'string' ? { error: entry.error } : {}),
@@ -177,6 +190,12 @@ export const parseSyncUpdatedCount = (stdout: string): number => {
   return Array.isArray(parsed?.updated) ? parsed.updated.length : 0;
 };
 
+export const parseServerHost = (stdout: string): string | null => {
+  const parsed = parseJson<{ host?: unknown }>(stdout);
+  if (!parsed || typeof parsed !== 'object') return null;
+  return normalizeHost(typeof parsed.host === 'string' ? parsed.host : null);
+};
+
 export const parseSnapshot = (stdout: string): SnapshotResult | null => {
   const parsed = parseJson<unknown>(stdout);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -221,9 +240,17 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
     typeof raw.version === 'string' && raw.version.trim().length > 0
       ? raw.version.trim()
       : null;
+  const host = normalizeHost(
+    typeof raw.host === 'string'
+      ? raw.host
+      : typeof rawHealth?.host === 'string'
+        ? rawHealth.host
+        : null,
+  );
   return {
     unchanged: false,
     version,
+    ...(host !== null ? { host } : {}),
     seq: raw.seq,
     queue,
     inbox,

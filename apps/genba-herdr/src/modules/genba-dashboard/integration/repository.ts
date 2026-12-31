@@ -13,7 +13,7 @@ import {
 } from '../configuration/constraints.ts';
 import type { MergeMethod, SnapshotOptions } from '../domain/models.ts';
 import type { GenbaClient } from './genba-client.ts';
-import { parseJson } from './mappers.ts';
+import { parseJson, parseServerHost } from './mappers.ts';
 
 export type DashboardRepository = {
   runGenba: (args: readonly string[], timeout?: number) => Promise<ExecResult>;
@@ -75,14 +75,27 @@ export const createDashboardRepository = (
       if (!parsed || parsed.unchanged === true) {
         return { code: 0, stdout: snap.body, stderr: '' };
       }
-      const inboxRes = await runGenba(['order', 'inbox', '--json']).catch(
-        () => null,
-      );
+      const [inboxRes, serverRes] = await Promise.all([
+        runGenba(['order', 'inbox', '--json']).catch(() => null),
+        runGenba(['server', 'status', '--json']).catch(() => null),
+      ]);
       const inbox =
         inboxRes && inboxRes.code === 0 ? parseJson(inboxRes.stdout) : null;
+      const serverHost =
+        serverRes && serverRes.code === 0
+          ? parseServerHost(serverRes.stdout)
+          : null;
+      const host =
+        typeof parsed.host === 'string' && parsed.host.trim().length > 0
+          ? parsed.host
+          : serverHost;
       return {
         code: 0,
-        stdout: JSON.stringify({ ...parsed, inbox }),
+        stdout: JSON.stringify({
+          ...parsed,
+          inbox,
+          ...(host !== null ? { host } : {}),
+        }),
         stderr: '',
       };
     },

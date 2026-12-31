@@ -113,6 +113,10 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
   Object.assign(state, stateOverrides);
   const act = vi.fn<DashboardFacade['act']>(async () => {});
   const toggleOrder = vi.fn<DashboardFacade['toggleOrder']>(async () => {});
+  const togglePlanCollapsed = vi.fn<DashboardFacade['togglePlanCollapsed']>();
+  const armConfirm = vi.fn<DashboardFacade['armConfirm']>((key) => {
+    state.confirmKey = key;
+  });
   const selectInboxIssue = vi.fn<DashboardFacade['selectInboxIssue']>();
   const openUrl = vi.fn<DashboardFacade['openUrl']>();
   const facade: DashboardFacade = {
@@ -142,8 +146,9 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     selectHistoryPage: () => {},
     selectStatsRange: async () => {},
     toggleOrder,
+    togglePlanCollapsed,
     selectInboxIssue,
-    armConfirm: () => {},
+    armConfirm,
     openNewOrder: () => {},
     closeNewOrder: () => {},
     setNewOrderField: () => {},
@@ -161,7 +166,16 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     triggerPreviewRebase: async () => {},
     openPreviewUrl: async () => {},
   };
-  return { facade, state, act, toggleOrder, selectInboxIssue, openUrl };
+  return {
+    facade,
+    state,
+    act,
+    toggleOrder,
+    togglePlanCollapsed,
+    armConfirm,
+    selectInboxIssue,
+    openUrl,
+  };
 };
 
 const asMock = (el: ElementBuilder): MockNode | undefined =>
@@ -382,5 +396,154 @@ describe('queue presentation helpers', () => {
 
     findById(detail, 'detail-close-ord-1')?.onClick?.(undefined, cx);
     expect(toggleOrder).toHaveBeenCalledWith('ord-1', expect.any(Function));
+  });
+
+  it('groups queue column orders by plan with progress, host badge, collapse toggle, and standalone items', () => {
+    const orders: OrderItem[] = [
+      { slug: 'p1-done', status: 'delivered', planId: 'plan-alpha' },
+      { slug: 'p1-run', status: 'running', planId: 'plan-alpha' },
+      { slug: 'solo', status: 'running', planId: null },
+    ];
+    const { facade, togglePlanCollapsed } = createFacade({
+      currentHost: 'vps-eu',
+      queue: { orders, cells: [] },
+    });
+    const col = asMock(
+      renderKanbanColumn(
+        facade,
+        { id: 'running', label: 'Running' },
+        [orders[1]!, orders[2]!],
+        [],
+        DARK_PALETTE,
+        vi.fn(),
+      ),
+    );
+    const text = collectText(col);
+    expect(text).toContain('plan-alpha');
+    expect(text).toContain('1/2');
+    expect(text).toContain('1 running');
+    expect(text).toContain('host: vps-eu');
+    expect(text).toContain('solo');
+    expect(findById(col, 'plan-group-running-plan-alpha')).toBeDefined();
+    expect(findById(col, 'order-solo')).toBeDefined();
+
+    const cx = createCx();
+    findById(col, 'plan-header-running-plan-alpha')?.onClick?.(undefined, cx);
+    expect(togglePlanCollapsed).toHaveBeenCalledWith('running:plan-alpha');
+  });
+
+  it('groups awaiting issues by plan, enforces cross-host disabled state, and wires Import plan and two-click Unlock plan', () => {
+    const otherHostIssues: InboxIssue[] = [
+      {
+        issueNumber: 1,
+        issueUrl: null,
+        slug: 'eu-done',
+        state: 'known',
+        planId: 'eu-plan',
+        host: 'vps-eu',
+      },
+      {
+        issueNumber: 2,
+        issueUrl: null,
+        slug: 'eu-open',
+        state: 'ready',
+        planId: 'eu-plan',
+      },
+    ];
+    const { facade: otherFacade, act: otherAct } = createFacade({
+      currentHost: 'local',
+      inbox: { issues: otherHostIssues },
+    });
+    const blockedCol = asMock(
+      renderAwaitingColumn(
+        otherFacade,
+        [otherHostIssues[1]!],
+        [otherHostIssues[1]!],
+        DARK_PALETTE,
+      ),
+    );
+    const blockedText = collectText(blockedCol);
+    expect(blockedText).toContain('eu-plan');
+    expect(blockedText).toContain('1/2');
+    expect(blockedText).toContain('host: vps-eu');
+    expect(blockedText).toContain('Claimed by vps-eu');
+
+    const cx = createCx();
+    findById(blockedCol, 'awaiting-plan-import-eu-plan')?.onClick?.(
+      undefined,
+      cx,
+    );
+    expect(otherAct).not.toHaveBeenCalled();
+
+    const { facade: ownerFacade, act: ownerAct } = createFacade({
+      currentHost: 'vps-eu',
+      inbox: { issues: otherHostIssues },
+    });
+    const ownerCol = asMock(
+      renderAwaitingColumn(
+        ownerFacade,
+        [otherHostIssues[1]!],
+        [otherHostIssues[1]!],
+        DARK_PALETTE,
+      ),
+    );
+    findById(ownerCol, 'awaiting-plan-import-eu-plan')?.onClick?.(
+      undefined,
+      cx,
+    );
+    expect(ownerAct).toHaveBeenCalledWith(
+      'Import plan eu-plan',
+      ['plan', 'import', 'eu-plan', '--json'],
+      expect.any(Function),
+      expect.any(Object),
+    );
+
+    findById(ownerCol, 'awaiting-plan-unlock-eu-plan')?.onClick?.(
+      undefined,
+      cx,
+    );
+    expect(ownerAct).toHaveBeenCalledTimes(1);
+    const confirmCol = asMock(
+      renderAwaitingColumn(
+        ownerFacade,
+        [otherHostIssues[1]!],
+        [otherHostIssues[1]!],
+        DARK_PALETTE,
+      ),
+    );
+    expect(collectText(confirmCol)).toContain('Confirm unlock?');
+    findById(confirmCol, 'awaiting-plan-unlock-eu-plan')?.onClick?.(
+      undefined,
+      cx,
+    );
+    expect(ownerAct).toHaveBeenCalledWith(
+      'Unlock plan eu-plan',
+      ['plan', 'unlock', 'eu-plan', '--json'],
+      expect.any(Function),
+      expect.any(Object),
+    );
+  });
+
+  it('disables individual awaiting item import button when claimed by another host', () => {
+    const issue: InboxIssue = {
+      issueNumber: 21,
+      issueUrl: null,
+      slug: 'other-host-item',
+      state: 'ready',
+      host: 'genba:host:vps-eu',
+    };
+    const { facade, act } = createFacade({
+      currentHost: 'local',
+      inbox: { issues: [issue] },
+    });
+    const col = asMock(
+      renderAwaitingColumn(facade, [issue], [issue], DARK_PALETTE),
+    );
+    const text = collectText(col);
+    expect(text).toContain('Claimed by vps-eu');
+    expect(text).toContain('vps-eu');
+    findById(col, 'awaiting-add-21')?.onClick?.(undefined, createCx());
+    expect(act).not.toHaveBeenCalled();
+    expect(findById(col, 'awaiting-add-all')).toBeUndefined();
   });
 });
