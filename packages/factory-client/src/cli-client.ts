@@ -21,12 +21,19 @@ import {
   listOrdersContract,
   syncPrsContract,
 } from '@repo/contracts/orders.contract';
+import {
+  createProjectContract,
+  deleteProjectContract,
+  getProjectContract,
+  listProjectsContract,
+} from '@repo/contracts/projects.contract';
 import type { z } from 'zod';
 import { framesOf } from './sse.ts';
 import { createTransport, queryStringOf } from './transport.ts';
 import type { FactoryClientOptions } from './transport.ts';
 
 export type ListOrdersQuery = {
+  projectId?: string;
   limit?: number;
   cursor?: string;
   status?: z.input<typeof listOrdersContract.in.query>['status'];
@@ -36,6 +43,7 @@ export type ListOrdersQuery = {
 };
 
 export type ListIncidentsQuery = {
+  projectId?: string;
   limit?: number;
   cursor?: string;
   triageOwner?: z.input<typeof listIncidentsContract.in.query>['triageOwner'];
@@ -44,6 +52,11 @@ export type ListIncidentsQuery = {
 
 export type EventStreamOptions = {
   since?: number;
+  projectId?: string;
+};
+
+export type DeleteProjectOptions = {
+  force?: boolean;
 };
 
 export const createCliFactoryClient = (options: FactoryClientOptions) => {
@@ -53,7 +66,10 @@ export const createCliFactoryClient = (options: FactoryClientOptions) => {
     signal: AbortSignal,
     streamOptions?: EventStreamOptions,
   ): AsyncIterable<SseEventFrame> {
-    const query = queryStringOf({ since: streamOptions?.since });
+    const query = queryStringOf({
+      since: streamOptions?.since,
+      projectId: streamOptions?.projectId,
+    });
     const response = await transport.send('GET', `/events${query}`, signal);
     if (response.body === null) return;
     try {
@@ -71,6 +87,7 @@ export const createCliFactoryClient = (options: FactoryClientOptions) => {
       transport.request(
         'GET',
         `/snapshot${queryStringOf({
+          projectId: query?.projectId,
           sinceSeq: query?.sinceSeq,
           statsSince: query?.statsSince,
         })}`,
@@ -80,6 +97,7 @@ export const createCliFactoryClient = (options: FactoryClientOptions) => {
       transport.request(
         'GET',
         `/stats${queryStringOf({
+          projectId: query?.projectId,
           line: query?.line,
           since: query?.since,
         })}`,
@@ -87,11 +105,37 @@ export const createCliFactoryClient = (options: FactoryClientOptions) => {
       ),
     shutdown: () =>
       transport.request('POST', '/shutdown', shutdownContract.out[200]),
+    projects: {
+      list: () =>
+        transport.request('GET', '/projects', listProjectsContract.out[200]),
+      get: (id: string) =>
+        transport.request(
+          'GET',
+          `/projects/${encodeURIComponent(id)}`,
+          getProjectContract.out[200],
+        ),
+      create: (body: z.input<typeof createProjectContract.in.body>) =>
+        transport.request(
+          'POST',
+          '/projects',
+          createProjectContract.out[201],
+          body,
+        ),
+      delete: (id: string, deleteOptions?: DeleteProjectOptions) =>
+        transport.request(
+          'DELETE',
+          `/projects/${encodeURIComponent(id)}${queryStringOf({
+            force: deleteOptions?.force,
+          })}`,
+          deleteProjectContract.out[200],
+        ),
+    },
     orders: {
       list: (query?: ListOrdersQuery) =>
         transport.request(
           'GET',
           `/orders${queryStringOf({
+            projectId: query?.projectId,
             limit: query?.limit,
             cursor: query?.cursor,
             status: query?.status,
@@ -133,6 +177,7 @@ export const createCliFactoryClient = (options: FactoryClientOptions) => {
         transport.request(
           'GET',
           `/incidents${queryStringOf({
+            projectId: query?.projectId,
             limit: query?.limit,
             cursor: query?.cursor,
             triageOwner: query?.triageOwner,

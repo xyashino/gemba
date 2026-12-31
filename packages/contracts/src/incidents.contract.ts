@@ -7,9 +7,11 @@ import {
   incidentResolutionSchema,
   triageOwnerSchema,
 } from './enums.ts';
+import { DEFAULT_PROJECT_ID } from './projects.contract.ts';
 
 export const incidentSchema = z.object({
   id: z.string().min(1),
+  projectId: z.string().min(1).default(DEFAULT_PROJECT_ID),
   orderId: z.string().min(1),
   stepId: z.string().min(1).nullable(),
   reason: incidentReasonSchema,
@@ -26,6 +28,7 @@ export const incidentSchema = z.object({
 export const listIncidentsContract = {
   in: {
     query: paginationIn.extend({
+      projectId: z.string().min(1).optional(),
       triageOwner: triageOwnerSchema.optional(),
       // Not `z.coerce.boolean`: it reads any non-empty string as true.
       openOnly: z

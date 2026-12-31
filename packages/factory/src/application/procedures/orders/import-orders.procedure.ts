@@ -1,4 +1,5 @@
 import { importOrdersContract } from '@repo/contracts/orders.contract';
+import { DEFAULT_PROJECT_ID } from '@repo/contracts/projects.contract';
 import type { z } from 'zod';
 import { resolveOrderDag } from '@repo/line/order';
 import { describeFindings, findSecrets } from '@repo/line/secrets';
@@ -8,6 +9,7 @@ import type { FactoryContext } from '#application/core/context.ts';
 import { nowOf } from '#application/core/context.ts';
 import {
   InvalidOrderGraph,
+  NotFound,
   SecretFound,
 } from '#application/core/error-handling.ts';
 import { cliProcedure } from '#application/core/procedure.ts';
@@ -84,14 +86,23 @@ const shouldCancelForIssueSync = (
 
 const importOrders = (
   context: FactoryContext,
-  { orders, cancelIssueNumbers, activeIssueNumbers }: ImportInput,
+  {
+    projectId: rawProjectId,
+    orders,
+    cancelIssueNumbers,
+    activeIssueNumbers,
+  }: ImportInput,
 ): {
   imported: number;
   updated: number;
   cancelled: number;
   skipped: number;
 } => {
-  const existingOrders = context.store.listOrders();
+  const projectId = rawProjectId ?? DEFAULT_PROJECT_ID;
+  if (context.store.getProject(projectId) === undefined) {
+    throw new NotFound(`project ${projectId} missing`);
+  }
+  const existingOrders = context.store.listOrders(projectId);
   const bySlug = new Map(existingOrders.map((order) => [order.slug, order]));
   const known = new Set(bySlug.keys());
   const incoming: IncomingOrder[] = [];
@@ -146,6 +157,7 @@ const importOrders = (
         {
           ...order,
           id,
+          projectId,
           status: 'queued',
           prUrl: null,
           prNumber: null,
@@ -161,6 +173,7 @@ const importOrders = (
         steps.map((step) => ({
           ...step,
           id: context.newId('step'),
+          projectId,
           orderId: id,
           evidence: null,
           startedAt: null,
@@ -192,7 +205,7 @@ const importOrders = (
       cancelQueuedDescendants(context, current);
     }
     cancelled = context.store
-      .listOrders()
+      .listOrders(projectId)
       .filter(
         (order) =>
           order.status === 'cancelled' && !beforeCancelled.has(order.id),
@@ -203,6 +216,7 @@ const importOrders = (
     context.publish({
       type: 'order',
       at,
+      projectId,
       order: order.slug,
       status: 'queued',
     });
@@ -211,6 +225,7 @@ const importOrders = (
     context.publish({
       type: 'order',
       at,
+      projectId,
       order: existing.slug,
       status: existing.status,
       detail: 'updated from issue',

@@ -70,6 +70,7 @@ export type StatsInput = {
   jobs: readonly Job[];
   incidents: readonly Incident[];
   steps?: readonly StatsStep[];
+  projectId?: string;
   line?: string;
   since?: string;
   sinceIso?: string | null;
@@ -364,7 +365,12 @@ export const computeStats = (input: StatsInput): StatsBody => {
     .slice(0, TOP_ORDERS_LIMIT);
 
   return {
-    filters: { line: lineFilter, since, sinceIso },
+    filters: {
+      projectId: input.projectId ?? null,
+      line: lineFilter,
+      since,
+      sinceIso,
+    },
     totals: {
       orders: matchedOrders.length,
       ordersByStatus,

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { DEFAULT_PROJECT_ID } from '@repo/contracts/projects.contract';
 import { createApp } from './app.ts';
 import { createFactoryCore, createTransport } from './bootstrap/transport.ts';
 import { createCellHomes } from './application/services/cells/cell-homes.ts';
@@ -38,6 +39,19 @@ export const createEmbeddedFactory = ({
     dbPath: ':memory:',
     readRepo,
   });
+  if (store.getProject(DEFAULT_PROJECT_ID) === undefined) {
+    const at = new Date(context.clock.now()).toISOString();
+    store.createProject({
+      id: DEFAULT_PROJECT_ID,
+      name: DEFAULT_PROJECT_ID,
+      adapter: 'git-forge',
+      rootPath: '__embedded__',
+      maxCells: 1,
+      configJson: null,
+      createdAt: at,
+      updatedAt: at,
+    });
+  }
   const token = randomBytes(ID_BYTES).toString('hex');
   const cliToken = randomBytes(ID_BYTES).toString('hex');
   const app = createApp(

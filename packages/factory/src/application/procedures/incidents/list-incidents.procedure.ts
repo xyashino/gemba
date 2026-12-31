@@ -8,7 +8,7 @@ export const listIncidentsProcedure = cliProcedure({
 })({
   handler: ({ query }, ctx) => {
     const matching = ctx.store
-      .listIncidents()
+      .listIncidents(query.projectId)
       .filter(
         (incident) =>
           (query.openOnly !== true || incident.resolvedAt === null) &&

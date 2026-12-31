@@ -172,12 +172,14 @@ export const shutdownContract = {
 } satisfies ZodContract;
 
 export const statsQuerySchema = z.object({
+  projectId: z.string().min(1).optional(),
   line: z.string().min(1).optional(),
   since: z.string().min(1).optional(),
 });
 
 export const statsBodySchema = z.object({
   filters: z.object({
+    projectId: z.string().min(1).nullable().default(null),
     line: z.string().nullable(),
     since: z.string().nullable(),
     sinceIso: z.string().nullable(),
@@ -197,6 +199,7 @@ export const statsContract = {
 } satisfies ZodContract;
 
 export const snapshotQuerySchema = z.object({
+  projectId: z.string().min(1).optional(),
   sinceSeq: z
     .union([
       z.number().int().min(0),

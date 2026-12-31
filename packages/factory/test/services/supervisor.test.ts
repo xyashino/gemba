@@ -108,6 +108,7 @@ const createHarness = () => {
     const order = {
       id: context.newId('ord'),
       slug,
+      projectId: 'default',
       title: slug,
       body: 'body',
       line: 'standard',
@@ -131,6 +132,7 @@ const createHarness = () => {
     };
     const step = {
       id: context.newId('stp'),
+      projectId: 'default',
       orderId: order.id,
       stationId: 'build',
       status: 'running' as const,
@@ -143,6 +145,7 @@ const createHarness = () => {
     };
     const job = {
       id: context.newId('job'),
+      projectId: 'default',
       orderId: order.id,
       stepId: step.id,
       cellId,

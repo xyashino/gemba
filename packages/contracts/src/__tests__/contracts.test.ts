@@ -23,6 +23,21 @@ import {
   workOrderSchema,
 } from '../orders.contract.ts';
 import type { WorkOrder } from '../orders.contract.ts';
+import {
+  PROJECT_ADAPTERS,
+  createProjectContract,
+  createProjectInputSchema,
+  deleteProjectContract,
+  getProjectContract,
+  listProjectsOutputSchema,
+  projectSchema,
+} from '../projects.contract.ts';
+import type {
+  CreateProjectInput,
+  ListProjectsOutput,
+  Project,
+  ProjectAdapter,
+} from '../projects.contract.ts';
 
 const SAMPLE_ORDER = {
   id: 'ord-1',
@@ -246,6 +261,7 @@ describe('stats contract', () => {
 
     const payload: StatsBody = {
       filters: {
+        projectId: null,
         line: 'fast',
         since: '7d',
         sinceIso: '2026-12-13T10:00:00.000Z',
@@ -520,5 +536,54 @@ describe('snapshot contract', () => {
       message: 'bad query',
     });
     expect(invalid.ok).toBe(true);
+  });
+
+  it('validates projects registry contract and public TypeScript types', () => {
+    expect(PROJECT_ADAPTERS).toEqual(['git-forge', 'dir']);
+
+    const input = createProjectInputSchema.parse({
+      name: 'genba',
+      rootPath: '/srv/genba',
+    });
+    expect(input.adapter).toBe('git-forge');
+    expect(input.maxCells).toBe(1);
+    expect(input.configJson).toBeNull();
+    expectTypeOf(input).toEqualTypeOf<CreateProjectInput>();
+    expectTypeOf(input.adapter).toEqualTypeOf<ProjectAdapter>();
+
+    const project = projectSchema.parse({
+      id: 'proj-1',
+      name: 'genba',
+      adapter: 'dir',
+      rootPath: '/srv/genba',
+      maxCells: 2,
+      configJson: { key: 'value' },
+      createdAt: '2026-12-30T10:00:00.000Z',
+      updatedAt: '2026-12-30T10:00:00.000Z',
+    });
+    expectTypeOf(project).toEqualTypeOf<Project>();
+
+    const listOut = listProjectsOutputSchema.parse({
+      code: 200,
+      items: [project],
+    });
+    expectTypeOf(listOut).toEqualTypeOf<ListProjectsOutput>();
+
+    expect(
+      createProjectContract.out[201].parse({ code: 201, project }).project.id,
+    ).toBe('proj-1');
+    expect(
+      getProjectContract.out[404].safeParse({
+        code: 404,
+        type: 'not_found',
+        message: 'missing',
+      }).success,
+    ).toBe(true);
+    expect(deleteProjectContract.in.query.parse({ force: 'true' }).force).toBe(
+      true,
+    );
+    expect(deleteProjectContract.in.query.parse({ force: 'false' }).force).toBe(
+      false,
+    );
   });
 });

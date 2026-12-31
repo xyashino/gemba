@@ -161,6 +161,7 @@ const orderOf = (
   prNumber: number | null,
 ): WorkOrder => ({
   id: `ord-${slug}`,
+  projectId: 'default',
   slug,
   title: `Task ${slug}`,
   body: 'body',

@@ -16,7 +16,7 @@ export const cancelQueuedDescendants = (
   order: StoredOrder,
 ): void => {
   for (const descendant of descendantsOf(
-    context.store.listOrders(),
+    context.store.listOrders(order.projectId),
     order.slug,
   )) {
     if (descendant.status !== 'queued') continue;

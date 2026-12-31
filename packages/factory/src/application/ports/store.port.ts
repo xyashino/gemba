@@ -5,6 +5,7 @@ import type {
   OrderStep,
   WorkOrder,
 } from '@repo/contracts/orders.contract';
+import type { Project } from '@repo/contracts/projects.contract';
 import type { FactoryEvent } from '../core/context.ts';
 
 export type StoredOrder = WorkOrder & { resetWorktree: boolean };
@@ -30,23 +31,29 @@ export type NewEvent = Omit<StoredEvent, 'seq'>;
 export type StorePort = {
   /** all-or-nothing: a throw rolls back every write made inside */
   transaction<T>(work: () => T): T;
-  listOrders(): StoredOrder[];
+  createProject(project: Project): void;
+  getProject(id: string): Project | undefined;
+  findProjectByRoot(rootPath: string): Project | undefined;
+  findProjectByName(name: string): Project | undefined;
+  listProjects(): Project[];
+  deleteProject(id: string): boolean;
+  listOrders(projectId?: string): StoredOrder[];
   /** by id or slug */
-  findOrder(key: string): StoredOrder | undefined;
+  findOrder(key: string, projectId?: string): StoredOrder | undefined;
   insertOrder(order: StoredOrder, steps: readonly StoredStep[]): void;
   updateOrder(id: string, patch: Partial<StoredOrder>): void;
   stepsOf(orderId: string): StoredStep[];
-  listSteps(): StoredStep[];
+  listSteps(projectId?: string): StoredStep[];
   insertStep(step: StoredStep): void;
   updateStep(id: string, patch: Partial<StoredStep>): void;
   jobsOf(orderId: string): StoredJob[];
-  listJobs(): StoredJob[];
-  activeJobs(): StoredJob[];
+  listJobs(projectId?: string): StoredJob[];
+  activeJobs(projectId?: string): StoredJob[];
   findJob(id: string): StoredJob | undefined;
   insertJob(job: StoredJob): void;
   updateJob(id: string, patch: Partial<StoredJob>): void;
   /** oldest first */
-  listIncidents(): Incident[];
+  listIncidents(projectId?: string): Incident[];
   findIncident(id: string): Incident | undefined;
   /** the order's newest unresolved incident */
   openIncidentOf(orderId: string): Incident | undefined;

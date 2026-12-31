@@ -35,6 +35,12 @@ export class NotFound extends BaseError {
   }
 }
 
+export class Conflict extends BaseError {
+  constructor(message: string) {
+    super(409, 'conflict', message);
+  }
+}
+
 export class InvalidState extends BaseError {
   constructor(message: string) {
     super(409, 'invalid_state', message);

@@ -95,6 +95,7 @@ const assignmentOf = (
 ): JobAssignment => ({
   job: {
     id: `job-build-${attempt}`,
+    projectId: 'default',
     orderId: 'order-1',
     stepId: 'step-build',
     cellId: 'cell_1',
@@ -113,6 +114,7 @@ const assignmentOf = (
   },
   order: {
     id: 'order-1',
+    projectId: 'default',
     slug: 'blocked-test',
     title: 'Blocked test',
     body: 'Verify blocked handling',

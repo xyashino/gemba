@@ -63,6 +63,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
 
 const makeOrder = (slug: string, createdAt: string): OrderSummary => ({
   id: `id-${slug}`,
+  projectId: 'default',
   slug,
   title: slug,
   body: 'body',

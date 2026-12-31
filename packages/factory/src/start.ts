@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { DEFAULT_PROJECT_ID } from '@repo/contracts/projects.contract';
 import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import { createPidFile } from '@repo/os-kit/fs/pid-file';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
@@ -76,6 +77,28 @@ export const startFactory = async ({
       return existsSync(full) ? readFileSync(full, 'utf8') : undefined;
     },
   });
+  if (context.store.findProjectByRoot(root) === undefined) {
+    const at = new Date(context.clock.now()).toISOString();
+    const id =
+      context.store.getProject(DEFAULT_PROJECT_ID) === undefined
+        ? DEFAULT_PROJECT_ID
+        : context.newId('proj');
+    const baseName = basename(root) || id;
+    const name =
+      context.store.findProjectByName(baseName) === undefined
+        ? baseName
+        : `${baseName}-${id}`;
+    context.store.createProject({
+      id,
+      name,
+      adapter: 'git-forge',
+      rootPath: root,
+      maxCells: 1,
+      configJson: null,
+      createdAt: at,
+      updatedAt: at,
+    });
+  }
   const cliToken = newToken();
   const stopped = Promise.withResolvers<void>();
   let stopHook: (() => void) | undefined;

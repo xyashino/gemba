@@ -19,15 +19,17 @@ export type FactoryClientOptions = {
 
 export type QueryValue = string | number | boolean | undefined;
 
+export type HttpMethod = 'GET' | 'POST' | 'DELETE';
+
 export type Transport = {
   send(
-    method: 'GET' | 'POST',
+    method: HttpMethod,
     path: string,
     signal: AbortSignal,
     body?: unknown,
   ): Promise<Response>;
   request<T>(
-    method: 'GET' | 'POST',
+    method: HttpMethod,
     path: string,
     schema: z.ZodType<T>,
     body?: unknown,
@@ -50,7 +52,7 @@ export const createTransport = ({
   timeoutMs = DEFAULT_TIMEOUT_MS,
 }: FactoryClientOptions): Transport => {
   const send = async (
-    method: 'GET' | 'POST',
+    method: HttpMethod,
     path: string,
     signal: AbortSignal,
     body?: unknown,
@@ -85,7 +87,7 @@ export const createTransport = ({
   return {
     send,
     request: async <T>(
-      method: 'GET' | 'POST',
+      method: HttpMethod,
       path: string,
       schema: z.ZodType<T>,
       body?: unknown,

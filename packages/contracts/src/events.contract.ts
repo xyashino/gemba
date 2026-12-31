@@ -13,6 +13,7 @@ export const factoryEventTypeSchema = z.enum([
 export const factoryEventSchema = z.object({
   type: factoryEventTypeSchema,
   at: z.string().min(1),
+  projectId: z.string().min(1).optional(),
   factoryId: z.string().min(1).optional(),
   order: z.string().optional(),
   station: z.string().optional(),

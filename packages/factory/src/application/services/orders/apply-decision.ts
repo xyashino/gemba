@@ -5,9 +5,10 @@ import { nowOf } from '#application/core/context.ts';
 
 const applySteps = (
   context: FactoryContext,
-  orderId: string,
+  order: StoredOrder,
   changes: Decision['steps'],
 ): void => {
+  const orderId = order.id;
   for (const { stationId, ...patch } of changes) {
     const step = context.store
       .stepsOf(orderId)
@@ -20,6 +21,7 @@ const applySteps = (
     }
     context.store.insertStep({
       id: context.newId('step'),
+      projectId: order.projectId,
       orderId,
       stationId,
       status: patch.status ?? 'pending',
@@ -52,6 +54,7 @@ const applyIncident = (
     }
     context.store.insertIncident({
       id: context.newId('inc'),
+      projectId: order.projectId,
       orderId: order.id,
       stepId,
       reason: draft.reason,
@@ -67,6 +70,7 @@ const applyIncident = (
     context.publish({
       type: 'incident',
       at,
+      projectId: order.projectId,
       order: order.slug,
       station: draft.stationId,
       status: draft.reason,
@@ -87,6 +91,7 @@ const applyIncident = (
   context.publish({
     type: 'incident',
     at,
+    projectId: order.projectId,
     order: order.slug,
     status: change.resolution ?? change.triageOwner,
     detail: warning ?? change.draftPrUrl ?? undefined,
@@ -100,7 +105,7 @@ export const applyDecision = (
   decision: Decision,
 ): void => {
   const at = nowOf(context);
-  applySteps(context, order.id, decision.steps);
+  applySteps(context, order, decision.steps);
   applyIncident(context, order, decision);
   const status = decision.orderStatus ?? order.status;
   context.store.updateOrder(order.id, {
@@ -120,6 +125,7 @@ export const applyDecision = (
     context.publish({
       type: 'order',
       at,
+      projectId: order.projectId,
       order: order.slug,
       status,
       detail: decision.delivered?.prUrl ?? undefined,

@@ -15,6 +15,7 @@ import type {
   Evidence,
   OrderRunOptions,
 } from '@repo/contracts/orders.contract';
+import { PROJECT_ADAPTERS } from '@repo/contracts/projects.contract';
 import {
   index,
   integer,
@@ -24,10 +25,33 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
+export const projects = sqliteTable(
+  'projects',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    adapter: text('adapter', { enum: PROJECT_ADAPTERS }).notNull(),
+    rootPath: text('root_path').notNull(),
+    maxCells: integer('max_cells').notNull().default(1),
+    configJson: text('config_json', { mode: 'json' }).$type<
+      Record<string, unknown>
+    >(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('projects_name_unique').on(table.name),
+    uniqueIndex('projects_root_path_unique').on(table.rootPath),
+  ],
+);
+
 export const orders = sqliteTable(
   'orders',
   {
     id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
     slug: text('slug').notNull(),
     title: text('title').notNull(),
     body: text('body').notNull(),
@@ -53,7 +77,8 @@ export const orders = sqliteTable(
     runOptions: text('run_options', { mode: 'json' }).$type<OrderRunOptions>(),
   },
   (table) => [
-    uniqueIndex('orders_slug_unique').on(table.slug),
+    uniqueIndex('orders_project_slug_unique').on(table.projectId, table.slug),
+    index('orders_project_index').on(table.projectId),
     index('orders_status_index').on(table.status),
   ],
 );
@@ -62,6 +87,9 @@ export const orderSteps = sqliteTable(
   'order_steps',
   {
     id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
     orderId: text('order_id')
       .notNull()
       .references(() => orders.id, { onDelete: 'cascade' }),
@@ -74,13 +102,19 @@ export const orderSteps = sqliteTable(
     startedAt: text('started_at'),
     finishedAt: text('finished_at'),
   },
-  (table) => [index('order_steps_order_index').on(table.orderId)],
+  (table) => [
+    index('order_steps_order_index').on(table.orderId),
+    index('order_steps_project_index').on(table.projectId),
+  ],
 );
 
 export const jobs = sqliteTable(
   'jobs',
   {
     id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
     orderId: text('order_id')
       .notNull()
       .references(() => orders.id, { onDelete: 'cascade' }),
@@ -104,6 +138,7 @@ export const jobs = sqliteTable(
   },
   (table) => [
     index('jobs_order_index').on(table.orderId),
+    index('jobs_project_index').on(table.projectId),
     index('jobs_started_index').on(table.startedAt),
   ],
 );
@@ -112,6 +147,9 @@ export const incidents = sqliteTable(
   'incidents',
   {
     id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
     orderId: text('order_id')
       .notNull()
       .references(() => orders.id, { onDelete: 'cascade' }),
@@ -128,7 +166,10 @@ export const incidents = sqliteTable(
     createdAt: text('created_at').notNull(),
     resolvedAt: text('resolved_at'),
   },
-  (table) => [index('incidents_order_index').on(table.orderId)],
+  (table) => [
+    index('incidents_order_index').on(table.orderId),
+    index('incidents_project_index').on(table.projectId),
+  ],
 );
 
 export const events = sqliteTable(
@@ -145,4 +186,4 @@ export const events = sqliteTable(
   (table) => [uniqueIndex('events_id_unique').on(table.id)],
 );
 
-export const schema = { orders, orderSteps, jobs, incidents, events };
+export const schema = { projects, orders, orderSteps, jobs, incidents, events };

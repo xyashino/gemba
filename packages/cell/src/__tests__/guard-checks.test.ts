@@ -83,6 +83,7 @@ const fakeGit = (overrides: Partial<GitPort> = {}): GitPort => {
 const assignmentOf = (): JobAssignment => ({
   job: {
     id: 'job-1',
+    projectId: 'default',
     orderId: 'order-1',
     stepId: 'step-build',
     cellId: 'cell_1',
@@ -101,6 +102,7 @@ const assignmentOf = (): JobAssignment => ({
   },
   order: {
     id: 'order-1',
+    projectId: 'default',
     slug: 'fast-guard',
     title: 'Fast guards',
     body: 'Add guard checks',
