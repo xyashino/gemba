@@ -41,6 +41,15 @@ export const guardedForge = (forge: ForgePort): ForgePort => ({
     return forge.commentIssue(cwd, issueNumber, body);
   },
   setIssueLabels: (spec) => forge.setIssueLabels(spec),
+  listPrs: (cwd, options) => forge.listPrs(cwd, options),
+  closePr: async (cwd, prNumber, options) => {
+    if (options?.comment) {
+      refuse(findSecrets('PR close comment', options.comment));
+    }
+    return forge.closePr(cwd, prNumber, options);
+  },
+  setPrDraft: (cwd, prNumber, isDraft) =>
+    forge.setPrDraft(cwd, prNumber, isDraft),
   getPrStatus: (cwd, prNumber) => forge.getPrStatus(cwd, prNumber),
   getPrInfo: (cwd, prNumber) => forge.getPrInfo(cwd, prNumber),
   getPrDetails: (cwd, prNumber) => forge.getPrDetails(cwd, prNumber),

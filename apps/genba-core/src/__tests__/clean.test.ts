@@ -172,6 +172,13 @@ const depsOf = (
       },
       setIssueLabels: async () => [],
       checkAuth: async () => true,
+      listPrs: async () => [],
+      closePr: async () => {
+        throw new Error('not used by clean');
+      },
+      setPrDraft: async () => {
+        throw new Error('not used by clean');
+      },
       getPrStatus: async (_cwd, prNumber) => prStates[prNumber] ?? 'open',
       getPrInfo: async () => {
         throw new Error('not used by clean');

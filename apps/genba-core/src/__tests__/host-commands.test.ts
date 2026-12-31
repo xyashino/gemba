@@ -263,6 +263,13 @@ const depsOf = (
       setIssueLabels: async () => {
         throw new Error('unused');
       },
+      listPrs: async () => [],
+      closePr: async () => {
+        throw new Error('unused');
+      },
+      setPrDraft: async () => {
+        throw new Error('unused');
+      },
       getPrStatus: async () => {
         throw new Error('unused');
       },

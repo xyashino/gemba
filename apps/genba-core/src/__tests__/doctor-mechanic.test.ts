@@ -93,6 +93,13 @@ const depsOf = (repo: string, installed: string[]): CliDeps => {
       setIssueLabels: async () => {
         throw new Error('not used by doctor');
       },
+      listPrs: async () => [],
+      closePr: async () => {
+        throw new Error('not used by doctor');
+      },
+      setPrDraft: async () => {
+        throw new Error('not used by doctor');
+      },
       getPrStatus: async () => {
         throw new Error('not used by doctor');
       },

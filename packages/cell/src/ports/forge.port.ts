@@ -2,9 +2,12 @@ import { ForgeError } from '@repo/forge/types';
 import type {
   CreateIssueSpec,
   ForgeIssue,
+  ForgePrSummary,
   IssueLabel,
   IssueState,
   ListIssuesOptions,
+  ListPrsOptions,
+  PrCloseOptions,
   PrDetails,
   PrFileStat,
   PrInfo,
@@ -59,6 +62,13 @@ export type ForgePort = {
   closeIssue(cwd: string, issueNumber: number): Promise<void>;
   commentIssue(cwd: string, issueNumber: number, body: string): Promise<void>;
   setIssueLabels(spec: SetIssueLabelsSpec): Promise<string[]>;
+  listPrs(cwd: string, options?: ListPrsOptions): Promise<ForgePrSummary[]>;
+  closePr(
+    cwd: string,
+    prNumber: number,
+    options?: PrCloseOptions,
+  ): Promise<void>;
+  setPrDraft(cwd: string, prNumber: number, isDraft: boolean): Promise<void>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
   getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;
@@ -75,8 +85,11 @@ export { ForgeError };
 export type {
   CreateIssueSpec,
   ForgeIssue,
+  ForgePrSummary,
   IssueState,
   ListIssuesOptions,
+  ListPrsOptions,
+  PrCloseOptions,
   PrDetails,
   PrFileStat,
   PrInfo,

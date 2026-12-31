@@ -83,6 +83,20 @@ export const createForge = ({
     },
     setIssueLabels: async (spec) =>
       (await remoteAt(spec.cwd)).setIssueLabels(spec),
+    listPrs: async (cwd, options) =>
+      (await remoteAt(cwd)).listPrs(cwd, options),
+    closePr: async (cwd, prNumber, options) => {
+      await config.beforePublish?.({
+        cwd,
+        prNumber,
+        ...(options?.comment === undefined ? {} : { comment: options.comment }),
+      });
+      return (await remoteAt(cwd)).closePr(cwd, prNumber, options);
+    },
+    setPrDraft: async (cwd, prNumber, isDraft) => {
+      await config.beforePublish?.({ cwd, prNumber, isDraft });
+      return (await remoteAt(cwd)).setPrDraft(cwd, prNumber, isDraft);
+    },
     getPrStatus: async (cwd, prNumber) =>
       (await remoteAt(cwd)).getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>
