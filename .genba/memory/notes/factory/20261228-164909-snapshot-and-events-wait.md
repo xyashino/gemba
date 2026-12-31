@@ -6,20 +6,12 @@ paths:
   - packages/factory/src/application/ports/store.port.ts
   - packages/factory/src/adapters/sqlite/store.ts
   - packages/factory/src/application/procedures/factory/health.procedure.ts
-  - packages/cell/src/ports/loopback-api.port.ts
-  - packages/cell/src/adapters/http/loopback-api.ts
-  - apps/genba/src/cli/commands/snapshot.ts
-  - apps/genba/src/cli/commands/events.ts
   - apps/genba/src/cli/commands-registry.ts
 sources:
   - packages/contracts/src/factory.contract.ts
   - packages/factory/src/application/ports/store.port.ts
   - packages/factory/src/adapters/sqlite/store.ts
   - packages/factory/src/application/procedures/factory/health.procedure.ts
-  - packages/cell/src/ports/loopback-api.port.ts
-  - packages/cell/src/adapters/http/loopback-api.ts
-  - apps/genba/src/cli/commands/snapshot.ts
-  - apps/genba/src/cli/commands/events.ts
   - apps/genba/src/cli/commands-registry.ts
   - .genba/memory/decisions/20261228-163336-genba-add-snapshot-and-events-wait.md
 verifiedAt: 1e990de

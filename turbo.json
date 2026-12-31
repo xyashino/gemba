@@ -38,6 +38,9 @@
     "test": {
       "dependsOn": ["^build"]
     },
+    "@repo/genba-herdr#test": {
+      "dependsOn": ["^build", "build"]
+    },
     "test:e2e": {
       "dependsOn": ["build"]
     },

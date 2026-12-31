@@ -12,6 +12,13 @@ export default defineConfig({
   extends: [baseConfig],
   overrides: [
     {
+      files: ['src/**/*.ts'],
+      rules: forbid(
+        ['@repo/genba-herdr', '@repo/genba-herdr/**'],
+        'genba core must stay headless and never import genba-herdr',
+      ),
+    },
+    {
       files: ['src/domain/**/*.ts'],
       rules: forbid(
         [

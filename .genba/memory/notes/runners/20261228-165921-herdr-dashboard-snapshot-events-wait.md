@@ -2,20 +2,18 @@
 title: herdr dashboard snapshot and events wait pitfalls
 summary: Live-event refresh must omit --since-seq after bumping lastEventSeq; targetGeneration guards stale async results across target switches
 paths:
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/configuration/constraints.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/actions/events-loop.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/actions/refresh.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/facade.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/mappers.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/repository.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/main.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/configuration/constraints.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/refresh.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
 sources:
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/actions/events-loop.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/actions/refresh.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/facade.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/mappers.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/repository.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/main.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/refresh.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
   - .genba/memory/decisions/20261228-165140-runners-add-dashboard-snapshot-loop.md
 verifiedAt: bb364d3
 ---

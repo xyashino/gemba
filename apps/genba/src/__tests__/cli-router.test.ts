@@ -54,7 +54,7 @@ describe('cli router', () => {
     expect(help).toContain('Orders:');
     expect(help).toContain('PRs:');
     expect(help).toContain('Incidents:');
-    expect(help).toContain('Tunnel / Herdr / Memory:');
+    expect(help).toContain('Tunnel / Memory:');
     expect(help).toContain('doctor [--test-pr] [--fix] [--dry-run] [--json]');
     expect(help).toContain('order list');
     expect(help).toContain('order show <slug> [--json]');
@@ -149,8 +149,7 @@ describe('cli router', () => {
     ['pr', 'merge', 'a', '--unknown'],
     ['pr', 'rebase', 'a', 'b'],
     ['pr', 'rebase', '--unknown'],
-    ['herdr', 'install-mod', 'extra'],
-    ['herdr', 'install-mod', '--unknown'],
+    ['herdr', 'install-mod'],
     ['__endpoint', 'extra'],
     ['__endpoint', '--unknown'],
   ])('rejects invalid or removed command %s %s', async (...argv) => {

@@ -4,15 +4,15 @@ summary: herdr exec() has no streaming callback, so dashboard Live tab polls wat
 paths:
   - apps/genba/src/cli/commands/watch-full.ts
   - apps/genba/src/cli/commands-registry.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/repository.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/mappers.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/main.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
 sources:
   - apps/genba/src/cli/commands/watch-full.ts
   - apps/genba/src/cli/commands-registry.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/repository.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/mappers.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/main.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
   - .genba/memory/decisions/20261228-112200-genba-add-dashboard-live-activity.md
 verifiedAt: 91dca9a
 ---

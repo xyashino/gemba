@@ -26,12 +26,31 @@
         "@repo/contracts": "workspace:*",
         "@repo/factory": "workspace:*",
         "@repo/factory-client": "workspace:*",
-        "@repo/herdr-genba-mod": "workspace:*",
         "@repo/line": "workspace:*",
         "@repo/os-kit": "workspace:*",
         "@repo/runners": "workspace:*",
         "yaml": "catalog:",
         "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@repo/oxlint-config": "workspace:*",
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "oxlint": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "apps/genba-herdr": {
+      "name": "@repo/genba-herdr",
+      "version": "0.1.0",
+      "bin": {
+        "genba-herdr": "./src/bin.ts",
+      },
+      "dependencies": {
+        "@repo/factory-client": "workspace:*",
+        "@repo/os-kit": "workspace:*",
       },
       "devDependencies": {
         "@repo/oxlint-config": "workspace:*",
@@ -158,22 +177,6 @@
       "dependencies": {
         "@repo/os-kit": "workspace:*",
         "zod": "catalog:",
-      },
-      "devDependencies": {
-        "@repo/oxlint-config": "workspace:*",
-        "@repo/typescript-config": "workspace:*",
-        "@types/bun": "catalog:",
-        "@types/node": "catalog:",
-        "oxlint": "catalog:",
-        "typescript": "catalog:",
-        "vitest": "catalog:",
-      },
-    },
-    "packages/herdr-genba-mod": {
-      "name": "@repo/herdr-genba-mod",
-      "version": "0.1.0",
-      "dependencies": {
-        "@repo/factory-client": "workspace:*",
       },
       "devDependencies": {
         "@repo/oxlint-config": "workspace:*",
@@ -397,7 +400,7 @@
 
     "@repo/genba": ["@repo/genba@workspace:apps/genba"],
 
-    "@repo/herdr-genba-mod": ["@repo/herdr-genba-mod@workspace:packages/herdr-genba-mod"],
+    "@repo/genba-herdr": ["@repo/genba-herdr@workspace:apps/genba-herdr"],
 
     "@repo/line": ["@repo/line@workspace:packages/line"],
 

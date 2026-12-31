@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { writeTextFile } from '@repo/os-kit/fs/write-text';
+import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import {
   AUTO_RENAME_MOD_FILES,
   AUTO_RENAME_MOD_NAME,
@@ -12,11 +14,9 @@ import {
   SIDEBAR_MOD_NAME,
   TABS_MOD_FILES,
   TABS_MOD_NAME,
-} from '@repo/herdr-genba-mod/mods';
-import { writeTextFile } from '@repo/os-kit/fs/write-text';
-import { EXIT } from '#domain/exit-codes.ts';
-import type { CliDeps } from '../context.ts';
-import { CliError } from '../context.ts';
+} from '../mods.ts';
+
+export const EXIT = { ok: 0, refused: 1, argument: 2 } as const;
 
 const DEFAULT_LAYOUT = 'genba';
 const BASE_LAYOUT = 'main';
@@ -28,6 +28,23 @@ const LAYOUT_BLOCK = {
   type: 'block',
   size: { px: 0 },
   content: { mod: AUTO_RENAME_MOD_NAME },
+};
+
+export class CliError extends Error {
+  readonly code: number;
+
+  constructor(message: string, code: number = EXIT.refused) {
+    super(message);
+    this.name = 'CliError';
+    this.code = code;
+  }
+}
+
+export type InstallModDeps = {
+  cwd: string;
+  process: Pick<ProcessPort, 'run'>;
+  out: (text: string) => void;
+  err: (text: string) => void;
 };
 
 export type HerdrModCheckResult =
@@ -68,7 +85,7 @@ export type HerdrInstallModResult = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const appHomeOf = (deps: CliDeps, home?: string): string => {
+const appHomeOf = (deps: InstallModDeps, home?: string): string => {
   if (home !== undefined && home.length > 0) {
     return resolve(deps.cwd, home);
   }
@@ -167,7 +184,7 @@ const syncModFiles = async (
 };
 
 const runHerdrCheck = async (
-  deps: CliDeps,
+  deps: InstallModDeps,
   modDir: string,
 ): Promise<HerdrModCheckResult> => {
   let result: { exitCode: number; stdout: string; stderr: string };
@@ -277,7 +294,7 @@ const syncSharedLayout = async (
 };
 
 export const runHerdrInstallMod = async (
-  deps: CliDeps,
+  deps: InstallModDeps,
   options: HerdrInstallModOptions,
 ): Promise<number> => {
   const appHome = appHomeOf(deps, options.home);

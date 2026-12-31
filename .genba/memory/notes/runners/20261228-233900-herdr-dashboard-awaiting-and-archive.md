@@ -2,23 +2,21 @@
 title: herdr dashboard awaiting column and delivered archive invariants
 summary: Keep state.inbox loaded after Inbox tab removal; archive delivered orders in localStorage without changing order.status
 paths:
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/configuration/constraints.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/facade.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/store.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/domain/board.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/archived-storage.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/queue-view.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/history-view.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/tabs.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/configuration/constraints.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/store.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/domain/board.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue-view.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/history-view.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/tabs.ts
 sources:
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/domain/board.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/core/facade.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/archived-storage.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/queue-view.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/history-view.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/presentation/tabs.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/domain/board.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue-view.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/history-view.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/presentation/tabs.ts
   - packages/factory/src/application/procedures/orders/sync-prs.procedure.ts
-  - .genba/memory/decisions/20261228-233524-runners-move-awaiting-archive-delivered.md
+  - .genba/memory/decisions/20261229-104912-genba-fix-delivered-open-pr-sync.md
 verifiedAt: a2b3c2d
 ---
 

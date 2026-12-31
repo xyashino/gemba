@@ -2,14 +2,14 @@
 title: herdr-app auto-rename mod installer
 summary: genba herdr install-mod installs a local 0px mod to rename remote hc spaces and tabs
 paths:
-  - apps/genba/src/cli/commands/herdr.ts
+  - apps/genba-herdr/src/cli/install-mod.ts
   - apps/genba/src/cli/commands-registry.ts
-  - apps/genba/src/__tests__/herdr-install-mod.test.ts
+  - apps/genba-herdr/src/__tests__/install-mod.test.ts
   - turbo.json
 sources:
-  - apps/genba/src/cli/commands/herdr.ts
+  - apps/genba-herdr/src/cli/install-mod.ts
   - apps/genba/src/cli/commands-registry.ts
-  - apps/genba/src/__tests__/herdr-install-mod.test.ts
+  - apps/genba-herdr/src/__tests__/install-mod.test.ts
   - turbo.json
   - .genba/memory/decisions/20261227-210900-genba-add-herdr-install-mod.md
 verifiedAt: 48b25af
@@ -19,7 +19,7 @@ verifiedAt: 48b25af
 
 Complements best-effort local CLI renames in [herdr-app unnamed auto-adopted spaces and tabs](./herdr-app-space-tab-rename.md). On remote `hc` machines without a connected `herdr-app` window, spaces and tabs stay unnamed until a local mod reads terminal labels.
 
-In `apps/genba/src/cli/commands/herdr.ts`:
+In `apps/genba-herdr/src/cli/install-mod.ts`:
 
 - `genba herdr install-mod [--home <dir>] [--layout <name>] [--dry-run] [--json]` resolves app home in order: `--home`, `HERDR_APP_HOME` (declared in `turbo.json` `globalEnv`), then `~/.config/herdr-app`. Missing home exits non-zero.
 - `mod.json` and `main.js` live as embedded string constants so `bun build --compile` bundles them inside the single binary.

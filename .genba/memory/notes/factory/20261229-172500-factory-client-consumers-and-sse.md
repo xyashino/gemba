@@ -6,19 +6,18 @@ sources:
   - packages/cell/src/runtime/deps.ts
   - packages/cell/src/runtime/main.ts
   - apps/genba/src/cli/daemon-link.ts
-  - apps/genba/src/cli/commands/snapshot.ts
   - apps/genba/src/cli/services/factory-queries.ts
   - apps/genba/src/standalone/local-api.ts
   - apps/genba/src/standalone/main.ts
   - apps/genba/src/__tests__/update.test.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/genba-client.ts
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/__tests__/genba-client.test.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/__tests__/genba-client.test.ts
   - .genba/memory/decisions/20261229-171752-repo-migrate-factory-client.md
 paths:
   - packages/cell/src/runtime/**
   - apps/genba/src/cli/**
   - apps/genba/src/standalone/**
-  - packages/herdr-genba-mod/src/modules/genba-dashboard/integration/genba-client.ts
+  - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
 verifiedAt: 1ef306f
 ---
 

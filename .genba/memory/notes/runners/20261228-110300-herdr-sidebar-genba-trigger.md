@@ -2,13 +2,13 @@
 title: herdr sidebar Genba trigger and probe PATH fallback
 summary: Top-level trigger stays visible across rail modes and genba-probe falls back to ~/.local/bin/genba for minimal daemon PATH
 paths:
-  - packages/herdr-genba-mod/src/modules/sheet-side-genba/**
+  - apps/genba-herdr/src/modules/sheet-side-genba/**
 sources:
-  - packages/herdr-genba-mod/src/modules/sheet-side-genba/core/genba-probe.ts
-  - packages/herdr-genba-mod/src/modules/sheet-side-genba/domain/genba-spaces.ts
-  - packages/herdr-genba-mod/src/modules/sheet-side-genba/presentation/genba-trigger.ts
-  - packages/herdr-genba-mod/src/modules/sheet-side-genba/upstream/main.ts
-  - packages/herdr-genba-mod/src/modules/sheet-side-genba/upstream/spaces.ts
+  - apps/genba-herdr/src/modules/sheet-side-genba/core/genba-probe.ts
+  - apps/genba-herdr/src/modules/sheet-side-genba/domain/genba-spaces.ts
+  - apps/genba-herdr/src/modules/sheet-side-genba/presentation/genba-trigger.ts
+  - apps/genba-herdr/src/modules/sheet-side-genba/upstream/main.ts
+  - apps/genba-herdr/src/modules/sheet-side-genba/upstream/spaces.ts
   - .genba/memory/decisions/20261228-105936-genba-pin-sidebar-dashboard-trigger.md
 verifiedAt: 4e9b25e
 ---
