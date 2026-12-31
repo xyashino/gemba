@@ -12,7 +12,7 @@ const ADAPTERS = {
 };
 
 const GENBA = {
-  group: ['@repo/genba', '@repo/genba/**'],
+  group: ['@repo/genba-core', '@repo/genba-core/**'],
   message: 'The factory never imports the app that hosts it.',
 };
 

@@ -539,7 +539,7 @@ describe.each(FORGES)('$binary forge', (forge) => {
       );
       expect(body).toContain('## Failure');
       expect(body).toContain('## Resume');
-      expect(body).toContain('genba incident resolve inc-7 <resolution>');
+      expect(body).toContain('gc incident resolve inc-7 <resolution>');
       expect(body).toContain('<!-- genba:andon:add-login -->');
     });
 
@@ -654,7 +654,7 @@ describe.each(FORGES)('$binary blocked handoff', (forge) => {
 
     const body = fake.read().issues[0]!.body;
     expect(body).toContain(
-      '`genba incident resolve inc-7 <resolution> --step quality-gate`',
+      '`gc incident resolve inc-7 <resolution> --step quality-gate`',
     );
     for (const resolution of INCIDENT_RESOLUTIONS) {
       expect(body).toContain(`\`${resolution}\``);
@@ -682,7 +682,7 @@ describe.each(FORGES)('$binary blocked handoff', (forge) => {
     });
 
     const body = fake.read().issues[0]!.body;
-    expect(body).not.toContain('genba incident resolve');
+    expect(body).not.toContain('gc incident resolve');
     expect(body).not.toContain('## Resume');
   });
 

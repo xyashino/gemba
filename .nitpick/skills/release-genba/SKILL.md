@@ -1,6 +1,6 @@
 ---
 name: release-genba
-description: "Cut a Genba GitHub Release from main by verifying preconditions, bumping apps/genba/package.json if needed, tagging v<version>, pushing, and verifying .github/workflows/release.yml assets. ONLY activate when the user explicitly asks (e.g. 'use release-genba', 'release genba', 'cut a release'). Never activate automatically."
+description: "Cut a Genba GitHub Release from main by verifying preconditions, bumping apps/genba-core/package.json if needed, tagging v<version>, pushing, and verifying .github/workflows/release.yml assets. ONLY activate when the user explicitly asks (e.g. 'use release-genba', 'release genba', 'cut a release'). Never activate automatically."
 ---
 
 # Release Genba
@@ -42,7 +42,7 @@ git log "$(git describe --tags --abbrev=0 --match 'v*')..HEAD" --oneline
 
 ## 2. Version selection
 
-- Read `version` from `apps/genba/package.json` (no leading `v`).
+- Read `version` from `apps/genba-core/package.json` (no leading `v`).
 - Suggest next semver from commits since latest `v*` tag:
   - `major`: breaking change (`!` or `BREAKING CHANGE`)
   - `minor`: new `feat`
@@ -59,8 +59,8 @@ If either prints a match, stop and pick another version.
 
 ## 3. Bump and tag
 
-- If `apps/genba/package.json` `version` differs from `<version>`:
-  1. Update `version` in `apps/genba/package.json` (no leading `v`).
+- If `apps/genba-core/package.json` `version` differs from `<version>`:
+  1. Update `version` in `apps/genba-core/package.json` (no leading `v`).
   2. Add one decision entry in `.genba/memory/decisions/` per `.agents/rules/decision-log.md`.
   3. Run `bun run nitpick:check` and `bun run ci:verify`. Fix any failure before proceeding.
   4. Confirm commit contents and target commit SHA with user.
@@ -82,7 +82,7 @@ git push origin main
 git push origin "v<version>"
 ```
 
-- Omit `git push origin main` if `apps/genba/package.json` was unchanged or merged via PR.
+- Omit `git push origin main` if `apps/genba-core/package.json` was unchanged or merged via PR.
 - Push triggers `.github/workflows/release.yml` on tag `v*`, which compiles 5 binaries, writes `SHA256SUMS`, and runs:
   `gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --verify-tag`
 
@@ -96,11 +96,11 @@ gh release view "v<version>"
 
 Confirm all 6 assets are attached to the release:
 
-- `genba-linux-x64`
-- `genba-linux-arm64`
-- `genba-darwin-arm64`
-- `genba-darwin-x64`
-- `genba-windows-x64.exe`
+- `gc-linux-x64`
+- `gc-linux-arm64`
+- `gc-darwin-arm64`
+- `gc-darwin-x64`
+- `gc-windows-x64.exe`
 - `SHA256SUMS`
 
 If `publish` fails after all `build` jobs succeed, report the failure and ask before running any manual recovery.

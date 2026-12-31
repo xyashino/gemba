@@ -11,7 +11,7 @@ paths:
   - packages/cell/src/runtime/station-deliver.ts
   - packages/cell/src/runtime/station-operator.ts
   - packages/cell/src/runtime/guard-validator.ts
-  - apps/genba/src/cli/services/doctor-probes.ts
+  - apps/genba-core/src/cli/services/doctor-probes.ts
 sources:
   - packages/line/src/memory.ts
   - packages/line/src/manifest.ts
@@ -22,7 +22,7 @@ sources:
   - packages/cell/src/runtime/station-deliver.ts
   - packages/cell/src/runtime/station-operator.ts
   - packages/cell/src/runtime/guard-validator.ts
-  - apps/genba/src/cli/services/doctor-probes.ts
+  - apps/genba-core/src/cli/services/doctor-probes.ts
   - .genba/memory/decisions/20261214-200833-genba-replace-dream-with-memory-flags.md
   - .genba/memory/decisions/20261219-231635-genba-run-kaizen-before-pr-create.md
   - .genba/memory/decisions/20261220-115847-genba-add-config-versioning.md

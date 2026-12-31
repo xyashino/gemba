@@ -2,14 +2,14 @@
 title: herdr dashboard live activity snapshot polling
 summary: herdr exec() has no streaming callback, so dashboard Live tab polls watch --once --limit --json every 3s
 paths:
-  - apps/genba/src/cli/commands/watch-full.ts
-  - apps/genba/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/commands/watch-full.ts
+  - apps/genba-core/src/cli/commands-registry.ts
   - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
   - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
   - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
 sources:
-  - apps/genba/src/cli/commands/watch-full.ts
-  - apps/genba/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/commands/watch-full.ts
+  - apps/genba-core/src/cli/commands-registry.ts
   - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
   - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
   - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts

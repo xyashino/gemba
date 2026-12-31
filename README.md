@@ -18,31 +18,33 @@ Windows x64 (PowerShell):
 irm https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.ps1 | iex
 ```
 
+> In Windows PowerShell, `gc` is a built-in alias for `Get-Content`. Invoke `gc.exe` directly or run `Remove-Item alias:gc` in your profile.
+
 Or build from a source checkout:
 
 ```sh
-bun install && bun run build   # compiles apps/genba/dist/genba
+bun install && bun run build   # compiles apps/genba-core/dist/gc
 node scripts/install.mjs       # copies it to ~/.local/bin
 
 cd your-repo
-genba init                     # writes .genba/ config, lines and roles
-genba doctor
-genba doctor --test-pr          # opens and updates a real PR and issue; close both after
-genba order run #42           # one issue order, to a pull request
-genba order run #42 --no-deliver  # eval run without opening a pull request
+gc init                        # writes .genba/ config, lines and roles
+gc doctor
+gc doctor --test-pr            # opens and updates a real PR and issue; close both after
+gc order run #42               # one issue order, to a pull request
+gc order run #42 --no-deliver  # eval run without opening a pull request
 ```
 
 Work orders: GitHub/GitLab Issues labeled `genba:order` (configurable via `orders.label`), with optional YAML frontmatter (`slug`, `line`, `type`, `priority`, `depends_on: "#<n>"`, `plan`).
 
-Queue mode: `genba order create --title "..." --line standard` (creates a labeled issue; add `--import` to queue immediately), `genba order inbox` (lists open labeled issues and their sync state), `genba order import` (syncs open labeled issues, or `genba order import #42 #43`), `genba start 3`, `genba watch` (`--full` for detailed Cell history), `genba order list`, `genba pr sync` (records merged or closed PRs), `genba pr checks` (CI of delivered PRs), `genba pr rebase` (rebases conflicting PRs), `genba incident list`, `genba clean`, `genba stop`.
+Queue mode: `gc order create --title "..." --line standard` (creates a labeled issue; add `--import` to queue immediately), `gc order inbox` (lists open labeled issues and their sync state), `gc order import` (syncs open labeled issues, or `gc order import #42 #43`), `gc start 3`, `gc watch` (`--full` for detailed Cell history), `gc order list`, `gc pr sync` (records merged or closed PRs), `gc pr checks` (CI of delivered PRs), `gc pr rebase` (rebases conflicting PRs), `gc incident list`, `gc clean`, `gc stop`.
 
 Config `.genba/config.json` `orders` options: `label` (default `"genba:order"`), `syncStatusLabels` (default `true`), `pollIntervalSeconds` (default `0`; set `> 0` for opt-in background issue polling in the daemon).
 
-When `memory.autoUpdate` is enabled in `.genba/config.json`, `kaizen` updates `.genba/memory/` inside each delivered MR. `genba --help` lists all commands.
+When `memory.autoUpdate` is enabled in `.genba/config.json`, `kaizen` updates `.genba/memory/` inside each delivered MR. `gc --help` lists all commands.
 
-In this repo, `genba doctor` warns when the binary lags behind the checked out sources.
+In this repo, `gc doctor` warns when the binary lags behind the checked out sources.
 
-`genba update [--repo <path>] [--force] [--no-restart]`: pull, install, build, replace running binary. Checkout: `--repo`, else `GENBA_REPO`, else build checkout. Clean checkout on `main` required; `--force` allows other branches and rebuild when up to date. Idle daemon restarts with same cell count; busy one keeps running with warning unless `--force`.
+`gc update [--repo <path>] [--force] [--no-restart]`: pull, install, build, replace running binary. Checkout: `--repo`, else `GENBA_REPO`, else build checkout. Clean checkout on `main` required; `--force` allows other branches and rebuild when up to date. Idle daemon restarts with same cell count; busy one keeps running with warning unless `--force`.
 
 > Agents run with your user rights and without permission prompts. Use genba only on repos and orders you trust.
 
@@ -59,7 +61,7 @@ In this repo, `genba doctor` warns when the binary lags behind the checked out s
 
 ## Workspace
 
-- `apps/genba`: single compiled CLI binary (CLI, `operator` client, standalone runner, local Factory/Cell runtimes)
+- `apps/genba-core`: single compiled `gc` CLI binary (CLI, `operator` client, standalone runner, local Factory/Cell runtimes)
 - `packages/factory`: local control plane (Hono, scheduler, supervisor, SQLite)
 - `packages/cell`: worker runtime, station execution, built-in roles, live guards
 - `packages/forge`: git, GitHub (`gh`), and GitLab (`glab`) PR/MR and issue primitives

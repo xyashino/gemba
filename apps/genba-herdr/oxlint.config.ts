@@ -16,8 +16,8 @@ export default defineConfig({
       files: ['src/**/*.ts', 'scripts/**/*.ts'],
       rules: forbid(
         [
-          '@repo/genba',
-          '@repo/genba/**',
+          '@repo/genba-core',
+          '@repo/genba-core/**',
           '@repo/factory',
           '@repo/factory/**',
           '@repo/cell',

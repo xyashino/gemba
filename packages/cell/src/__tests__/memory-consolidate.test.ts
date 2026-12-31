@@ -65,10 +65,10 @@ describe('consolidator role', () => {
       order: 'Consolidate against abc1234',
       checks: 'none',
       feedback: 'none',
-      operatorCommand: 'genba operator',
+      operatorCommand: 'gc operator',
     });
     expect(rendered).toContain('Consolidate against abc1234');
-    expect(rendered).toContain('genba operator done');
+    expect(rendered).toContain('gc operator done');
   });
 
   it('rejects edits outside memory dir and invalid commit format', () => {

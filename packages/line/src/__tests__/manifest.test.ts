@@ -311,7 +311,7 @@ describe('Repo manifest parser', () => {
   it('rejects future or negative configVersion with actionable errors', () => {
     expect(() =>
       parseRepoManifest({ project: 'demo', configVersion: 2 }),
-    ).toThrow('configVersion 2 requires a newer genba CLI; run `genba update`');
+    ).toThrow('configVersion 2 requires a newer gc CLI; run `gc update`');
     expect(() =>
       parseRepoManifest({ project: 'demo', configVersion: -1 }),
     ).toThrow('configVersion -1 is not supported');
@@ -340,9 +340,7 @@ describe('Repo manifest parser', () => {
         { project: 'demo', minGenbaVersion: '0.2.0' },
         { cliVersion: '0.1.0' },
       ),
-    ).toThrow(
-      'config requires genba >= 0.2.0, running 0.1.0; run `genba update`',
-    );
+    ).toThrow('config requires genba >= 0.2.0, running 0.1.0; run `gc update`');
     expect(() =>
       parseRepoManifest({ project: 'demo', minGenbaVersion: 'invalid' }),
     ).toThrow();

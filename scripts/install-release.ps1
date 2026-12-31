@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $releases = 'https://github.com/xyashino/genba/releases'
-$asset = 'genba-windows-x64.exe'
+$asset = 'gc-windows-x64.exe'
 
 $baseUrl = if ($env:GENBA_RELEASE_BASE_URL) {
   $env:GENBA_RELEASE_BASE_URL.TrimEnd('/')
@@ -49,8 +49,8 @@ try {
   }
 
   New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-  $target = Join-Path $installDir 'genba.exe'
-  $staged = Join-Path $installDir ("genba.exe.new." + [System.Guid]::NewGuid().ToString('N'))
+  $target = Join-Path $installDir 'gc.exe'
+  $staged = Join-Path $installDir ("gc.exe.new." + [System.Guid]::NewGuid().ToString('N'))
   Copy-Item -LiteralPath $downloaded -Destination $staged -Force
   Move-Item -LiteralPath $staged -Destination $target -Force
   $staged = $null
@@ -86,7 +86,7 @@ try {
     } else {
       $env:Path = $normalizedInstall
     }
-    Write-Host "added $normalizedInstall to user PATH; open a new terminal to use genba"
+    Write-Host "added $normalizedInstall to user PATH; open a new terminal to use gc (or gc.exe in PowerShell)"
   }
 } finally {
   if ($staged -and (Test-Path -LiteralPath $staged)) {

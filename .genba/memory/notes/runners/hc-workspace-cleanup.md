@@ -7,12 +7,12 @@ paths:
   - packages/os-kit/src/__tests__/herdr-workspaces.test.ts
   - packages/factory/src/start.ts
   - packages/factory/src/application/services/cells/cell-homes.ts
-  - apps/genba/src/standalone/main.ts
+  - apps/genba-core/src/standalone/main.ts
 sources:
   - packages/os-kit/src/herdr-workspaces.ts
   - packages/os-kit/src/ports/workspace.port.ts
   - packages/factory/src/start.ts
-  - apps/genba/src/standalone/main.ts
+  - apps/genba-core/src/standalone/main.ts
   - packages/factory/src/application/services/cells/cell-homes.ts
   - .genba/memory/decisions/20261221-183142-repo-replace-legacy-herdr-workspaces.md
 verifiedAt: 605d49f

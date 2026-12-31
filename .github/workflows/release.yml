@@ -20,23 +20,23 @@ jobs:
         include:
           - runner: ubuntu-latest
             target: bun-linux-x64
-            asset: genba-linux-x64
+            asset: gc-linux-x64
             smoke: true
           - runner: ubuntu-24.04-arm
             target: bun-linux-arm64
-            asset: genba-linux-arm64
+            asset: gc-linux-arm64
             smoke: true
           - runner: macos-latest
             target: bun-darwin-arm64
-            asset: genba-darwin-arm64
+            asset: gc-darwin-arm64
             smoke: true
           - runner: ubuntu-latest
             target: bun-darwin-x64
-            asset: genba-darwin-x64
+            asset: gc-darwin-x64
             smoke: false
           - runner: ubuntu-latest
             target: bun-windows-x64
-            asset: genba-windows-x64.exe
+            asset: gc-windows-x64.exe
             smoke: false
     steps:
       - name: Checkout
@@ -51,7 +51,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Compile binary
-        working-directory: apps/genba
+        working-directory: apps/genba-core
         env:
           BUILD_COMMIT: ${{ github.sha }}
           REF_TYPE: ${{ github.ref_type }}
@@ -85,14 +85,14 @@ jobs:
       - name: Smoke check
         if: matrix.smoke
         run: |
-          ./apps/genba/dist/${{ matrix.asset }} --help
-          ./apps/genba/dist/${{ matrix.asset }} --version
+          ./apps/genba-core/dist/${{ matrix.asset }} --help
+          ./apps/genba-core/dist/${{ matrix.asset }} --version
 
       - name: Upload binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.asset }}
-          path: apps/genba/dist/${{ matrix.asset }}
+          path: apps/genba-core/dist/${{ matrix.asset }}
           if-no-files-found: error
 
   publish:
@@ -112,13 +112,13 @@ jobs:
       - name: Generate and verify SHA256SUMS
         working-directory: release
         run: |
-          chmod 0755 genba-linux-x64 genba-linux-arm64 genba-darwin-arm64 genba-darwin-x64
+          chmod 0755 gc-linux-x64 gc-linux-arm64 gc-darwin-arm64 gc-darwin-x64
           LC_ALL=C sha256sum \
-            genba-linux-x64 \
-            genba-linux-arm64 \
-            genba-darwin-arm64 \
-            genba-darwin-x64 \
-            genba-windows-x64.exe > SHA256SUMS
+            gc-linux-x64 \
+            gc-linux-arm64 \
+            gc-darwin-arm64 \
+            gc-darwin-x64 \
+            gc-windows-x64.exe > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
 
@@ -133,9 +133,9 @@ jobs:
             --title "$TAG" \
             --generate-notes \
             --verify-tag \
-            release/genba-linux-x64 \
-            release/genba-linux-arm64 \
-            release/genba-darwin-arm64 \
-            release/genba-darwin-x64 \
-            release/genba-windows-x64.exe \
+            release/gc-linux-x64 \
+            release/gc-linux-arm64 \
+            release/gc-darwin-arm64 \
+            release/gc-darwin-x64 \
+            release/gc-windows-x64.exe \
             release/SHA256SUMS

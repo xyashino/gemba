@@ -167,7 +167,7 @@ export const resumeText = (
   const step = stationId === null ? '' : ` --step ${stationId}`;
   return [
     '- Run on: the genba host of this repo',
-    `- Command: \`genba incident resolve ${incidentId} <resolution>${step}\``,
+    `- Command: \`gc incident resolve ${incidentId} <resolution>${step}\``,
     `- Resolutions: ${INCIDENT_RESOLUTIONS.map((resolution) => `\`${resolution}\``).join(', ')}`,
   ].join('\n');
 };

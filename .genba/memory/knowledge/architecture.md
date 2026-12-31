@@ -2,17 +2,17 @@
 title: Architecture and Tooling
 summary: Single-binary layout, package dependency graph, Oxlint walls, lint/test/nitpick gotchas, Windows paths, and genba update
 paths:
-  - apps/genba/**
+  - apps/genba-core/**
   - packages/**
   - .nitpick/**
   - turbo.json
 sources:
-  - apps/genba/package.json
-  - apps/genba/oxlint.config.ts
+  - apps/genba-core/package.json
+  - apps/genba-core/oxlint.config.ts
   - packages/factory/oxlint.config.ts
   - packages/cell/oxlint.config.ts
   - turbo.json
-  - apps/genba/src/cli/commands/update.ts
+  - apps/genba-core/src/cli/commands/update.ts
   - .genba/memory/decisions/20261127-233315-docs-update-runtime-package-boundaries.md
   - .genba/memory/decisions/20261128-181935-genba-isolate-operator-from-cell.md
   - .genba/memory/decisions/20261130-103019-genba-fix-cached-build-stamp.md
@@ -51,8 +51,8 @@ Rule: **`apps/` = deployable entrypoints** (never import another app's `src/`); 
 
 Why Hono Factory lives in `packages/factory`:
 
-1. **Single binary distribution**: `apps/genba` compiles (`bun compile` AOT for native targets, `bun build --compile` for cross-targets) into one `genba` binary covering CLI, Factory (`__daemon`), Cell (`__cell`), pane executor (`__exec`), and `operator`.
-2. **Zero-port `--once` mode**: `genba run --once` imports `@repo/factory/embedded` and calls Hono `app.request()` against `:memory:` SQLite — no extra binary, no TCP port, same HTTP contracts.
+1. **Single binary distribution**: `apps/genba-core` compiles (`bun compile` AOT for native targets, `bun build --compile` for cross-targets) into one `gc` binary covering CLI, Factory (`__daemon`), Cell (`__cell`), pane executor (`__exec`), and `operator`.
+2. **Zero-port `--once` mode**: `gc run --once` imports `@repo/factory/embedded` and calls Hono `app.request()` against `:memory:` SQLite — no extra binary, no TCP port, same HTTP contracts.
 3. **Hard runtime isolation**: `packages/factory` and `packages/cell` never import each other.
 
 ## Workspace Layout
@@ -63,7 +63,7 @@ Only `apps/genba` and `apps/genba-herdr` exist; `apps/hub` and `apps/web` are pl
 
 | App                | Artifact                       | Responsibility                                                                                                            |
 | :----------------- | :----------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
-| `apps/genba`       | Single compiled `genba` binary | Thin shell: `bin.ts` lazy dispatch, human CLI, `genba operator` client, built-in line templates, `--once` composition     |
+| `apps/genba-core`  | Single compiled `gc` binary    | Thin shell: `bin.ts` lazy dispatch, human CLI, `gc operator` client, built-in line templates, `--once` composition        |
 | `apps/genba-herdr` | Herdr mods + installer CLI     | Standalone Herdr app mods (`genba-auto-rename`, `genba-dashboard`, `sheet-side-genba`, `sheet-tabs-genba`) + `install-mod` |
 | `apps/hub`   | Optional `genba-hub` server    | Standalone multi-factory Hono server: registry, read projections, SSE fan-out, command outbox (never embedded in `genba`) |
 | `apps/web`   | Optional supervisor Web UI     | Single frontend targeting `apps/hub` or local Factory loopback                                                            |
@@ -94,7 +94,7 @@ flowchart LR
   HUB --> CK["packages/contract-kit"]
   HUB --> SQ["packages/sqlite-kit"]
 
-  GENBA["apps/genba\n(thin CLI + bin.ts)"] --> FAC["packages/factory"]
+  GENBA["apps/genba-core\n(thin CLI + bin.ts)"] --> FAC["packages/factory"]
   GENBA --> CEL["packages/cell"]
   GENBA --> LIN["packages/line"]
   GENBA --> HST["packages/os-kit"]
@@ -125,12 +125,12 @@ flowchart LR
 Hard walls (Oxlint + `package.json`):
 
 - `packages/factory` never imports `packages/cell`, `packages/prompt`, `git`, `forge`, or AI runners (`packages/factory/oxlint.config.ts`); `domain/` stays pure; `application/` and `db/` never import Hono, adapters, `rxjs`, or `@repo/eda`.
-- `packages/cell` never imports `packages/factory`, `packages/sqlite-kit`, or `apps/genba` (`packages/cell/oxlint.config.ts`); `domain/` stays pure with zero node/bun IO.
+- `packages/cell` never imports `packages/factory`, `packages/sqlite-kit`, or `apps/genba-core` (`packages/cell/oxlint.config.ts`); `domain/` stays pure with zero node/bun IO.
 - `packages/line` never imports `packages/os-kit`, `packages/sqlite-kit`, `packages/factory`, or `packages/cell` (pure domain, zero IO).
-- `apps/genba/src/cli/` never imports `@repo/factory/**`; `apps/genba/src/operator/` never imports `@repo/cell/**` or `@repo/factory/**` (`apps/genba/oxlint.config.ts`).
+- `apps/genba-core/src/cli/` never imports `@repo/factory/**`; `apps/genba-core/src/operator/` never imports `@repo/cell/**` or `@repo/factory/**` (`apps/genba-core/oxlint.config.ts`).
 - `apps/hub` never imports `packages/factory`, `packages/cell`, or `packages/line`.
 - `apps/web` never imports runtime packages (only `packages/contracts`).
-- `apps/genba`, `packages/factory`, and `packages/cell` never depend on `packages/nitpick`.
+- `apps/genba-core`, `packages/factory`, and `packages/cell` never depend on `packages/nitpick`.
 - `packages/factory`, `packages/line`, `apps/hub`, and `apps/web` must not depend on `@repo/forge`. `packages/cell` uses `@repo/forge` for git and gh/glab PR/andon wiring with `markers: { prefix: 'genba', issueLabel: 'andon' }` ([boundaries](./boundaries.md#git--forge-ownership)).
 - `packages/runners` depends only on `@repo/os-kit` and `zod` — never on `@repo/forge`, `@repo/line`, `@repo/prompt`, `@repo/factory`, or `@repo/sqlite-kit`. `packages/factory` and `packages/line` stay free of `@repo/runners` and `@repo/cell`.
 
@@ -193,19 +193,19 @@ packages/cell/src/
 
 Exports `@repo/cell/main`, `@repo/cell/loop`, `@repo/cell/deps`, `@repo/cell/probes`.
 
-### `apps/genba`
+### `apps/genba-core`
 
 ```text
-apps/genba/src/
+apps/genba-core/src/
 ├── builtin/                # Embedded line templates: lines/*.yml (`with { type: 'text' }`)
 ├── domain/                 # detect-project.ts, exit-codes.ts
-├── operator/               # `genba operator <verb>` zero-state client + exit mapping
-├── standalone/             # `genba run --once` and `genba rebase` wiring (@repo/factory/embedded + @repo/cell)
+├── operator/               # `gc operator <verb>` zero-state client + exit mapping
+├── standalone/             # `gc run --once` and `gc rebase` wiring (@repo/factory/embedded + @repo/cell)
 ├── cli/
 │   ├── commands/           # checks, clean, daemon, doctor, incidents, init, orders, sync, test, update, watch-full
 │   ├── services/           # cleaner, concurrency, doctor-probes, factory-queries, orders-reader, timeline-reader
 │   ├── context.ts, daemon-link.ts, main.ts, output.ts
-└── bin.ts                  # Dynamic `await import(...)` dispatch keeping `genba operator` light
+└── bin.ts                  # Dynamic `await import(...)` dispatch keeping `gc operator` light
 ```
 
 - Mutating execution (`spawnRunner`, worktree writes, `publishPr`) stays in `packages/cell` runtime; read-only probes (`probeRunners`, `git.remoteUrl`, `forge.checkAuth`) come via `@repo/cell/probes`.
@@ -229,11 +229,12 @@ apps/genba/src/
 - Use `toPosixPath` and `isEscapingPath` from `@repo/line/runtime-paths` for prompt paths and path guards.
 - Detect compiled binary with `isCompiledEntry` (`packages/os-kit/src/process/self.ts`): virtual root `/$bunfs/` on POSIX, `B:/~BUN/` on Windows.
 - `operatorCommandOf` quotes per platform (`packages/cell/src/runtime/prompt.ts`): double quotes on Windows, single elsewhere.
+- In Windows PowerShell, `gc` is a built-in alias for `Get-Content`; users invoke `gc.exe` or run `Remove-Item alias:gc`.
 
-## Build Stamp & `genba update`
+## Build Stamp & `gc update`
 
-- Binary embeds `git rev-parse HEAD` as `GENBA_BUILD_COMMIT` and checkout root as `GENBA_SOURCE_DIR` (`apps/genba/package.json`).
-- Release workflow (`.github/workflows/release.yml`) triggers on `v*` tags (dry-run on `workflow_dispatch`), builds `linux-x64`, `linux-arm64`, `darwin-arm64` (AOT via `bun compile`), and cross-compiled `darwin-x64`, `windows-x64.exe` (`bun build --compile --target`) with Bun 1.5.0, defines `GENBA_SOURCE_DIR=""` (no CI checkout path), smoke-checks native targets (`--help`), and publishes binaries with two-space `SHA256SUMS` matching `scripts/install-release.sh` (which installs POSIX targets: `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`).
-- `@repo/genba#build` sets `cache: false` in `turbo.json`: [keep it uncached](../notes/build/genba-build-uncached.md) so unchanged-tree commits do not replay old stamp.
-- `genba update [--repo <path>] [--force] [--no-restart]` runs `git pull --ff-only`, `bun install --frozen-lockfile`, `bun run build` in checkout (`--repo`, else `GENBA_REPO`, else `GENBA_SOURCE_DIR`), then atomically replaces binary via `<target>.new`.
+- Binary embeds `git rev-parse HEAD` as `GENBA_BUILD_COMMIT` and checkout root as `GENBA_SOURCE_DIR` (`apps/genba-core/package.json`).
+- Release workflow (`.github/workflows/release.yml`) triggers on `v*` tags (dry-run on `workflow_dispatch`), builds `gc-linux-x64`, `gc-linux-arm64`, `gc-darwin-arm64` (AOT via `bun compile`), and cross-compiled `gc-darwin-x64`, `gc-windows-x64.exe` (`bun build --compile --target`) with Bun 1.5.0, defines `GENBA_SOURCE_DIR=""` (no CI checkout path), smoke-checks native targets (`--help`), and publishes binaries with two-space `SHA256SUMS` matching `scripts/install-release.sh` (which installs POSIX targets: `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`).
+- `@repo/genba-core#build` sets `cache: false` in `turbo.json`: [keep it uncached](../notes/build/genba-build-uncached.md) so unchanged-tree commits do not replay old stamp.
+- `gc update [--repo <path>] [--force] [--no-restart]` runs `git pull --ff-only`, `bun install --frozen-lockfile`, `bun run build` in checkout (`--repo`, else `GENBA_REPO`, else `GENBA_SOURCE_DIR`), then atomically replaces binary via `<target>.new`.
 - Refuses source run, dirty checkout, or non-`main` branch (`--force` overrides branch and forces rebuild when `HEAD` matches). Idle daemon restarts at saved cell count; busy cells keep old daemon unless `--force`.

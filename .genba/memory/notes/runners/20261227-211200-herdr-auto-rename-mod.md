@@ -3,12 +3,12 @@ title: herdr-app auto-rename mod installer
 summary: genba herdr install-mod installs a local 0px mod to rename remote hc spaces and tabs
 paths:
   - apps/genba-herdr/src/cli/install-mod.ts
-  - apps/genba/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/commands-registry.ts
   - apps/genba-herdr/src/__tests__/install-mod.test.ts
   - turbo.json
 sources:
   - apps/genba-herdr/src/cli/install-mod.ts
-  - apps/genba/src/cli/commands-registry.ts
+  - apps/genba-core/src/cli/commands-registry.ts
   - apps/genba-herdr/src/__tests__/install-mod.test.ts
   - turbo.json
   - .genba/memory/decisions/20261227-210900-genba-add-herdr-install-mod.md

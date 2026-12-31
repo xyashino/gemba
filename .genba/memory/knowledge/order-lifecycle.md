@@ -5,10 +5,10 @@ paths:
   - packages/factory/**
   - packages/contracts/**
   - packages/cell/src/domain/ci.ts
-  - apps/genba/src/cli/commands/sync.ts
-  - apps/genba/src/cli/commands/checks.ts
-  - apps/genba/src/cli/commands/stats.ts
-  - apps/genba/src/standalone/rebase.ts
+  - apps/genba-core/src/cli/commands/sync.ts
+  - apps/genba-core/src/cli/commands/checks.ts
+  - apps/genba-core/src/cli/commands/stats.ts
+  - apps/genba-core/src/standalone/rebase.ts
 sources:
   - packages/contracts/src/enums.ts
   - packages/contracts/src/factory.contract.ts
@@ -22,10 +22,10 @@ sources:
   - packages/factory/src/domain/waiting-on.ts
   - packages/factory/src/application/procedures/incidents/resolve-incident.procedure.ts
   - packages/forge/src/gh.ts
-  - apps/genba/src/cli/commands/sync.ts
-  - apps/genba/src/cli/commands/checks.ts
-  - apps/genba/src/cli/commands/stats.ts
-  - apps/genba/src/standalone/rebase.ts
+  - apps/genba-core/src/cli/commands/sync.ts
+  - apps/genba-core/src/cli/commands/checks.ts
+  - apps/genba-core/src/cli/commands/stats.ts
+  - apps/genba-core/src/standalone/rebase.ts
   - .genba/memory/decisions/20261129-215618-genba-add-cascade-cancel-wait-reason.md
   - .genba/memory/decisions/20261130-012934-genba-add-sync-command.md
   - .genba/memory/decisions/20261130-101341-genba-fix-incident-resolve-feedback.md
@@ -76,7 +76,7 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - Failed forge lookup aborts `sync` before posting; endpoint skips orders no longer `delivered`.
 - `genba checks` reports CI per delivered PR (`passing`, `failing`, `pending`, `none`, `unknown`), leaves order status unchanged, and exits non-zero on `failing` or `unknown`.
 - `sync` and `checks` require a running daemon (do not auto-start one); `genba queue` makes zero forge calls.
-- `genba rebase [slug|pr] [--line <name>] [--dry-run] [--json]` rebases open PRs (`apps/genba/src/standalone/rebase.ts`):
+- `genba rebase [slug|pr] [--line <name>] [--dry-run] [--json]` rebases open PRs (`apps/genba-core/src/standalone/rebase.ts`):
   - Numeric `<pr>` queries `forge.getPrInfo` directly with no daemon; `<slug>` or no-arg queries delivered orders from the running daemon (no-arg rebases conflicting PRs only; explicit target also rebases behind branches).
   - Clean fast-path fetches origin into `.worktrees/rebase-pr-<n>`, runs `changeover.worktree`, `quality-gate`, and `outgoingFindings` secret scan, then force-pushes with lease (`replacesSha = origin/<headBranch>`) at zero LLM cost; failure aborts without pushing.
   - Conflict path leaves worktree conflicted, requires `herdr-core` via `herdrCheck` (`hc server status --json`) and fails fast with `hc server start` guidance when unavailable (no headless agent fallback; clean fast-path never requires `hc`), then runs the `rebase` line in embedded Cell `once-<hex>`; missing `.genba/lines/rebase.yml` falls back in-memory to `BUILTIN_LINES.rebase` with default line checks/changeover and `DEFAULT_OPERATORS.rebaser`. On escalation, rebase orders preserve the PR title and attach `genba:rebase` ([Forge Delivery and Safety](./forge-delivery-and-safety.md)).

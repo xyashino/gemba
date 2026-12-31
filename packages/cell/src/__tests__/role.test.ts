@@ -108,7 +108,7 @@ describe('Role contracts and live guards', () => {
       order: 'Add handler',
       checks: 'go test ./...',
       feedback: 'None',
-      operatorCommand: 'genba operator',
+      operatorCommand: 'gc operator',
     });
     expect(rendered).toContain('You implement the work order alone.');
     expect(rendered).toContain('Run go test ./...');

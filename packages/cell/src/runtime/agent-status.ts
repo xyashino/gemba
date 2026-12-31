@@ -154,7 +154,7 @@ export const endDetailOf = (end: ProcessEnd, log: string): JobOutcome => {
     const body = tail.length > 0 ? `\n${tail}` : '';
     return {
       kind: 'failed',
-      feedback: `the agent became idle on turn ${end.turn} again after a nudge without calling \`genba operator\`${body}`,
+      feedback: `the agent became idle on turn ${end.turn} again after a nudge without calling \`gc operator\`${body}`,
     };
   }
   const cause =
@@ -163,6 +163,6 @@ export const endDetailOf = (end: ProcessEnd, log: string): JobOutcome => {
       : `the runner exited with code ${end.kind === 'exited' ? end.exitCode : 0}`;
   return {
     kind: 'failed',
-    feedback: `${cause} before an accepted \`genba operator\` report\n${tailOf(log)}`,
+    feedback: `${cause} before an accepted \`gc operator\` report\n${tailOf(log)}`,
   };
 };

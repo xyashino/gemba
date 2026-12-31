@@ -240,7 +240,7 @@ const assertSupportedVersion = (raw: Record<string, unknown>): number => {
   }
   if (version > CONFIG_VERSION) {
     throw new Error(
-      `configVersion ${version} requires a newer genba CLI; run \`genba update\``,
+      `configVersion ${version} requires a newer gc CLI; run \`gc update\``,
     );
   }
   return version;
@@ -309,7 +309,7 @@ export const parseRepoManifest = (
     const comparison = compareSemver(cliVersion, manifest.minGenbaVersion);
     if (comparison !== null && comparison < 0) {
       throw new Error(
-        `config requires genba >= ${manifest.minGenbaVersion}, running ${cliVersion}; run \`genba update\``,
+        `config requires genba >= ${manifest.minGenbaVersion}, running ${cliVersion}; run \`gc update\``,
       );
     }
   }

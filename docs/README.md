@@ -17,18 +17,19 @@ All detailed architecture, runtime boundaries, lines/roles, delivery, and memory
 
 ## Core Value
 
-- **60-second injection**: `genba init` auto-detects stack, verify checks, rules, runners, and git forge -> writes `.genba/config.json`.
+- **60-second injection**: `gc init` auto-detects stack, verify checks, rules, runners, and git forge -> writes `.genba/config.json`.
 - **Repo-agnostic engine**: binary ships templates for Lines (`fast`, `standard`, `feature`) and roles (`planner`, `builder`, `doctor`, `mechanic`, `kaizen`); each repo owns its copies in `.genba/`.
 - **Repo memory**: `.genba/memory/` holds committed knowledge pages, notes, and decision records. When `memory.autoUpdate` is enabled, `kaizen` updates memory inside the order MR before delivery.
-- **Lower token waste**: Surgical role context, live `genba operator done` guards.
-- **Forge-native**: Orders live as GitHub/GitLab Issues (`orders.label`, default `genba:order`), managed via `genba order create`, `genba order inbox`, `genba order import`, and `genba order run #42`. Optional `orders.pollIntervalSeconds > 0` enables background polling in the daemon; `orders.syncStatusLabels` controls status label sync. Opens PR/MR on delivery; pushes WIP Draft PR + `genba:andon` Issue on escalation (`gh` / `glab`).
+- **Lower token waste**: Surgical role context, live `gc operator done` guards.
+- **Forge-native**: Orders live as GitHub/GitLab Issues (`orders.label`, default `genba:order`), managed via `gc order create`, `gc order inbox`, `gc order import`, and `gc order run #42`. Optional `orders.pollIntervalSeconds > 0` enables background polling in the daemon; `orders.syncStatusLabels` controls status label sync. Opens PR/MR on delivery; pushes WIP Draft PR + `genba:andon` Issue on escalation (`gh` / `glab`).
 - **herdr-core backend**: `"herdr": "core"` runs agent terminals in `herdr-core` (`hc`).
+- **Windows PowerShell caveat**: `gc` is a built-in PowerShell alias for `Get-Content`. Invoke `gc.exe` or run `Remove-Item alias:gc`.
 
 ## Glossary
 
 | Term | Meaning |
 | :--- | :--- |
-| **Genba** | Single compiled binary (`apps/genba`): CLI, `operator` client, and local Factory/Cell runtimes |
+| **Genba** | Single compiled `gc` binary (`apps/genba-core`): CLI, `operator` client, and local Factory/Cell runtimes |
 | **Factory** | Local control plane (`packages/factory`, Hono + SQLite, `127.0.0.1:7072`): owns queue, scheduling, retries, and Cell supervision for 1 repo |
 | **Cell** | Disposable worker slot (`packages/cell`, `cell-1..N`, 1 `herdr` workspace): claims 1 Job at a time, attaches to the Order's worktree, runs 1 station |
 | **Line** | Static workflow blueprint in `.genba/lines/` (`packages/line`) declaring changeover, agents, stations, and delivery rules |

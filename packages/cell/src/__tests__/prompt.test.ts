@@ -17,7 +17,7 @@ describe('Prompt footer', () => {
           baseSha: 'abc1234',
         },
         stationDir: '/repo/.cell\\runs',
-        operatorCommand: 'genba operator',
+        operatorCommand: 'gc operator',
         inputs: [],
       },
       ['done'],
@@ -30,8 +30,8 @@ describe('Prompt footer', () => {
 
 describe('Operator command line', () => {
   it('leaves plain POSIX paths unquoted and single-quotes the rest', () => {
-    expect(operatorCommandOf(['/usr/bin/genba'], 'linux')).toBe(
-      '/usr/bin/genba operator',
+    expect(operatorCommandOf(['/usr/bin/gc'], 'linux')).toBe(
+      '/usr/bin/gc operator',
     );
     expect(operatorCommandOf(['/opt/my tools/genba'], 'darwin')).toBe(
       "'/opt/my tools/genba' operator",
