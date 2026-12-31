@@ -106,6 +106,7 @@ const makeJob = (
   overrides: {
     issueNumber?: number | null;
     issueUrl?: string | null;
+    planId?: string | null;
     syncStatusLabels?: boolean;
     diagnosis?: string | null;
   } = {},
@@ -128,6 +129,9 @@ const makeJob = (
     worktreeAttach: vi.fn(async () => undefined),
     excludeLocally: vi.fn(async () => undefined),
     branchHead: vi.fn(async () => 'head456'),
+    acquireRemoteLock: vi.fn(async () => 'acquired' as const),
+    releaseRemoteLock: vi.fn(async () => undefined),
+    listRemoteLocks: vi.fn(async () => []),
   };
   const git = gitFields as GitPort;
   const fsFields: Partial<FsPort> = {
@@ -204,7 +208,7 @@ const makeJob = (
         priority: 'medium',
         status: 'running',
         parentSlug: null,
-        planId: null,
+        planId: overrides.planId ?? null,
         issueNumber:
           overrides.issueNumber === undefined ? 42 : overrides.issueNumber,
         issueUrl:
@@ -264,9 +268,61 @@ describe('issue delivery and escalation', () => {
         cwd: '/repo',
         issueNumber: 42,
         add: [expect.objectContaining({ name: 'genba:delivered' })],
-        remove: ['genba:running', 'genba:blocked'],
+        remove: ['genba:queued', 'genba:running', 'genba:blocked'],
       },
     ]);
+    expect(git.releaseRemoteLock).toHaveBeenCalledWith(
+      '/repo',
+      'refs/genba/locks/order-42',
+    );
+  });
+
+  it('keeps the plan lock until all open plan issues are delivered', async () => {
+    const { forge } = makeForge();
+    forge.listIssues = vi.fn(async () => [
+      {
+        number: 42,
+        url: 'https://github.com/acme/app/issues/42',
+        title: 'Part 1',
+        body: '',
+        state: 'open' as const,
+        labels: ['genba:order', 'genba:plan:alpha', 'genba:delivered'],
+        updatedAt: '2026-12-31T00:00:00.000Z',
+      },
+      {
+        number: 43,
+        url: 'https://github.com/acme/app/issues/43',
+        title: 'Part 2',
+        body: '',
+        state: 'open' as const,
+        labels: ['genba:order', 'genba:plan:alpha', 'genba:running'],
+        updatedAt: '2026-12-31T00:00:00.000Z',
+      },
+    ]);
+    const { job, git } = makeJob(forge, { issueNumber: 42, planId: 'alpha' });
+
+    const run = await runDeliverStation(job, WORKSPACE);
+
+    expect(run.outcome.kind).toBe('passed');
+    expect(git.releaseRemoteLock).not.toHaveBeenCalled();
+
+    forge.listIssues = vi.fn(async () => [
+      {
+        number: 43,
+        url: 'https://github.com/acme/app/issues/43',
+        title: 'Part 2',
+        body: '',
+        state: 'open' as const,
+        labels: ['genba:order', 'genba:plan:alpha', 'genba:delivered'],
+        updatedAt: '2026-12-31T00:00:00.000Z',
+      },
+    ]);
+    const second = makeJob(forge, { issueNumber: 42, planId: 'alpha' });
+    await runDeliverStation(second.job, WORKSPACE);
+    expect(second.git.releaseRemoteLock).toHaveBeenCalledWith(
+      '/repo',
+      'refs/genba/locks/plan-alpha',
+    );
   });
 
   it('logs a warning instead of failing delivery when label sync throws', async () => {
@@ -317,7 +373,7 @@ describe('issue delivery and escalation', () => {
         cwd: '/repo',
         issueNumber: 42,
         add: [expect.objectContaining({ name: 'genba:blocked' })],
-        remove: ['genba:running'],
+        remove: ['genba:queued', 'genba:running', 'genba:delivered'],
       },
     ]);
   });

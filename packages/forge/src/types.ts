@@ -46,6 +46,8 @@ export type PrInfo = {
 
 export type RebaseOutcome = 'clean' | 'conflict';
 
+export type RemoteLockOutcome = 'acquired' | 'already_locked';
+
 export type AheadBehind = {
   ahead: number;
   behind: number;
@@ -213,6 +215,13 @@ export type GitClient = {
   rebaseAbort(cwd: string): Promise<void>;
   isRebaseInProgress(cwd: string): Promise<boolean>;
   aheadBehind(cwd: string, base: string, head: string): Promise<AheadBehind>;
+  acquireRemoteLock(
+    cwd: string,
+    refName: string,
+    baseSha: string,
+  ): Promise<RemoteLockOutcome>;
+  releaseRemoteLock(cwd: string, refName: string): Promise<void>;
+  listRemoteLocks(cwd: string, prefix?: string): Promise<string[]>;
 };
 
 export type RemoteForgeClient = {

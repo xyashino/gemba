@@ -4,6 +4,7 @@ import type { Project } from '@repo/contracts/projects.contract';
 import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import { createForgeRouter, createGitAdapter } from '@repo/cell/probes';
+import { resolveHostSlug } from '@repo/line/claim-labels';
 import { parseRepoManifest } from '@repo/line/manifest';
 import type { RepoManifest } from '@repo/line/manifest';
 import { MANIFEST_PATH } from '@repo/line/runtime-paths';
@@ -122,6 +123,8 @@ export const pollRegisteredProjects = async ({
           manifest,
           forge,
           api,
+          git,
+          host: resolveHostSlug(),
         });
       }
     } catch (error) {

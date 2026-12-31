@@ -38,6 +38,6 @@ export type DeliveryAdapter = {
   ): Promise<EscalationResult>;
   syncStatus?(
     job: JobContext,
-    phase: 'running' | 'delivered' | 'blocked',
+    phase: 'queued' | 'running' | 'delivered' | 'blocked',
   ): Promise<string[]>;
 };

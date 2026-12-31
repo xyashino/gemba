@@ -408,4 +408,50 @@ describe('git client', () => {
     );
     expect(await client.isRebaseInProgress(repo)).toBe(false);
   });
+
+  it('allows only one host to acquire a remote lock race at the same base sha', async () => {
+    const origin = withOrigin();
+    const other = join(root, 'other');
+    git(root, 'clone', origin, other);
+    git(other, 'config', 'user.name', 'Other Host');
+    git(other, 'config', 'user.email', 'other@example.invalid');
+    const baseSha = await client.headSha(repo);
+
+    const results = await Promise.all([
+      client.acquireRemoteLock(repo, 'order-42', baseSha),
+      client.acquireRemoteLock(other, 'order-42', baseSha),
+    ]);
+
+    expect(results.sort()).toEqual(['acquired', 'already_locked']);
+    expect(await client.listRemoteLocks(repo, 'order-')).toEqual([
+      'refs/genba/locks/order-42',
+    ]);
+  });
+
+  it('lists and idempotently releases remote locks', async () => {
+    withOrigin();
+    const baseSha = await client.headSha(repo);
+
+    expect(await client.acquireRemoteLock(repo, 'order-1', baseSha)).toBe(
+      'acquired',
+    );
+    expect(await client.acquireRemoteLock(repo, 'plan-alpha', baseSha)).toBe(
+      'acquired',
+    );
+
+    expect(await client.listRemoteLocks(repo)).toEqual([
+      'refs/genba/locks/order-1',
+      'refs/genba/locks/plan-alpha',
+    ]);
+    expect(await client.listRemoteLocks(repo, 'plan-')).toEqual([
+      'refs/genba/locks/plan-alpha',
+    ]);
+
+    await client.releaseRemoteLock(repo, 'refs/genba/locks/order-1');
+    await client.releaseRemoteLock(repo, 'order-1');
+
+    expect(await client.listRemoteLocks(repo)).toEqual([
+      'refs/genba/locks/plan-alpha',
+    ]);
+  });
 });

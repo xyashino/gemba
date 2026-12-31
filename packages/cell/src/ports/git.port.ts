@@ -1,4 +1,8 @@
-import type { AheadBehind, RebaseOutcome } from '@repo/forge/types';
+import type {
+  AheadBehind,
+  RebaseOutcome,
+  RemoteLockOutcome,
+} from '@repo/forge/types';
 import type { ScannedLine } from '@repo/line/secrets';
 
 /** One commit since a base: what it says and what it adds, whether or not a later commit removed it. */
@@ -69,6 +73,13 @@ export type GitPort = {
   rebaseAbort(cwd: string): Promise<void>;
   isRebaseInProgress(cwd: string): Promise<boolean>;
   aheadBehind(cwd: string, base: string, head: string): Promise<AheadBehind>;
+  acquireRemoteLock(
+    cwd: string,
+    refName: string,
+    baseSha: string,
+  ): Promise<RemoteLockOutcome>;
+  releaseRemoteLock(cwd: string, refName: string): Promise<void>;
+  listRemoteLocks(cwd: string, prefix?: string): Promise<string[]>;
 };
 
-export type { AheadBehind, RebaseOutcome };
+export type { AheadBehind, RebaseOutcome, RemoteLockOutcome };

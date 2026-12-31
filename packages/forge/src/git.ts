@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import type { FsPort } from '@repo/os-kit/ports/fs.port';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
@@ -8,10 +9,15 @@ import type {
   DiffStat,
   GitClient,
   RebaseOutcome,
+  RemoteLockOutcome,
 } from './types.ts';
 
 const GIT = 'git';
 const REMOTE = 'origin';
+const LOCK_REF_PREFIX = 'refs/genba/locks/';
+const LOCK_CONFLICT_RE =
+  /\[rejected\]|non-fast-forward|fetch first|already exists|cannot lock ref|stale info/i;
+const MISSING_REMOTE_REF_RE = /remote ref does not exist/i;
 const HUNK_START = /^@@ -\d+(?:,\d+)? \+(\d+)/;
 const INFO_EXCLUDE = 'info/exclude';
 const DIFF_FLAGS = [
@@ -102,6 +108,11 @@ const rebaseInProgress = async (
   ]);
   return (await fs.exists(mergeDir)) || (await fs.exists(applyDir));
 };
+
+const normalizeLockRef = (refName: string): string =>
+  refName.startsWith(LOCK_REF_PREFIX)
+    ? refName
+    : `${LOCK_REF_PREFIX}${refName}`;
 
 const addInfoExclude = async (
   process: ProcessPort,
@@ -349,6 +360,70 @@ export const createGitClient = (
       ).trim();
       const [behind = '0', ahead = '0'] = output.split(/\s+/);
       return { ahead: Number(ahead), behind: Number(behind) };
+    },
+    acquireRemoteLock: async (
+      cwd,
+      refName,
+      baseSha,
+    ): Promise<RemoteLockOutcome> => {
+      const fullRef = normalizeLockRef(refName);
+      const tree = (await git(['rev-parse', `${baseSha}^{tree}`], cwd)).trim();
+      const lockCommit = (
+        await git(
+          [
+            '-c',
+            'user.name=genba',
+            '-c',
+            'user.email=genba@local',
+            'commit-tree',
+            tree,
+            '-p',
+            baseSha,
+            '-m',
+            `genba-lock ${fullRef} ${randomUUID()}`,
+          ],
+          cwd,
+        )
+      ).trim();
+      const result = await process.run(
+        GIT,
+        ['push', '--no-verify', REMOTE, `${lockCommit}:${fullRef}`],
+        cwd,
+      );
+      if (result.exitCode === 0) return 'acquired';
+      const detail = `${result.stderr}\n${result.stdout}`.trim();
+      if (LOCK_CONFLICT_RE.test(detail)) return 'already_locked';
+      throw new Error(`git push lock ${fullRef} failed: ${detail}`);
+    },
+    releaseRemoteLock: async (cwd, refName) => {
+      const fullRef = normalizeLockRef(refName);
+      const result = await process.run(
+        GIT,
+        ['push', '--no-verify', REMOTE, `:${fullRef}`],
+        cwd,
+      );
+      if (result.exitCode === 0) return;
+      const detail = `${result.stderr}\n${result.stdout}`.trim();
+      if (MISSING_REMOTE_REF_RE.test(detail)) return;
+      throw new Error(`git push delete lock ${fullRef} failed: ${detail}`);
+    },
+    listRemoteLocks: async (cwd, prefix = '') => {
+      const pattern = `${LOCK_REF_PREFIX}${prefix}*`;
+      const result = await process.run(
+        GIT,
+        ['ls-remote', REMOTE, pattern],
+        cwd,
+      );
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `git ls-remote ${pattern} failed: ${result.stderr.trim()}`,
+        );
+      }
+      return result.stdout
+        .split('\n')
+        .map((line) => line.split('\t')[1]?.trim() ?? '')
+        .filter((ref) => ref !== '')
+        .sort();
     },
   };
 };

@@ -465,8 +465,18 @@ describe('order projectId forwarding', () => {
   it('forwards resolved projectId on gc order import', async () => {
     const repo = makeRepo();
     const out: string[] = [];
+    const processes = createProcessAdapter();
+    const git = {
+      ...createGitAdapter(processes),
+      headSha: async () => 'sha-base',
+      acquireRemoteLock: async () => 'acquired' as const,
+      releaseRemoteLock: async () => undefined,
+      listRemoteLocks: async () => [],
+    };
 
-    const code = await runImport(depsOf(repo, out), [], { json: true });
+    const code = await runImport(depsOf(repo, out, { git }), [], {
+      json: true,
+    });
 
     expect(code).toBe(EXIT.ok);
     expect(state.calls).toContainEqual({

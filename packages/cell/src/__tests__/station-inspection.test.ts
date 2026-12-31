@@ -100,6 +100,9 @@ const createFixture = (options: FixtureOptions) => {
     rebaseAbort: async () => unused('git.rebaseAbort'),
     isRebaseInProgress: async () => unused('git.isRebaseInProgress'),
     aheadBehind: async () => unused('git.aheadBehind'),
+    acquireRemoteLock: async () => unused('git.acquireRemoteLock'),
+    releaseRemoteLock: async () => unused('git.releaseRemoteLock'),
+    listRemoteLocks: async () => unused('git.listRemoteLocks'),
   };
 
   const runner: RunnerPort = {
