@@ -20,9 +20,15 @@ import {
 import {
   importOrdersContract,
   listOrdersContract,
+  orderArtifactSchema,
+  orderInputJsonSchema,
   workOrderSchema,
 } from '../orders.contract.ts';
-import type { WorkOrder } from '../orders.contract.ts';
+import type {
+  OrderArtifact,
+  OrderInputJson,
+  WorkOrder,
+} from '../orders.contract.ts';
 import {
   PROJECT_ADAPTERS,
   createProjectContract,
@@ -586,5 +592,66 @@ describe('snapshot contract', () => {
     expect(deleteProjectContract.in.query.parse({ force: 'false' }).force).toBe(
       false,
     );
+  });
+
+  it('validates generic order payloads and discriminated artifacts', () => {
+    const input = orderInputJsonSchema.parse({ key: 'value', count: 2 });
+    expectTypeOf(input).toEqualTypeOf<OrderInputJson>();
+
+    const prArtifact = orderArtifactSchema.parse({
+      kind: 'pr',
+      url: 'https://github.com/org/repo/pull/42',
+      number: 42,
+      outcome: 'open',
+    });
+    const dirArtifact = orderArtifactSchema.parse({
+      kind: 'dir',
+      path: '/tmp/out',
+      summary: 'done',
+    });
+    const customArtifact = orderArtifactSchema.parse({
+      kind: 'custom',
+      data: { ok: true },
+    });
+    expectTypeOf(prArtifact).toEqualTypeOf<OrderArtifact>();
+    expect(prArtifact.kind).toBe('pr');
+    expect(dirArtifact.kind).toBe('dir');
+    expect(customArtifact.kind).toBe('custom');
+
+    const order = workOrderSchema.parse({
+      ...SAMPLE_ORDER,
+      externalRef: 'JIRA-123',
+      inputJson: input,
+      artifactJson: dirArtifact,
+      resetWorkspace: true,
+    });
+    expect(order.externalRef).toBe('JIRA-123');
+    expect(order.inputJson).toEqual({ key: 'value', count: 2 });
+    expect(order.artifactJson).toEqual(dirArtifact);
+    expect(order.resetWorkspace).toBe(true);
+
+    const defaulted = workOrderSchema.parse(SAMPLE_ORDER);
+    expect(defaulted.externalRef).toBeNull();
+    expect(defaulted.inputJson).toBeNull();
+    expect(defaulted.artifactJson).toBeNull();
+    expect(defaulted.resetWorkspace).toBe(false);
+
+    const imported = importOrdersContract.in.body.parse({
+      orders: [
+        {
+          slug: 'dir-order',
+          title: 'Dir order',
+          body: 'Run locally',
+          line: 'fast',
+          externalRef: 'ext-1',
+          inputJson: { key: 'value' },
+        },
+      ],
+    });
+    expect(imported.orders[0]?.externalRef).toBe('ext-1');
+    expect(imported.orders[0]?.inputJson).toEqual({ key: 'value' });
+    expect(
+      orderArtifactSchema.safeParse({ kind: 'unknown', url: null }).success,
+    ).toBe(false);
   });
 });

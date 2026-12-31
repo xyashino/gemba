@@ -13,6 +13,8 @@ import {
 import type { JobSession, JobTokenUsage } from '@repo/contracts/jobs.contract';
 import type {
   Evidence,
+  OrderArtifact,
+  OrderInputJson,
   OrderRunOptions,
 } from '@repo/contracts/orders.contract';
 import { PROJECT_ADAPTERS } from '@repo/contracts/projects.contract';
@@ -61,6 +63,11 @@ export const orders = sqliteTable(
     status: text('status', { enum: ORDER_STATUSES }).notNull(),
     parentSlug: text('parent_slug'),
     planId: text('plan_id'),
+    externalRef: text('external_ref'),
+    inputJson: text('input_json', { mode: 'json' }).$type<OrderInputJson>(),
+    artifactJson: text('artifact_json', {
+      mode: 'json',
+    }).$type<OrderArtifact>(),
     issueNumber: integer('issue_number'),
     issueUrl: text('issue_url'),
     prUrl: text('pr_url'),
@@ -71,7 +78,7 @@ export const orders = sqliteTable(
     startedAt: text('started_at'),
     deliveredAt: text('delivered_at'),
     mergedAt: text('merged_at'),
-    resetWorktree: integer('reset_worktree', { mode: 'boolean' })
+    resetWorkspace: integer('reset_workspace', { mode: 'boolean' })
       .notNull()
       .default(false),
     runOptions: text('run_options', { mode: 'json' }).$type<OrderRunOptions>(),

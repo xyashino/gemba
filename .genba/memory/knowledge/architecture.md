@@ -171,13 +171,15 @@ packages/factory/src/
 packages/cell/src/
 ├── domain/                 # Role parsing, guidance, memory check, pr-body, pr-template, quota
 ├── builtin/                # Built-in ROLE.md templates (builder, doctor, kaizen, mechanic, planner)
-├── ports/                  # git, forge, operator, loopback-api
+├── ports/                  # git, forge, operator, workspace, delivery
 ├── adapters/
+│   ├── dir/                # non-git local workspace + delivery adapter
 │   ├── forge/              # gh / glab router + auth/PR probes
+│   ├── git-forge/          # git worktree + forge PR/andon adapter bundle
 │   ├── operator-endpoint/  # per-job loopback server for `genba operator`
-│   └── http/               # loopback-api client talking to Factory
+│   └── registry.ts         # exhaustive ProjectAdapter -> adapter bundle switch
 ├── runtime/
-│   ├── loop.ts             # Claim -> run -> archive -> report
+│   ├── loop.ts             # Claim -> run -> archive -> report (via adapterFor)
 │   ├── worktree.ts         # Order worktree lifecycle & changeover hooks
 │   ├── station-operator.ts # Agent run + operator verbs
 │   ├── station-inspection.ts

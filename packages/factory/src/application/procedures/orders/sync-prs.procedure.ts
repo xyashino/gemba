@@ -29,6 +29,9 @@ const syncPrs = (
       context.store.updateOrder(order.id, {
         status: outcome,
         prOutcome: outcome,
+        ...(order.artifactJson?.kind === 'pr'
+          ? { artifactJson: { ...order.artifactJson, outcome } }
+          : {}),
         mergedAt: outcome === 'merged' ? at : null,
         updatedAt: at,
       });

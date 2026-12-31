@@ -56,10 +56,14 @@ export const runSync = async (
   const manifest = await manifestOf(deps, root);
   const baseBranch = manifest.git.baseBranch;
   const forge = deps.forgeOf(manifest);
-  const delivered = (await allOrders(api)).filter(
-    (order): order is typeof order & { prNumber: number } =>
-      order.status === 'delivered' && order.prNumber !== null,
-  );
+  const delivered = (await allOrders(api)).flatMap((order) => {
+    if (order.status !== 'delivered') return [];
+    const prNumber =
+      order.artifactJson?.kind === 'pr'
+        ? (order.artifactJson.number ?? order.prNumber)
+        : order.prNumber;
+    return prNumber !== null ? [{ slug: order.slug, prNumber }] : [];
+  });
   const infos = await mapLimit(
     delivered,
     PR_STATUS_CONCURRENCY,

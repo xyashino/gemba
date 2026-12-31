@@ -22,12 +22,20 @@ export type CheckRow = {
   error: string | null;
 };
 
-const deliveredPrOf = (order: OrderSummary): DeliveredPr[] =>
-  order.status === 'delivered' &&
-  order.prNumber !== null &&
-  order.prUrl !== null
-    ? [{ slug: order.slug, prNumber: order.prNumber, prUrl: order.prUrl }]
+const deliveredPrOf = (order: OrderSummary): DeliveredPr[] => {
+  if (order.status !== 'delivered') return [];
+  const prNumber =
+    order.artifactJson?.kind === 'pr'
+      ? (order.artifactJson.number ?? order.prNumber)
+      : order.prNumber;
+  const prUrl =
+    order.artifactJson?.kind === 'pr'
+      ? (order.artifactJson.url ?? order.prUrl)
+      : order.prUrl;
+  return prNumber !== null && prUrl !== null
+    ? [{ slug: order.slug, prNumber, prUrl }]
     : [];
+};
 
 const rowOf = async (
   forge: ForgePort,

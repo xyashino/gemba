@@ -123,13 +123,16 @@ const createHarness = () => {
       issueUrl: null,
       prUrl: null,
       prNumber: null,
+      externalRef: null,
+      inputJson: null,
+      artifactJson: null,
+      resetWorkspace: false,
       prOutcome: null,
       createdAt: now,
       updatedAt: now,
       startedAt: now,
       deliveredAt: null,
       mergedAt: null,
-      resetWorktree: false,
       runOptions: null,
     };
     const step = {

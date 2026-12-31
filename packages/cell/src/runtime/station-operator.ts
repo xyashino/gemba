@@ -203,12 +203,13 @@ export const runAgent = async (
   });
   const promptPath = join(stationDir, PROMPT_FILE);
   await job.fs.writeText(promptPath, prompt);
+  const isGit = job.assignment.project.adapter === 'git-forge';
   const target: GuardTarget = {
     role,
     workspace,
     stationDir,
     permission,
-    startSha: await job.git.headSha(workspace.path),
+    startSha: isGit ? await job.git.headSha(workspace.path) : workspace.baseSha,
     stationId,
     ...(role.config.guards.appendOnly
       ? { existingPaths: await existingPathsOf(job, workspace, stationId) }
@@ -501,7 +502,7 @@ export const runAgent = async (
       await disposeWarm(job, activeWarm.handle, activeWarm.closeEndpoint);
     }
   }
-  if (permission === 'read') await restoreWorktree(job, target);
+  if (isGit && permission === 'read') await restoreWorktree(job, target);
   const parseContext = {
     ...(observedSession !== undefined
       ? {
@@ -541,6 +542,7 @@ export const runOperatorStation = async (
       : ['done', 'block "<reason>"'],
     accept: buildAccept(isJudge),
   });
+  const isGit = job.assignment.project.adapter === 'git-forge';
   const outcome: JobOutcome =
     judged.kind === 'passed' && isJudge
       ? {
@@ -549,13 +551,16 @@ export const runOperatorStation = async (
             {
               kind: 'audit',
               name: 'audit',
-              commit: await job.git.headSha(workspace.path),
+              commit: isGit
+                ? await job.git.headSha(workspace.path)
+                : workspace.baseSha,
             },
           ],
         }
       : judged;
   const role = await roleOf(job, agent.profile);
   if (
+    isGit &&
     outcome.kind === 'passed' &&
     agent.permission === 'write' &&
     !role.config.guards.preserveCommits

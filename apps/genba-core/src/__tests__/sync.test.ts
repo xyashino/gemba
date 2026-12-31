@@ -62,6 +62,10 @@ const orderOf = (
   prUrl:
     prNumber === null ? null : `https://github.com/org/repo/pull/${prNumber}`,
   prNumber,
+  externalRef: null,
+  inputJson: null,
+  artifactJson: null,
+  resetWorkspace: false,
   prOutcome: prNumber === null ? null : 'open',
   createdAt: '2026-11-30T10:00:00.000Z',
   updatedAt: '2026-11-30T10:00:00.000Z',
@@ -445,5 +449,36 @@ describe('genba sync', () => {
     await expect(
       runSync(depsOf(repo, port, {}, [], []), { json: false }),
     ).rejects.toThrow('no gc server is running: run `gc server start`');
+  });
+
+  it('reads PR number from artifactJson when legacy prNumber is null', async () => {
+    const repo = makeRepo();
+    const artifactOrder: WorkOrder = {
+      ...orderOf('artifact-sync', 'delivered', null),
+      artifactJson: {
+        kind: 'pr',
+        url: 'https://github.com/org/repo/pull/88',
+        number: 88,
+        outcome: 'open',
+      },
+    };
+    const { port, posted } = await startDaemon(repo, [artifactOrder]);
+    const outputs: string[] = [];
+
+    const code = await runSync(
+      depsOf(repo, port, { 88: { state: 'merged' } }, [], outputs),
+      { json: true },
+    );
+
+    expect(code).toBe(0);
+    expect(posted).toEqual([
+      { updates: [{ slug: 'artifact-sync', outcome: 'merged' }] },
+    ]);
+    expect(JSON.parse(outputs[0]!)).toEqual({
+      updated: [{ slug: 'artifact-sync', status: 'merged' }],
+      open: [],
+      stacked: [],
+      skipped: [],
+    });
   });
 });

@@ -7,6 +7,7 @@ import type {
   TriageOwner,
 } from '@repo/contracts/enums';
 import type { JobOutcome } from '@repo/contracts/jobs.contract';
+import type { OrderArtifact } from '@repo/contracts/orders.contract';
 import type { LineDefinition, StationDefinition } from '@repo/line/line';
 import {
   DELIVER_STATION,
@@ -61,8 +62,12 @@ export type Decision = {
   orderStatus?: OrderStatus;
   openIncident?: IncidentDraft;
   incident?: IncidentChange;
-  resetWorktree?: boolean;
-  delivered?: { prUrl: string | null; prNumber: number | null };
+  resetWorkspace?: boolean;
+  delivered?: {
+    prUrl: string | null;
+    prNumber: number | null;
+    artifact?: OrderArtifact | null;
+  };
 };
 
 export type DecisionInput = {
@@ -204,6 +209,7 @@ const afterStation = (input: DecisionInput): Decision => {
             delivered: {
               prUrl: outcome.prUrl ?? null,
               prNumber: outcome.prNumber ?? null,
+              artifact: outcome.artifact ?? null,
             },
           }
         : { steps: [passed], orderStatus: 'running' };
@@ -320,7 +326,7 @@ export const applyResolution = (
         steps: rewind(sequence[0] ?? DELIVER_STATION, () => 0),
         orderStatus: 'queued',
         incident: closed,
-        resetWorktree: true,
+        resetWorkspace: true,
       };
     case 'retry_step':
     case 'restart_from_step': {

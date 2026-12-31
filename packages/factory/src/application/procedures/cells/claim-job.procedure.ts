@@ -147,7 +147,7 @@ const claimJob = (
     };
     context.store.insertJob(job);
     // Side jobs read the worktree of the failed attempt, so they never recreate it.
-    const fresh = order.resetWorktree && !isSideStation(stationId);
+    const fresh = order.resetWorkspace && !isSideStation(stationId);
     context.store.updateOrder(order.id, {
       status: 'running',
       updatedAt: at,

@@ -22,6 +22,7 @@ import {
   projects,
 } from '#db/schema.ts';
 import { tempDir } from '../support/temp-dir.ts';
+import { CELL_TOKEN, createTestApp } from '../support/test-app.ts';
 
 const AT = '2026-11-27T10:00:00.000Z';
 
@@ -41,6 +42,10 @@ const order: WorkOrder = {
   issueUrl: null,
   prUrl: 'https://github.com/acme/app/pull/7',
   prNumber: 7,
+  externalRef: null,
+  inputJson: null,
+  artifactJson: null,
+  resetWorkspace: false,
   prOutcome: 'merged',
   createdAt: AT,
   updatedAt: AT,
@@ -169,6 +174,117 @@ describe('genba database', () => {
     expect(workOrderSchema.parse(db.select().from(orders).get())).toEqual(
       linked,
     );
+  });
+
+  it('round-trips generic payload fields across DB reopen', () => {
+    const path = dbPath();
+    const generic: WorkOrder = {
+      ...order,
+      id: 'o-generic',
+      externalRef: 'jira:ABC-123',
+      inputJson: { target: 'docs', flags: { dryRun: true } },
+      artifactJson: {
+        kind: 'dir',
+        path: '/tmp/out/docs',
+        summary: 'generated docs',
+      },
+      resetWorkspace: true,
+    };
+    const db1 = openGenbaDb(path);
+    db1.insert(orders).values(generic).run();
+    db1.$client.close();
+
+    const db2 = openGenbaDb(path);
+    expect(workOrderSchema.parse(db2.select().from(orders).get())).toEqual(
+      generic,
+    );
+    db2.$client.close();
+  });
+
+  it('writes artifactJson on deliver and updates outcome on sync-prs', async () => {
+    const { call } = createTestApp();
+    const imported = await call('POST', '/orders/import', {
+      body: {
+        orders: [
+          {
+            slug: 'artifact-order',
+            title: 'Artifact order',
+            body: 'body',
+            line: 'standard',
+            type: null,
+            priority: 'medium',
+            parentSlug: null,
+            planId: null,
+            externalRef: 'ext-1',
+            inputJson: { key: 'value' },
+          },
+        ],
+      },
+    });
+    expect(imported.status).toBe(200);
+
+    const claim = async () => {
+      const res = await call('POST', '/cells/claims', {
+        token: CELL_TOKEN,
+        body: { cellId: 'cell_1' },
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { assignment: { job: { id: string } } })
+        .assignment;
+    };
+    const complete = async (jobId: string, outcome: object) => {
+      const res = await call('POST', `/jobs/${jobId}/complete`, {
+        token: CELL_TOKEN,
+        body: { cellId: 'cell_1', durationMs: 10, outcome },
+      });
+      expect(res.status).toBe(200);
+    };
+
+    const build = await claim();
+    await complete(build.job.id, { kind: 'passed', summary: 'built' });
+    const gate = await claim();
+    await complete(gate.job.id, {
+      kind: 'passed',
+      summary: 'passed',
+      evidence: [{ kind: 'check', name: 'test', commit: 'abc1234' }],
+    });
+    const audit = await claim();
+    await complete(audit.job.id, { kind: 'passed', summary: 'audited' });
+    const deliver = await claim();
+    await complete(deliver.job.id, {
+      kind: 'passed',
+      summary: 'delivered',
+      prUrl: 'https://github.com/acme/app/pull/55',
+      prNumber: 55,
+    });
+
+    const deliveredRes = await call('GET', '/orders/artifact-order');
+    const delivered = ((await deliveredRes.json()) as { order: WorkOrder })
+      .order;
+    expect(delivered.externalRef).toBe('ext-1');
+    expect(delivered.inputJson).toEqual({ key: 'value' });
+    expect(delivered.artifactJson).toEqual({
+      kind: 'pr',
+      url: 'https://github.com/acme/app/pull/55',
+      number: 55,
+      outcome: 'open',
+    });
+
+    const syncRes = await call('POST', '/orders/sync-prs', {
+      body: {
+        updates: [{ slug: 'artifact-order', outcome: 'merged' }],
+      },
+    });
+    expect(syncRes.status).toBe(200);
+
+    const mergedRes = await call('GET', '/orders/artifact-order');
+    const merged = ((await mergedRes.json()) as { order: WorkOrder }).order;
+    expect(merged.artifactJson).toEqual({
+      kind: 'pr',
+      url: 'https://github.com/acme/app/pull/55',
+      number: 55,
+      outcome: 'merged',
+    });
   });
 
   it('round-trips an order with persisted runOptions across DB reopen', () => {

@@ -176,6 +176,10 @@ const orderOf = (
   prUrl:
     prNumber === null ? null : `https://github.com/org/repo/pull/${prNumber}`,
   prNumber,
+  externalRef: null,
+  inputJson: null,
+  artifactJson: null,
+  resetWorkspace: false,
   prOutcome: prNumber === null ? null : 'open',
   createdAt: '2026-11-30T10:00:00.000Z',
   updatedAt: '2026-11-30T10:00:00.000Z',
