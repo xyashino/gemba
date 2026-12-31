@@ -45,6 +45,47 @@ vi.mock('../cli/daemon-link.ts', () => ({
                   nextCursor: null,
                 };
               },
+              get: async (slug: string) => {
+                daemon.requests.push({
+                  method: 'GET',
+                  path: `/orders/${encodeURIComponent(slug)}`,
+                });
+                const imported = daemon.imported.find(
+                  (order) => order.slug === slug,
+                );
+                return {
+                  code: 200,
+                  order: {
+                    id: `id-${slug}`,
+                    slug,
+                    title: slug,
+                    body: 'body',
+                    line: 'standard',
+                    type: null,
+                    priority: 'medium',
+                    status: 'delivered',
+                    parentSlug: null,
+                    planId: null,
+                    issueNumber: 42,
+                    issueUrl: 'https://github.com/acme/app/issues/42',
+                    prUrl: 'https://github.com/acme/app/pull/7',
+                    prNumber: 7,
+                    externalRef: null,
+                    inputJson: imported?.inputJson ?? null,
+                    artifactJson: null,
+                    resetWorkspace: false,
+                    prOutcome: 'open',
+                    createdAt: '2026-12-27T00:00:00.000Z',
+                    updatedAt: '2026-12-27T00:00:00.000Z',
+                    startedAt: null,
+                    deliveredAt: null,
+                    mergedAt: null,
+                  },
+                  waitingOn: null,
+                  steps: [],
+                  jobs: [],
+                };
+              },
             },
           },
           health: {
@@ -135,7 +176,67 @@ vi.mock('../cli/daemon-link.ts', () => ({
     url: 'http://127.0.0.1:7072',
   }),
   requireDaemon: async () => {
-    throw new Error('unexpected requireDaemon');
+    if (!daemon.running) {
+      throw new Error('unexpected requireDaemon');
+    }
+    return {
+      api: {
+        orders: {
+          get: async (slug: string) => {
+            daemon.requests.push({
+              method: 'GET',
+              path: `/orders/${encodeURIComponent(slug)}`,
+            });
+            const imported = daemon.imported.find(
+              (order) => order.slug === slug,
+            );
+            return {
+              code: 200,
+              order: {
+                id: `id-${slug}`,
+                slug,
+                title: slug,
+                body: 'body',
+                line: 'standard',
+                type: null,
+                priority: 'medium',
+                status: 'queued',
+                parentSlug: null,
+                planId: null,
+                issueNumber: 99,
+                issueUrl: 'https://github.com/acme/app/issues/99',
+                prUrl: null,
+                prNumber: null,
+                externalRef: null,
+                inputJson: imported?.inputJson ?? null,
+                artifactJson: null,
+                resetWorkspace: false,
+                prOutcome: null,
+                createdAt: '2026-12-27T00:00:00.000Z',
+                updatedAt: '2026-12-27T00:00:00.000Z',
+                startedAt: null,
+                deliveredAt: null,
+                mergedAt: null,
+              },
+              waitingOn: null,
+              steps: [],
+              jobs: [],
+            };
+          },
+        },
+      },
+      health: {
+        code: 200,
+        host: 'test-host',
+        projectsCount: 1,
+        pid: 1,
+        eventSeq: 0,
+        desired: 1,
+        crashLoop: false,
+        cells: [],
+      },
+      url: 'http://127.0.0.1:7072',
+    };
   },
 }));
 
@@ -544,6 +645,18 @@ describe('genba orders create', () => {
       ['order', 'create', '--title', 'Bad', '--body', 'text', '--body-stdin'],
       '--body cannot be combined with --body-stdin',
     ],
+    [
+      ['order', 'create', '--title', 'Bad', '--input', '{"key":"value"}'],
+      '--input requires --import',
+    ],
+    [
+      ['order', 'create', '--title', 'Bad', '--input', 'not-json', '--import'],
+      'invalid --input JSON',
+    ],
+    [
+      ['order', 'create', '--title', 'Bad', '--input', '["a"]', '--import'],
+      'must be a JSON object',
+    ],
   ])('rejects invalid create input %j', async (argv, expectedError) => {
     const root = makeRepo();
     const out: string[] = [];
@@ -553,6 +666,55 @@ describe('genba orders create', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(err.join('\n')).toContain(expectedError);
+  });
+
+  it('persists --input JSON on import and exposes it via order show --json', async () => {
+    const root = makeRepo();
+    const forge = makeForge([]);
+    daemon.running = true;
+    const createOut: string[] = [];
+    const createErr: string[] = [];
+
+    const createCode = await runCli(
+      [
+        'order',
+        'create',
+        '--title',
+        'Parameterized Order',
+        '--slug',
+        'param-order',
+        '--input',
+        '{"key":"value"}',
+        '--import',
+        '--json',
+      ],
+      makeDeps(root, createOut, createErr, forge),
+    );
+
+    expect(createCode).toBe(EXIT.ok);
+    expect(createErr).toEqual([]);
+    expect(JSON.parse(createOut.join('\n'))).toMatchObject({
+      slug: 'param-order',
+      inputJson: { key: 'value' },
+      imported: 1,
+    });
+    expect(daemon.imported[0]).toMatchObject({
+      slug: 'param-order',
+      inputJson: { key: 'value' },
+    });
+
+    const showOut: string[] = [];
+    const showErr: string[] = [];
+    const showCode = await runCli(
+      ['order', 'show', 'param-order', '--json'],
+      makeDeps(root, showOut, showErr, forge),
+    );
+
+    expect(showCode).toBe(EXIT.ok);
+    expect(showErr).toEqual([]);
+    expect(JSON.parse(showOut.join('\n')).order.inputJson).toEqual({
+      key: 'value',
+    });
   });
 });
 

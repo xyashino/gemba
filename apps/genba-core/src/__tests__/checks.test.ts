@@ -50,7 +50,16 @@ const makeRepo = (): string => {
 
 const orderOf = (
   slug: string,
-  overrides: { status?: string; prNumber?: number | null } = {},
+  overrides: {
+    status?: string;
+    prNumber?: number | null;
+    artifactJson?: {
+      kind: 'pr';
+      url: string | null;
+      number: number | null;
+      outcome: 'open' | 'merged' | 'closed' | null;
+    } | null;
+  } = {},
 ) => {
   const prNumber = overrides.prNumber ?? null;
   return {
@@ -67,6 +76,7 @@ const orderOf = (
     prUrl:
       prNumber === null ? null : `https://github.com/acme/app/pull/${prNumber}`,
     prNumber,
+    artifactJson: overrides.artifactJson ?? null,
     prOutcome: null,
     createdAt: '2026-11-30T10:00:00.000Z',
     updatedAt: '2026-11-30T10:00:00.000Z',
@@ -264,5 +274,38 @@ describe('genba checks', () => {
 
     expect(code).toBe(EXIT.ok);
     expect(outputs).toEqual(['no delivered PRs']);
+  });
+
+  it('reads PR number and URL from artifactJson when legacy columns are null', async () => {
+    daemon.orders = [
+      orderOf('artifact-only', {
+        prNumber: null,
+        artifactJson: {
+          kind: 'pr',
+          url: 'https://github.com/acme/app/pull/77',
+          number: 77,
+          outcome: 'open',
+        },
+      }),
+    ];
+    const outputs: string[] = [];
+    const forge = forgeWith({
+      77: [{ name: 'ci', outcome: 'passing' }],
+    });
+
+    const code = await runChecks(depsOf(makeRepo(), forge, outputs), {
+      json: true,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(outputs[0]!)).toEqual([
+      {
+        slug: 'artifact-only',
+        prUrl: 'https://github.com/acme/app/pull/77',
+        state: 'passing',
+        failed: [],
+        error: null,
+      },
+    ]);
   });
 });

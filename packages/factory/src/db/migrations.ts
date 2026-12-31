@@ -8,6 +8,7 @@ import eventsOutbox from './migrations/0006_events_outbox.sql' with { type: 'tex
 import orderIssueRef from './migrations/0007_order_issue_ref.sql' with { type: 'text' };
 import orderRunOptions from './migrations/0008_order_run_options.sql' with { type: 'text' };
 import projects from './migrations/0009_projects.sql' with { type: 'text' };
+import genericOrderPayloads from './migrations/0010_generic_order_payloads.sql' with { type: 'text' };
 import journal from './migrations/meta/_journal.json' with { type: 'json' };
 
 export const migrations = embeddedMigrationsOf({
@@ -22,5 +23,6 @@ export const migrations = embeddedMigrationsOf({
     '0007_order_issue_ref': orderIssueRef,
     '0008_order_run_options': orderRunOptions,
     '0009_projects': projects,
+    '0010_generic_order_payloads': genericOrderPayloads,
   },
 });

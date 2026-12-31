@@ -6,7 +6,11 @@ import {
   orderTypeSchema,
 } from '@repo/contracts/enums';
 import type { OrderPriority, OrderType } from '@repo/contracts/enums';
-import type { OrderRunOptions } from '@repo/contracts/orders.contract';
+import { orderInputJsonSchema } from '@repo/contracts/orders.contract';
+import type {
+  OrderInputJson,
+  OrderRunOptions,
+} from '@repo/contracts/orders.contract';
 import {
   orderSlugOf,
   parseOrderIssue,
@@ -103,6 +107,7 @@ export type CreateOptions = {
   type?: string;
   body?: string;
   bodyStdin: boolean;
+  input?: string;
   import: boolean;
   json: boolean;
 };
@@ -202,6 +207,23 @@ const hasIssueOrderChanges = (
   existing.planId !== incoming.planId ||
   existing.issueNumber !== incoming.issueNumber ||
   existing.issueUrl !== incoming.issueUrl;
+
+const parseInputJson = (raw: string | undefined): OrderInputJson | null => {
+  if (raw === undefined) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new CliError(
+      `invalid --input JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const checked = orderInputJsonSchema.safeParse(parsed);
+  if (!checked.success) {
+    throw new CliError('invalid --input value: must be a JSON object');
+  }
+  return checked.data;
+};
 
 export const parseIssueNumberArg = (raw: string): number | null => {
   const match = ISSUE_NUMBER_RE.exec(raw.trim());
@@ -492,6 +514,10 @@ export const runCreate = async (
       `unknown line "${line}" (available: ${availableLines.join(', ') || 'none'})`,
     );
   }
+  const inputJson = parseInputJson(options.input);
+  if (inputJson !== null && !options.import) {
+    throw new CliError('--input requires --import to persist inputJson');
+  }
   const body = options.bodyStdin
     ? await readStdinOf(deps)
     : (options.body ?? '');
@@ -535,7 +561,11 @@ export const runCreate = async (
     const { api } = await ensureDaemon(deps);
     const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
     parsed = resolveIssueOrderRefs([parsed], knownSlugsByIssue)[0]!;
-    const outcome = await submitOrderBatch(api, [parsed]);
+    const outcome = await submitOrderBatch(
+      api,
+      [parsed],
+      inputJson !== null ? { inputJson } : undefined,
+    );
     imported = outcome.imported;
     updated = outcome.updated;
     skipped = outcome.skipped;
@@ -553,6 +583,7 @@ export const runCreate = async (
           priority: parsed.priority,
           parentSlug: parsed.parentSlug,
           status: parsed.status,
+          ...(inputJson !== null ? { inputJson } : {}),
           imported,
           updated,
           skipped,

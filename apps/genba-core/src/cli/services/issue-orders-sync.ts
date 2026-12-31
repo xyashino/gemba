@@ -1,4 +1,7 @@
-import type { OrderRunOptions } from '@repo/contracts/orders.contract';
+import type {
+  OrderInputJson,
+  OrderRunOptions,
+} from '@repo/contracts/orders.contract';
 import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import { parseOrderIssue, resolveIssueOrderRefs } from '@repo/line/order';
 import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
@@ -43,6 +46,8 @@ export const submitOrderBatch = async (
     projectId?: string;
     activeIssueNumbers?: readonly number[];
     runOptions?: OrderRunOptions | null;
+    inputJson?: OrderInputJson | null;
+    externalRef?: string | null;
   },
 ) =>
   api.orders.import({
@@ -62,6 +67,12 @@ export const submitOrderBatch = async (
         planId: order.planId,
         issueNumber: order.issueNumber ?? null,
         issueUrl: order.issueUrl ?? null,
+        ...(options?.inputJson !== undefined
+          ? { inputJson: options.inputJson }
+          : {}),
+        ...(options?.externalRef !== undefined
+          ? { externalRef: options.externalRef }
+          : {}),
         ...(options?.runOptions !== undefined
           ? { runOptions: options.runOptions }
           : {}),

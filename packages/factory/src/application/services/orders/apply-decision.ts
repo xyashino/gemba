@@ -1,3 +1,4 @@
+import type { OrderArtifact } from '@repo/contracts/orders.contract';
 import type { Decision } from '#domain/schedule.ts';
 import type { StoredOrder } from '#application/ports/store.port.ts';
 import type { FactoryContext } from '#application/core/context.ts';
@@ -98,7 +99,50 @@ const applyIncident = (
   });
 };
 
-/** Writes one scheduler decision; call inside a transaction. */
+const deliveredPatchOf = (
+  delivered: NonNullable<Decision['delivered']>,
+  at: string,
+) => {
+  const artifact: OrderArtifact | null =
+    delivered.artifact ??
+    (delivered.prUrl !== null || delivered.prNumber !== null
+      ? {
+          kind: 'pr',
+          url: delivered.prUrl,
+          number: delivered.prNumber,
+          outcome: delivered.prNumber === null ? null : 'open',
+        }
+      : null);
+  const prUrl = artifact?.kind === 'pr' ? artifact.url : delivered.prUrl;
+  const prNumber =
+    artifact?.kind === 'pr' ? artifact.number : delivered.prNumber;
+  const prOutcome =
+    artifact?.kind === 'pr'
+      ? artifact.outcome
+      : prNumber === null
+        ? null
+        : ('open' as const);
+  return {
+    prUrl,
+    prNumber,
+    prOutcome,
+    artifactJson: artifact,
+    deliveredAt: at,
+  };
+};
+
+const deliveredDetailOf = (
+  delivered: Decision['delivered'],
+): string | undefined => {
+  if (delivered === undefined) return undefined;
+  if (delivered.artifact?.kind === 'pr')
+    return delivered.artifact.url ?? undefined;
+  if (delivered.artifact?.kind === 'dir') {
+    return delivered.artifact.summary ?? delivered.artifact.path;
+  }
+  return delivered.prUrl ?? undefined;
+};
+
 export const applyDecision = (
   context: FactoryContext,
   order: StoredOrder,
@@ -111,15 +155,10 @@ export const applyDecision = (
   context.store.updateOrder(order.id, {
     status,
     updatedAt: at,
-    ...(decision.resetWorktree === true ? { resetWorktree: true } : {}),
+    ...(decision.resetWorkspace === true ? { resetWorkspace: true } : {}),
     ...(decision.delivered === undefined
       ? {}
-      : {
-          prUrl: decision.delivered.prUrl,
-          prNumber: decision.delivered.prNumber,
-          prOutcome: decision.delivered.prNumber === null ? null : 'open',
-          deliveredAt: at,
-        }),
+      : deliveredPatchOf(decision.delivered, at)),
   });
   if (status !== order.status) {
     context.publish({
@@ -128,7 +167,7 @@ export const applyDecision = (
       projectId: order.projectId,
       order: order.slug,
       status,
-      detail: decision.delivered?.prUrl ?? undefined,
+      detail: deliveredDetailOf(decision.delivered),
     });
   }
 };

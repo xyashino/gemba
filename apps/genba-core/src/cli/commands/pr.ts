@@ -72,15 +72,38 @@ const listEvidenceFiles = (repoRoot: string, slug: string): string[] => {
   return files.sort();
 };
 
+const prNumberOf = (order: OrderDetail['order']): number | null => {
+  if (order.artifactJson?.kind === 'pr' && order.artifactJson.number !== null) {
+    return order.artifactJson.number;
+  }
+  return order.prNumber;
+};
+
 const orderWithPrOf = async (
   api: CliFactoryClient,
   slug: string,
 ): Promise<{ detail: OrderDetail; prNumber: number }> => {
   const detail = await orderDetailOf(api, slug);
-  if (detail.order.prNumber === null) {
+  const prNumber = prNumberOf(detail.order);
+  if (prNumber === null) {
     throw new CliError(`order ${slug} has no PR`);
   }
-  return { detail, prNumber: detail.order.prNumber };
+  return { detail, prNumber };
+};
+
+const requireGitForgeProject = async (
+  deps: CliDeps,
+  api: CliFactoryClient,
+  projectRef: string | undefined,
+): Promise<string> => {
+  if (projectRef === undefined) return repoRootOf(deps);
+  const project = await resolveProjectOf(deps, api, projectRef);
+  if (project.adapter !== 'git-forge') {
+    throw new CliError(
+      `project ${project.name} uses adapter "${project.adapter}"; PR commands require a git-forge project`,
+    );
+  }
+  return project.rootPath;
 };
 
 const checksSummaryOf = async (
@@ -139,10 +162,7 @@ export const runPrView = async (
   options: PrViewOptions,
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  const root =
-    options.project !== undefined
-      ? (await resolveProjectOf(deps, api, options.project)).rootPath
-      : await repoRootOf(deps);
+  const root = await requireGitForgeProject(deps, api, options.project);
   const forge = deps.forgeOf(await manifestOf(deps, root));
   const { prNumber } = await orderWithPrOf(api, slug);
   const [pr, checks] = await Promise.all([
@@ -169,10 +189,7 @@ export const runPrMerge = async (
     );
   }
   const { api } = await requireDaemon(deps);
-  const root =
-    options.project !== undefined
-      ? (await resolveProjectOf(deps, api, options.project)).rootPath
-      : await repoRootOf(deps);
+  const root = await requireGitForgeProject(deps, api, options.project);
   const forge = deps.forgeOf(await manifestOf(deps, root));
   const { detail, prNumber } = await orderWithPrOf(api, slug);
   if (detail.order.status !== 'delivered') {

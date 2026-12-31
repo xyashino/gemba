@@ -18,19 +18,21 @@ export const runInspectionStation = async (
   const readLog = async (): Promise<string> =>
     (await readIfPresent(job.fs, logPath)) ?? '';
   await job.fs.remove(logPath);
-  // The cleanup below must never discard work, so commit any first.
-  if (!(await job.git.isClean(workspace.path))) {
+  const isGit = job.assignment.project.adapter === 'git-forge';
+  if (isGit && !(await job.git.isClean(workspace.path))) {
     await job.git.commitAll(workspace.path, WIP_MESSAGE);
   }
   const commands = station.exec;
-  const tested = await job.git.headSha(workspace.path);
+  const tested = isGit
+    ? await job.git.headSha(workspace.path)
+    : workspace.baseSha;
   const evidence: Evidence[] = [];
   try {
     for (const command of commands) {
       let retries = 0;
       for (;;) {
         if (retries > 0) {
-          await job.git.discardChanges(workspace.path);
+          if (isGit) await job.git.discardChanges(workspace.path);
           await job.fs.appendText(
             logPath,
             `--- retry ${retries}/${station.flakyRetries}: ${command} ---\n`,
@@ -89,7 +91,8 @@ export const runInspectionStation = async (
       },
     };
   } finally {
-    // Checks may leave files behind; the next station starts from the committed tree.
-    if (!job.signal.aborted) await job.git.discardChanges(workspace.path);
+    if (isGit && !job.signal.aborted) {
+      await job.git.discardChanges(workspace.path);
+    }
   }
 };

@@ -84,7 +84,7 @@ Orders:
                                list recent orders (default: last 7d, limit 5)
   order show <slug> [--json]   show one order
   order inbox [--json]         list open order issues against daemon queue and lines
-  order create --title <title> [--slug <slug>] [--line <line>] [--priority <p>] [--parent <slug|#n>] [--type <t>] [--body <text> | --body-stdin] [--import] [--json]
+  order create --title <title> [--slug <slug>] [--line <line>] [--priority <p>] [--parent <slug|#n>] [--type <t>] [--body <text> | --body-stdin] [--input <json>] [--import] [--json]
                                create a forge order issue and optionally import it
   order import [<issue>...] [--json]
                                sync open labeled issues, or import the given issue numbers
@@ -461,6 +461,7 @@ const commandsList = (): readonly CommandEntry[] => [
       type: { type: 'string' },
       body: { type: 'string' },
       'body-stdin': { type: 'boolean', default: false },
+      input: { type: 'string' },
       import: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
     },
@@ -475,6 +476,7 @@ const commandsList = (): readonly CommandEntry[] => [
             type: stringOpt(values.type),
             body: stringOpt(values.body),
             bodyStdin: Boolean(values['body-stdin']),
+            input: stringOpt(values.input),
             import: Boolean(values.import),
             json: Boolean(values.json),
           })

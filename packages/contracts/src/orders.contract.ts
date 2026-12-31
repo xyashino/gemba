@@ -54,6 +54,26 @@ export const orderRunOptionsSchema = z.object({
     .optional(),
 });
 
+export const orderInputJsonSchema = z.record(z.string(), z.unknown());
+
+export const orderArtifactSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('pr'),
+    url: z.url().nullable(),
+    number: z.number().int().positive().nullable(),
+    outcome: prOutcomeSchema.nullable(),
+  }),
+  z.object({
+    kind: z.literal('dir'),
+    path: z.string().min(1),
+    summary: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('custom'),
+    data: z.record(z.string(), z.unknown()),
+  }),
+]);
+
 export const workOrderSchema = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1).default(DEFAULT_PROJECT_ID),
@@ -66,11 +86,15 @@ export const workOrderSchema = z.object({
   status: orderStatusSchema,
   parentSlug: slugSchema.nullable(),
   planId: z.string().min(1).nullable(),
+  externalRef: z.string().min(1).nullable().default(null),
+  inputJson: orderInputJsonSchema.nullable().default(null),
+  artifactJson: orderArtifactSchema.nullable().default(null),
   issueNumber: z.number().int().positive().nullable().default(null),
   issueUrl: z.url().nullable().default(null),
   prUrl: z.url().nullable(),
   prNumber: z.number().int().positive().nullable(),
   prOutcome: prOutcomeSchema.nullable(),
+  resetWorkspace: z.boolean().default(false),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   startedAt: z.string().nullable(),
@@ -121,6 +145,8 @@ export const importOrdersContract = {
           priority: orderPrioritySchema.default('medium'),
           parentSlug: slugSchema.nullable().default(null),
           planId: z.string().min(1).nullable().default(null),
+          externalRef: z.string().min(1).nullable().optional(),
+          inputJson: orderInputJsonSchema.nullable().optional(),
           issueNumber: z.number().int().positive().nullable().default(null),
           issueUrl: z.url().nullable().default(null),
           runOptions: orderRunOptionsSchema.nullable().optional(),
@@ -170,6 +196,8 @@ export const syncPrsContract = {
 } satisfies ZodContract;
 
 export type OrderRunOptions = z.infer<typeof orderRunOptionsSchema>;
+export type OrderInputJson = z.infer<typeof orderInputJsonSchema>;
+export type OrderArtifact = z.infer<typeof orderArtifactSchema>;
 export type Evidence = z.infer<typeof evidenceSchema>;
 export type OrderStep = z.infer<typeof orderStepSchema>;
 export type WorkOrder = z.infer<typeof workOrderSchema>;

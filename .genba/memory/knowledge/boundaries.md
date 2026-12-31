@@ -41,8 +41,8 @@ Hub (0..1, optional, multi-repo)            Line (static YAML blueprint, zero st
 ## Worktree & Workspace Ownership
 
 - **Cell = `herdr` workspace (`cell-1..N`)**: reusable worker slot (1 process, 1 workspace, 1 timeline). Never owns a worktree across jobs.
-- **Order = git worktree + branch + PR**: `.worktrees/<slug>/` on `<type>/<slug>` (or `genba/<slug>` when `type` is omitted). Created on first station, reused across stations and Cells, reset only on `restart_from_scratch`, removed on `deliver`.
-- **Line / Plan / Job != worktree**: Lines are static blueprints; Plans group `1..N` Orders (parallel or stacked via `parentSlug`); Jobs of an Order share its worktree so commits flow between stations.
+- **Order = workspace + delivery artifact**: for `git-forge` projects, `.worktrees/<slug>/` on `<type>/<slug>` (or `genba/<slug>` when `type` is omitted), reused across stations and Cells, reset only on `restart_from_scratch` (`resetWorkspace`), removed on `deliver`. For `dir` projects, the project directory is used directly with zero git/forge calls and a local `dir` artifact recorded in `artifactJson`.
+- **Line / Plan / Job != worktree**: Lines are static blueprints; Plans group `1..N` Orders (parallel or stacked via `parentSlug`); Jobs of an Order share its workspace so outputs flow between stations.
 
 ## Ownership Matrix
 
@@ -61,7 +61,9 @@ One Factory per repo, state in `<repo>/.genba-local/`; CLI token (`cli-token`) a
 ## Git & Forge Ownership
 
 - `packages/forge` (`@repo/forge`) owns git (`@repo/forge/git`) and unified gh/glab client (`createForge` with configurable `markers: { prefix, issueLabel }`, defaulting to `forge` and `issue`).
-- `packages/cell` builds git and gh/glab PR/andon wiring (`adapters/forge/forge.ts`) on `@repo/forge` with `markers: { prefix: 'genba', issueLabel: 'andon' }`, keeping Genba-specific `Body.fit`, `secret-guard`, and `genba:andon` label/warning mapping in `packages/cell`.
+- `packages/cell` exposes narrow `WorkspaceAdapter` (`ports/workspace.port.ts`) and `DeliveryAdapter` (`ports/delivery.port.ts`) ports selected via an exhaustive switch in `adapters/registry.ts` from `assignment.project.adapter` (`git-forge` | `dir`).
+- `packages/cell/src/adapters/git-forge/` wraps `worktree.ts`, `station-deliver.ts`, and `@repo/forge` with `markers: { prefix: 'genba', issueLabel: 'andon' }`, keeping Genba-specific `Body.fit`, `secret-guard`, and `genba:andon` label/warning mapping in `packages/cell`.
+- `packages/cell/src/adapters/dir/` provides a local non-git adapter (`prepare` = project dir, `deliver` = `{ kind: 'dir', path, summary }`, `escalate` = local-only) with zero git/forge calls.
 - `packages/factory`, `packages/line`, `apps/hub`, and `apps/web` never depend on `@repo/forge`.
 
 ## Topology & Seam Contracts

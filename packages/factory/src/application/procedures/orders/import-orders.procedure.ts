@@ -48,7 +48,11 @@ const hasOrderChanges = (
   existing.planId !== incoming.planId ||
   (incoming.issueNumber !== null &&
     existing.issueNumber !== incoming.issueNumber) ||
-  (incoming.issueUrl !== null && existing.issueUrl !== incoming.issueUrl);
+  (incoming.issueUrl !== null && existing.issueUrl !== incoming.issueUrl) ||
+  (incoming.externalRef !== undefined &&
+    existing.externalRef !== incoming.externalRef) ||
+  (incoming.inputJson !== undefined &&
+    JSON.stringify(existing.inputJson) !== JSON.stringify(incoming.inputJson));
 
 const orderedOf = (
   incoming: ImportInput['orders'],
@@ -164,10 +168,15 @@ const importOrders = (
           id,
           projectId,
           status: 'queued',
+          externalRef:
+            order.externalRef ??
+            (order.issueNumber !== null ? `#${order.issueNumber}` : null),
+          inputJson: order.inputJson ?? null,
+          artifactJson: null,
           prUrl: null,
           prNumber: null,
           prOutcome: null,
-          resetWorktree: false,
+          resetWorkspace: false,
           runOptions: order.runOptions ?? null,
           createdAt: at,
           updatedAt: at,
@@ -195,6 +204,10 @@ const importOrders = (
         priority: next.priority,
         parentSlug: next.parentSlug,
         planId: next.planId,
+        ...(next.externalRef !== undefined
+          ? { externalRef: next.externalRef }
+          : {}),
+        ...(next.inputJson !== undefined ? { inputJson: next.inputJson } : {}),
         ...(next.issueNumber !== null ? { issueNumber: next.issueNumber } : {}),
         ...(next.issueUrl !== null ? { issueUrl: next.issueUrl } : {}),
         ...(next.runOptions !== undefined

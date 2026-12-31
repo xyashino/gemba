@@ -76,7 +76,7 @@ export const settleJob = (
   });
   // Cleared only now: a requeued job must still recreate the worktree.
   if (!isSideStation(job.stationId)) {
-    context.store.updateOrder(job.orderId, { resetWorktree: false });
+    context.store.updateOrder(job.orderId, { resetWorkspace: false });
   }
   const order = context.store.findOrder(job.orderId)!;
   context.publish({

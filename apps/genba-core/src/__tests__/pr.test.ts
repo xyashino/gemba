@@ -19,6 +19,7 @@ import type {
 } from '@repo/cell/ports/forge.port';
 import type { OrderStatus } from '@repo/contracts/enums';
 import type { WorkOrder } from '@repo/contracts/orders.contract';
+import type { Project } from '@repo/contracts/projects.contract';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
 import { hostStateDirOf } from '@repo/line/state-dir';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
@@ -32,6 +33,7 @@ const servers: Server[] = [];
 
 type DaemonOptions = {
   orders?: WorkOrder[];
+  projects?: Project[];
   syncStatus?: number;
 };
 
@@ -75,6 +77,10 @@ const orderOf = (
   prUrl:
     prNumber === null ? null : `https://github.com/org/repo/pull/${prNumber}`,
   prNumber,
+  externalRef: null,
+  inputJson: null,
+  artifactJson: null,
+  resetWorkspace: false,
   prOutcome: prNumber === null ? null : 'open',
   createdAt: '2026-11-30T10:00:00.000Z',
   updatedAt: '2026-11-30T10:00:00.000Z',
@@ -117,7 +123,7 @@ const bodyOf = async (request: IncomingMessage): Promise<unknown> => {
 
 const startDaemon = async (
   repo: string,
-  { orders = [], syncStatus = 200 }: DaemonOptions = {},
+  { orders = [], projects = [], syncStatus = 200 }: DaemonOptions = {},
 ): Promise<{ port: number; posted: unknown[] }> => {
   const posted: unknown[] = [];
   const server = createServer(async (request, response) => {
@@ -137,6 +143,9 @@ const startDaemon = async (
         crashLoop: false,
         cells: [],
       });
+    }
+    if (path === '/api/v1/projects' && request.method === 'GET') {
+      return reply(200, { code: 200, items: projects });
     }
     const orderMatch = /^\/api\/v1\/orders\/([^/]+)$/.exec(path);
     if (orderMatch !== null && request.method === 'GET') {
@@ -415,6 +424,61 @@ describe('genba pr view', () => {
     expect(code).not.toBe(EXIT.ok);
     expect(err.join('\n')).toContain('order bare-order has no PR');
   });
+
+  it('reads PR number from artifactJson when prNumber column is null', async () => {
+    const repo = makeRepo();
+    const artifactOrder: WorkOrder = {
+      ...orderOf('artifact-pr', 'delivered', null),
+      artifactJson: {
+        kind: 'pr',
+        url: 'https://github.com/org/repo/pull/42',
+        number: 42,
+        outcome: 'open',
+      },
+    };
+    const { port } = await startDaemon(repo, { orders: [artifactOrder] });
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'view', 'artifact-pr', '--json'],
+      depsOf(repo, port, forgeWith(), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(err).toEqual([]);
+    expect(JSON.parse(out[0]!).pr.number).toBe(42);
+  });
+
+  it('rejects non-git-forge projects with a clear error', async () => {
+    const repo = makeRepo();
+    const dirProject: Project = {
+      id: 'proj-dir',
+      name: 'docs',
+      adapter: 'dir',
+      rootPath: repo,
+      maxCells: 1,
+      configJson: null,
+      createdAt: '2026-11-30T10:00:00.000Z',
+      updatedAt: '2026-11-30T10:00:00.000Z',
+    };
+    const { port } = await startDaemon(repo, {
+      orders: [orderOf('doc-order', 'delivered', 42)],
+      projects: [dirProject],
+    });
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'view', 'doc-order', '--project', 'docs'],
+      depsOf(repo, port, forgeWith(), out, err),
+    );
+
+    expect(code).not.toBe(EXIT.ok);
+    expect(err.join('\n')).toContain(
+      'project docs uses adapter "dir"; PR commands require a git-forge project',
+    );
+  });
 });
 
 describe('genba pr merge', () => {
@@ -565,5 +629,38 @@ describe('genba pr merge', () => {
     expect(mergeCalls).toHaveLength(1);
     expect(err.join('\n')).toContain('PR #42 merged remotely');
     expect(err.join('\n')).toContain('gc pr sync');
+  });
+
+  it('rejects merge for non-git-forge projects without calling forge.mergePr', async () => {
+    const repo = makeRepo();
+    const dirProject: Project = {
+      id: 'proj-dir',
+      name: 'docs',
+      adapter: 'dir',
+      rootPath: repo,
+      maxCells: 1,
+      configJson: null,
+      createdAt: '2026-11-30T10:00:00.000Z',
+      updatedAt: '2026-11-30T10:00:00.000Z',
+    };
+    const { port, posted } = await startDaemon(repo, {
+      orders: [orderOf('doc-order', 'delivered', 42)],
+      projects: [dirProject],
+    });
+    const mergeCalls: MergeCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'merge', 'doc-order', '--project', 'docs'],
+      depsOf(repo, port, forgeWith({ mergeCalls }), out, err),
+    );
+
+    expect(code).not.toBe(EXIT.ok);
+    expect(mergeCalls).toEqual([]);
+    expect(posted).toEqual([]);
+    expect(err.join('\n')).toContain(
+      'project docs uses adapter "dir"; PR commands require a git-forge project',
+    );
   });
 });

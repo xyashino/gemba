@@ -27,16 +27,11 @@ import {
   recordFailure,
   writeRunSummary,
 } from './loop-archive.ts';
-import {
-  runDeliverStation,
-  runEscalation,
-  syncIssueStatusLabels,
-} from './station-deliver.ts';
+import { adapterFor } from '../adapters/registry.ts';
 import { runInspectionStation } from './station-inspection.ts';
 import { runMechanicStation } from './station-mechanic.ts';
 import { runOperatorStation } from './station-operator.ts';
 import type { StationRun } from './station-operator.ts';
-import { ensureWorktree, runWorktreeHook } from './worktree.ts';
 
 const IDLE_MS = 500;
 const MAX_UNREACHABLE = 10;
@@ -84,23 +79,41 @@ const noteFor =
 
 const runStation = async (job: JobContext): Promise<StationRun> => {
   const { stationId } = job.assignment.job;
-  if (stationId === ESCALATE_STATION) return runEscalation(job);
+  const adapters = adapterFor(job.assignment.project.adapter);
+  if (stationId === ESCALATE_STATION) {
+    const escalated = await adapters.delivery.escalate(
+      job,
+      job.assignment.incident,
+    );
+    return escalated.run;
+  }
   if (stationId === MECHANIC_STATION) {
-    return runMechanicStation(job, await ensureWorktree(job));
+    const prepared = await adapters.workspace.prepare(job);
+    return runMechanicStation(job, prepared.workspace);
   }
-  const workspace = await ensureWorktree(job, { changeover: true });
-  const failure = await runWorktreeHook(job, workspace);
-  if (failure !== null) {
-    return { outcome: { kind: 'env_error', detail: failure } };
+  const prepared = await adapters.workspace.prepare(job, {
+    changeover: true,
+    runHook: true,
+  });
+  if (prepared.hookFailure !== undefined && prepared.hookFailure !== null) {
+    await prepared.cleanup?.().catch(() => undefined);
+    return { outcome: { kind: 'env_error', detail: prepared.hookFailure } };
   }
-  if (stationId === DELIVER_STATION) return runDeliverStation(job, workspace);
-  const station = job.line.stations.find((entry) => entry.id === stationId);
-  if (station === undefined) {
-    throw new Error(`line ${job.line.name} has no station ${stationId}`);
+  try {
+    if (stationId === DELIVER_STATION) {
+      const delivered = await adapters.delivery.deliver(job, prepared);
+      return delivered.run;
+    }
+    const station = job.line.stations.find((entry) => entry.id === stationId);
+    if (station === undefined) {
+      throw new Error(`line ${job.line.name} has no station ${stationId}`);
+    }
+    return station.kind === 'operator'
+      ? await runOperatorStation(job, prepared.workspace, station)
+      : await runInspectionStation(job, prepared.workspace, station);
+  } finally {
+    await prepared.cleanup?.().catch(() => undefined);
   }
-  return station.kind === 'operator'
-    ? runOperatorStation(job, workspace, station)
-    : runInspectionStation(job, workspace, station);
 };
 
 const report = async (
@@ -221,9 +234,12 @@ const runJob = async (
       job.stationId !== ESCALATE_STATION &&
       job.stationId !== DELIVER_STATION
     ) {
-      const labelWarnings = await syncIssueStatusLabels(jobContext, 'running');
-      for (const warning of labelWarnings) {
-        deps.log(`${order.slug} label warning: ${warning}`);
+      const syncStatus = adapterFor(project.adapter).delivery.syncStatus;
+      if (syncStatus !== undefined) {
+        const labelWarnings = await syncStatus(jobContext, 'running');
+        for (const warning of labelWarnings) {
+          deps.log(`${order.slug} label warning: ${warning}`);
+        }
       }
     }
     run = await runStation(jobContext);

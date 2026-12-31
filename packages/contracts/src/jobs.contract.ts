@@ -10,6 +10,7 @@ import {
 } from './enums.ts';
 import {
   evidenceSchema,
+  orderArtifactSchema,
   orderStepSchema,
   waitingOnSchema,
   workOrderSchema,
@@ -114,6 +115,7 @@ export const jobOutcomeSchema = z.discriminatedUnion('kind', [
     summary: z.string().optional(),
     prUrl: z.url().optional(),
     prNumber: z.number().int().positive().optional(),
+    artifact: orderArtifactSchema.optional(),
     evidence: z.array(evidenceSchema).optional(),
     warning: z.string().optional(),
   }),

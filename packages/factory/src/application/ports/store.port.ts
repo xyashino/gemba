@@ -8,7 +8,7 @@ import type {
 import type { Project } from '@repo/contracts/projects.contract';
 import type { FactoryEvent } from '../core/context.ts';
 
-export type StoredOrder = WorkOrder & { resetWorktree: boolean };
+export type StoredOrder = WorkOrder;
 
 export type StoredStep = OrderStep & {
   feedback: string | null;
