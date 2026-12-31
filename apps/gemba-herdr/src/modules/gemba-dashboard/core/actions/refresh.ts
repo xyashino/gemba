@@ -250,7 +250,9 @@ export const refreshDashboard = async (
       pruneSelectedInboxIssue(store);
       store.state.incidents = parsed.incidents ?? [];
       store.state.stats = parsed.stats ?? null;
-      store.state.activity = parsed.activity ?? [];
+      if (parsed.activity !== undefined) {
+        store.state.activity = parsed.activity;
+      }
     }
     store.state.connection = transitionConnection(store.state.connection, {
       type: 'connected',

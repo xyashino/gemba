@@ -455,10 +455,15 @@ describe('snapshot contract', () => {
       sinceSeq: 7,
     });
     expect(
-      snapshotContract.in.query.parse({ sinceSeq: 0, statsSince: '24h' }),
+      snapshotContract.in.query.parse({
+        sinceSeq: 0,
+        statsSince: '24h',
+        activityLimit: '25',
+      }),
     ).toEqual({
       sinceSeq: 0,
       statsSince: '24h',
+      activityLimit: 25,
     });
 
     for (const invalid of [
@@ -467,6 +472,9 @@ describe('snapshot contract', () => {
       { sinceSeq: '1.5' },
       { sinceSeq: 'abc' },
       { statsSince: '' },
+      { activityLimit: '0' },
+      { activityLimit: '501' },
+      { activityLimit: 'abc' },
     ]) {
       expect(snapshotContract.in.query.safeParse(invalid).success).toBe(false);
     }
@@ -497,6 +505,14 @@ describe('snapshot contract', () => {
       },
       orders: [{ ...SAMPLE_ORDER, waitingOn: null }],
       incidents: [],
+      activity: [
+        {
+          type: 'order',
+          at: '2026-12-29T10:00:00.000Z',
+          order: 'add-login',
+          status: 'delivered',
+        },
+      ],
       stats: {
         filters: { line: null, since: null, sinceIso: null },
         totals: {

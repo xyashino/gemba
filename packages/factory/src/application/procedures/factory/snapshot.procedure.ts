@@ -1,5 +1,8 @@
 import { hostname } from 'node:os';
-import { snapshotContract } from '@repo/contracts/factory.contract';
+import {
+  SNAPSHOT_ACTIVITY_LIMIT_DEFAULT,
+  snapshotContract,
+} from '@repo/contracts/factory.contract';
 import { nowOf } from '#application/core/context.ts';
 import { BadRequest } from '#application/core/error-handling.ts';
 import { cliProcedure } from '#application/core/procedure.ts';
@@ -54,6 +57,13 @@ export const snapshotProcedure = cliProcedure({
       sinceIso,
     });
 
+    const activity = ctx.store
+      .recentEvents(
+        query.activityLimit ?? SNAPSHOT_ACTIVITY_LIMIT_DEFAULT,
+        query.projectId,
+      )
+      .map((event) => event.payload);
+
     return {
       code: 200 as const,
       unchanged: false as const,
@@ -68,6 +78,7 @@ export const snapshotProcedure = cliProcedure({
       orders,
       incidents,
       stats,
+      activity,
     };
   },
 });

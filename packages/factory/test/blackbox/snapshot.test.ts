@@ -105,7 +105,55 @@ describe('GET /api/v1/snapshot', () => {
     }
   });
 
-  it('rejects invalid sinceSeq and statsSince query parameters with 400', async () => {
+  it('returns recent persisted activity newest-first and honors activityLimit and projectId', async () => {
+    const app = createTestApp();
+    app.events.publish({
+      type: 'order',
+      at: '2026-12-31T10:00:00.000Z',
+      projectId: 'proj-a',
+      order: 'order-a',
+      status: 'queued',
+    });
+    app.events.publish({
+      type: 'order',
+      at: '2026-12-31T10:01:00.000Z',
+      projectId: 'proj-b',
+      order: 'order-b',
+      status: 'queued',
+    });
+    app.events.publish({
+      type: 'cells',
+      at: '2026-12-31T10:02:00.000Z',
+      detail: '1/1',
+    });
+
+    const limited = await replyOf(app.call('GET', '/snapshot?activityLimit=2'));
+    expect(limited.status).toBe(200);
+    const parsedLimited = snapshotContract.out[200].parse(limited.body);
+    expect(parsedLimited.unchanged).toBe(false);
+    if (!parsedLimited.unchanged) {
+      expect(parsedLimited.activity?.map((event) => event.type)).toEqual([
+        'cells',
+        'order',
+      ]);
+      expect(parsedLimited.activity?.[1]?.order).toBe('order-b');
+    }
+
+    const scoped = await replyOf(
+      app.call('GET', '/snapshot?projectId=proj-a&activityLimit=10'),
+    );
+    expect(scoped.status).toBe(200);
+    const parsedScoped = snapshotContract.out[200].parse(scoped.body);
+    expect(parsedScoped.unchanged).toBe(false);
+    if (!parsedScoped.unchanged) {
+      expect(parsedScoped.activity?.map((event) => event.order)).toEqual([
+        undefined,
+        'order-a',
+      ]);
+    }
+  });
+
+  it('rejects invalid sinceSeq, statsSince, and activityLimit query parameters with 400', async () => {
     const app = createTestApp();
 
     for (const query of [
@@ -113,6 +161,9 @@ describe('GET /api/v1/snapshot', () => {
       'sinceSeq=-1',
       'sinceSeq=',
       'statsSince=notadate',
+      'activityLimit=0',
+      'activityLimit=501',
+      'activityLimit=abc',
     ]) {
       const reply = await replyOf(app.call('GET', `/snapshot?${query}`));
       expect(reply.status).toBe(400);

@@ -38,6 +38,11 @@ const snapshotPathOf = (opts: SnapshotOptions): string => {
   if (opts.statsRange !== 'all') {
     params.push(`statsSince=${encodeURIComponent(opts.statsRange)}`);
   }
+  if (opts.activityLimit !== undefined) {
+    params.push(
+      `activityLimit=${encodeURIComponent(String(opts.activityLimit))}`,
+    );
+  }
   return params.length > 0
     ? `/api/v1/snapshot?${params.join('&')}`
     : '/api/v1/snapshot';

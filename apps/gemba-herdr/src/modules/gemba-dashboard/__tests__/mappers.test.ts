@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ACTIVITY_LIMIT } from '../configuration/constraints.ts';
 import {
   errorOutputOf,
   parseChecksMap,
@@ -141,8 +142,79 @@ describe('dashboard integration mappers', () => {
       inbox: { lines: ['default'], issues: [] },
       incidents: [],
       stats: { totals: { orders: 1 } },
-      activity: [],
     });
+  });
+
+  it('normalizes FactoryEvent entries inside snapshot activity arrays', () => {
+    const parsed = parseSnapshot(
+      JSON.stringify({
+        seq: 15,
+        health: { desired: 1, cells: [] },
+        orders: [],
+        activity: [
+          {
+            type: 'job_started',
+            at: '2026-12-31T10:00:00.000Z',
+            order: 'fix-live',
+            station: 'build',
+            detail: 'attempt 1 on cell_2',
+          },
+          {
+            type: 'cells',
+            at: '2026-12-31T10:01:00.000Z',
+            detail: '1/1',
+          },
+          { bad: true },
+        ],
+      }),
+    );
+
+    expect(parsed?.unchanged).toBe(false);
+    if (!parsed || parsed.unchanged) return;
+    expect(parsed.activity).toEqual([
+      {
+        timestamp: '2026-12-31T10:00:00.000Z',
+        kind: 'job_started',
+        orderSlug: 'fix-live',
+        cellId: 'cell_2',
+        stationId: 'build',
+        summary: 'attempt 1 on cell_2',
+      },
+      {
+        timestamp: '2026-12-31T10:01:00.000Z',
+        kind: 'cells',
+        cellId: 'factory',
+        summary: '1/1',
+      },
+    ]);
+  });
+
+  it('caps snapshot activity arrays to ACTIVITY_LIMIT', () => {
+    const rawActivity = Array.from(
+      { length: ACTIVITY_LIMIT + 15 },
+      (_, idx) => ({
+        type: 'agent',
+        at: `2026-12-31T10:${String(idx % 60).padStart(2, '0')}:00.000Z`,
+        order: `ord-${idx}`,
+        detail: `event-${idx}`,
+      }),
+    );
+    const parsed = parseSnapshot(
+      JSON.stringify({
+        seq: 99,
+        health: { desired: 1, cells: [] },
+        orders: [],
+        activity: rawActivity,
+      }),
+    );
+
+    expect(parsed?.unchanged).toBe(false);
+    if (!parsed || parsed.unchanged) return;
+    expect(parsed.activity).toHaveLength(ACTIVITY_LIMIT);
+    expect(parsed.activity?.[0]?.summary).toBe('event-0');
+    expect(parsed.activity?.[ACTIVITY_LIMIT - 1]?.summary).toBe(
+      `event-${ACTIVITY_LIMIT - 1}`,
+    );
   });
 
   it('parses server host and inbox planId and host fields', () => {

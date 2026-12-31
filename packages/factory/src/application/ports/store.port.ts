@@ -62,5 +62,6 @@ export type StorePort = {
   appendEvent(event: NewEvent): StoredEvent;
   latestEventSeq(): number;
   eventsSince(sinceSeq: number, limit?: number): StoredEvent[];
+  recentEvents(limit: number, projectId?: string): StoredEvent[];
   close(): void;
 };

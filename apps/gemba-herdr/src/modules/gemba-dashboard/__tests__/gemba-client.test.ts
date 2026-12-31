@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult } from 'herdr';
+import { ACTIVITY_LIMIT } from '../configuration/constraints.ts';
 import { createGembaClient } from '../integration/gemba-client.ts';
 
 const ok = (body: unknown): ExecResult => ({
@@ -248,6 +249,11 @@ describe('gemba client', () => {
       abort.signal,
     );
 
+    expect(fetchFn).toHaveBeenNthCalledWith(
+      2,
+      `http://127.0.0.1:41234/api/v1/snapshot?sinceSeq=1&activityLimit=${ACTIVITY_LIMIT}`,
+      expect.any(Object),
+    );
     expect(onSnapshot).toHaveBeenCalledWith(
       JSON.stringify({ seq: 3, unchanged: true }),
     );

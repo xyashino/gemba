@@ -2,6 +2,7 @@ import { errorResponse } from '@repo/contract-kit/reply';
 import type { ZodContract } from '@repo/contract-kit/types';
 import { z } from 'zod';
 import { orderStatusSchema } from './enums.ts';
+import { factoryEventSchema } from './events.contract.ts';
 import { incidentSchema } from './incidents.contract.ts';
 import { tokenUsageSchema } from './jobs.contract.ts';
 import { waitingOnSchema, workOrderSchema } from './orders.contract.ts';
@@ -200,6 +201,9 @@ export const statsContract = {
   },
 } satisfies ZodContract;
 
+export const SNAPSHOT_ACTIVITY_LIMIT_DEFAULT = 100;
+export const SNAPSHOT_ACTIVITY_LIMIT_MAX = 500;
+
 export const snapshotQuerySchema = z.object({
   projectId: z.string().min(1).optional(),
   sinceSeq: z
@@ -210,6 +214,13 @@ export const snapshotQuerySchema = z.object({
     .pipe(z.number().int().min(0).refine(Number.isSafeInteger))
     .optional(),
   statsSince: z.string().min(1).optional(),
+  activityLimit: z
+    .union([
+      z.number().int().min(1),
+      z.string().regex(/^\d+$/).transform(Number),
+    ])
+    .pipe(z.number().int().min(1).max(SNAPSHOT_ACTIVITY_LIMIT_MAX))
+    .optional(),
 });
 
 export const snapshotUnchangedSchema = z.object({
@@ -228,6 +239,7 @@ export const snapshotFullSchema = z.object({
   orders: z.array(snapshotOrderSchema),
   incidents: z.array(incidentSchema),
   stats: statsBodySchema,
+  activity: z.array(factoryEventSchema).optional(),
 });
 
 export const snapshotContract = {

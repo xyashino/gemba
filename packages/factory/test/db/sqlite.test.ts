@@ -586,8 +586,50 @@ describe('genba database', () => {
     expect(reopened.eventsSince(0, 2)).toEqual([first, second]);
     expect(reopened.eventsSince(1)).toEqual([second, third]);
     expect(reopened.eventsSince(3)).toEqual([]);
+    expect(reopened.recentEvents(2)).toEqual([third, second]);
+    expect(reopened.recentEvents(0)).toEqual([]);
     expect(reopened.latestEventSeq()).toBe(3);
     reopened.close();
+  });
+
+  it('filters recentEvents by projectId while keeping host-wide events', () => {
+    const dir = tempDir('factory-events-project-filter');
+    const store = createSqliteStore(join(dir, 'events.sqlite'));
+
+    const projectA = store.appendEvent({
+      id: 'evt-a',
+      type: 'order',
+      payload: {
+        type: 'order',
+        at: AT,
+        projectId: 'proj-a',
+        order: 'order-a',
+      },
+      occurredAt: AT,
+    });
+    const projectB = store.appendEvent({
+      id: 'evt-b',
+      type: 'order',
+      payload: {
+        type: 'order',
+        at: AT,
+        projectId: 'proj-b',
+        order: 'order-b',
+      },
+      occurredAt: AT,
+    });
+    const hostWide = store.appendEvent({
+      id: 'evt-cells',
+      type: 'cells',
+      payload: { type: 'cells', at: AT, detail: '1/1' },
+      occurredAt: AT,
+    });
+
+    expect(store.recentEvents(10, 'proj-a')).toEqual([hostWide, projectA]);
+    expect(store.recentEvents(10, 'proj-b')).toEqual([hostWide, projectB]);
+    expect(store.recentEvents(1, 'proj-a')).toEqual([hostWide]);
+    expect(store.recentEvents(10)).toEqual([hostWide, projectB, projectA]);
+    store.close();
   });
 
   it('returns 0 from latestEventSeq when events table is empty', () => {

@@ -206,6 +206,28 @@ export const createSqliteStore = (sqlitePath: string): StorePort => {
       const rows = limit === undefined ? query.all() : query.limit(limit).all();
       return rows.map(toStoredEvent);
     },
+    recentEvents: (limit, projectId) => {
+      const cap = Math.max(0, Math.floor(limit));
+      if (cap === 0) return [];
+      const base = db.select().from(events);
+      const filtered =
+        projectId === undefined
+          ? base
+          : base.where(
+              or(
+                isNull(sql`json_extract(${events.payload}, '$.projectId')`),
+                eq(
+                  sql`json_extract(${events.payload}, '$.projectId')`,
+                  projectId,
+                ),
+              ),
+            );
+      return filtered
+        .orderBy(desc(events.seq))
+        .limit(cap)
+        .all()
+        .map(toStoredEvent);
+    },
     close: () => {
       db.$client.close();
     },

@@ -9,6 +9,8 @@ const PURE_AGENT_EVENT_KINDS = new Set([
   'token_usage',
 ]);
 
+const CELL_ON_RE = /\bon\s+(cell[-_][a-z0-9_-]+)\b/i;
+
 export type IncrementalEventEffect = {
   activity: ActivityEvent[];
   orderDetails: Record<string, OrderDetail>;
@@ -17,50 +19,56 @@ export type IncrementalEventEffect = {
   shouldReloadInboxAndStats: boolean;
 };
 
-const toActivityEvent = (raw: unknown): ActivityEvent | null => {
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 ? value : undefined;
+
+const extractCellId = (payload: Record<string, unknown>): string => {
+  const direct = nonEmptyString(payload.cellId);
+  if (direct) return direct;
+  if (typeof payload.detail === 'string') {
+    const match = CELL_ON_RE.exec(payload.detail);
+    if (match?.[1]) return match[1];
+  }
+  return 'factory';
+};
+
+const isPureAgentEvent = (kind: string): boolean =>
+  PURE_AGENT_EVENT_KINDS.has(kind) || kind.startsWith('agent_');
+
+export const toActivityEvent = (raw: unknown): ActivityEvent | null => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const payload =
     obj.event && typeof obj.event === 'object' && !Array.isArray(obj.event)
       ? (obj.event as Record<string, unknown>)
       : obj;
-  if (typeof payload.kind !== 'string' || payload.kind.length === 0) {
-    return null;
-  }
+  const kind = nonEmptyString(payload.kind) ?? nonEmptyString(payload.type);
+  if (!kind) return null;
   const timestamp =
-    typeof payload.timestamp === 'string' && payload.timestamp.length > 0
-      ? payload.timestamp
-      : new Date().toISOString();
-  const cellId =
-    typeof payload.cellId === 'string' && payload.cellId.length > 0
-      ? payload.cellId
-      : 'factory';
+    nonEmptyString(payload.timestamp) ??
+    nonEmptyString(payload.at) ??
+    new Date().toISOString();
+  const cellId = extractCellId(payload);
   const orderSlug =
-    typeof payload.orderSlug === 'string' && payload.orderSlug.length > 0
-      ? payload.orderSlug
-      : typeof payload.slug === 'string' && payload.slug.length > 0
-        ? payload.slug
-        : undefined;
+    nonEmptyString(payload.orderSlug) ??
+    nonEmptyString(payload.slug) ??
+    nonEmptyString(payload.order);
   const stationId =
-    typeof payload.stationId === 'string' && payload.stationId.length > 0
-      ? payload.stationId
-      : undefined;
+    nonEmptyString(payload.stationId) ?? nonEmptyString(payload.station);
   const summary =
-    typeof payload.summary === 'string' && payload.summary.length > 0
-      ? payload.summary
-      : payload.kind;
+    nonEmptyString(payload.summary) ??
+    nonEmptyString(payload.detail) ??
+    nonEmptyString(payload.status) ??
+    kind;
   return {
     timestamp,
-    kind: payload.kind,
+    kind,
     ...(orderSlug ? { orderSlug } : {}),
     cellId,
     ...(stationId ? { stationId } : {}),
     summary,
   };
 };
-
-const isPureAgentEvent = (kind: string): boolean =>
-  PURE_AGENT_EVENT_KINDS.has(kind) || kind.startsWith('agent_');
 
 export const applyLiveEvents = (
   currentActivity: readonly ActivityEvent[],

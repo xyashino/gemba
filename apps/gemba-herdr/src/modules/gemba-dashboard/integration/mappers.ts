@@ -1,3 +1,5 @@
+import { ACTIVITY_LIMIT } from '../configuration/constraints.ts';
+import { toActivityEvent } from '../domain/events.ts';
 import { normalizeHost } from '../domain/plans.ts';
 import type {
   ActivityEvent,
@@ -23,27 +25,9 @@ const normalizeActivityEvents = (parsed: unknown): ActivityEvent[] => {
   if (!Array.isArray(parsed)) return [];
   const events: ActivityEvent[] = [];
   for (const item of parsed) {
-    if (!item || typeof item !== 'object') continue;
-    const raw = item as Record<string, unknown>;
-    if (
-      typeof raw.timestamp !== 'string' ||
-      typeof raw.kind !== 'string' ||
-      typeof raw.cellId !== 'string'
-    ) {
-      continue;
-    }
-    events.push({
-      timestamp: raw.timestamp,
-      kind: raw.kind,
-      ...(typeof raw.orderSlug === 'string'
-        ? { orderSlug: raw.orderSlug }
-        : {}),
-      cellId: raw.cellId,
-      ...(typeof raw.stationId === 'string'
-        ? { stationId: raw.stationId }
-        : {}),
-      summary: typeof raw.summary === 'string' ? raw.summary : raw.kind,
-    });
+    if (events.length >= ACTIVITY_LIMIT) break;
+    const event = toActivityEvent(item);
+    if (event) events.push(event);
   }
   return events;
 };
@@ -312,6 +296,8 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
     inbox,
     incidents,
     stats,
-    activity: normalizeActivityEvents(raw.activity),
+    ...(Array.isArray(raw.activity)
+      ? { activity: normalizeActivityEvents(raw.activity) }
+      : {}),
   };
 };

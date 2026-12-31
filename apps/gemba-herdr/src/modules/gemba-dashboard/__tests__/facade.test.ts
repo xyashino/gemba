@@ -160,6 +160,35 @@ describe('dashboard facade', () => {
     expect(repo.getChecks).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves existing activity when snapshot omits the activity field', async () => {
+    const store = createDashboardStore();
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(ok(snapshotPayload({ seq: 4 })))
+      .mockResolvedValueOnce(
+        ok({
+          seq: 5,
+          health: { desired: 1, cells: [] },
+          orders: [],
+          incidents: [],
+          stats: { totals: { orders: 0 } },
+        }),
+      );
+    const repo = createMockRepo({ getSnapshot });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+
+    await facade.refresh(() => {});
+    expect(facade.state.activity).toHaveLength(1);
+
+    await facade.refresh(() => {}, { forceSnapshot: true });
+    expect(facade.state.lastEventSeq).toBe(5);
+    expect(facade.state.activity).toHaveLength(1);
+    expect(facade.state.activity[0]?.kind).toBe('station_passed');
+  });
+
   it('creates and queues a new issue order via modal keyboard typing and submit', async () => {
     const store = createDashboardStore();
     const runGemba = vi.fn(async () =>

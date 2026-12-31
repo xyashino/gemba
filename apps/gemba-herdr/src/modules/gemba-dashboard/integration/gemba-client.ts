@@ -3,6 +3,7 @@ import { ApiError, ApiUnreachableError } from '@repo/factory-client/errors';
 import type { ExecOptions, ExecResult } from 'herdr';
 import type { SharedMachineEntry } from '../../../shared/domain/gemba-machine.ts';
 import {
+  ACTIVITY_LIMIT,
   TUNNEL_POLL_MS,
   TUNNEL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
@@ -295,7 +296,7 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
     let cursorSeq = initialSeq;
     while (!signal.aborted && activeUrl) {
       const snap = await send(
-        `/api/v1/snapshot?sinceSeq=${encodeURIComponent(String(cursorSeq))}`,
+        `/api/v1/snapshot?sinceSeq=${encodeURIComponent(String(cursorSeq))}&activityLimit=${encodeURIComponent(String(ACTIVITY_LIMIT))}`,
       );
       if (signal.aborted) return;
       if (!snap.ok) {
