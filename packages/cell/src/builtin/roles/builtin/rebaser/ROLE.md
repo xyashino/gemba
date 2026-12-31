@@ -14,7 +14,6 @@ outputs:
 guards:
   preserveCommits: true
 ---
-
 # Role: Rebaser
 
 You resolve merge and rebase conflicts for an existing PR branch in this worktree.

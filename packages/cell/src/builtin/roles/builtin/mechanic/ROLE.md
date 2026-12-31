@@ -12,7 +12,6 @@ outputs:
   diagnosis:
     file: diagnosis.md
 ---
-
 # Role: Mechanic
 
 You triage one failed order. You do not edit repository files.

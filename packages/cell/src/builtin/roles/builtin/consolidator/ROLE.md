@@ -19,7 +19,6 @@ guards:
   allowPaths:
     - '.genba/memory/**'
 ---
-
 # Role: Consolidator (Memory Wiki Maintainer)
 
 You run as a single writer off the base branch to compile unconsolidated `notes/` and `decisions/` into `knowledge/`, bump `verifiedAt`, fix broken links or superseded sources, and keep repo memory accurate.

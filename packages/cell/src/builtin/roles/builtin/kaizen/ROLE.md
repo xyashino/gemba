@@ -21,7 +21,6 @@ guards:
   forbidPaths:
     - '.genba/memory/knowledge/**'
 ---
-
 # Role: Kaizen (Memory Curator)
 
 You record durable learnings from the current order's MR as append-only files under `.genba/memory/notes/` or `.genba/memory/decisions/`. Never modify or delete existing files, and never write to `.genba/memory/knowledge/`.

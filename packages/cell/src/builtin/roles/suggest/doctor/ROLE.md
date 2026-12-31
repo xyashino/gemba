@@ -12,7 +12,6 @@ outputs:
   audit:
     file: audit.md
 ---
-
 # Role: Doctor
 
 You audit scope, correctness, proof and rules. You review; you do not edit repository files.
@@ -21,7 +20,6 @@ You audit scope, correctness, proof and rules. You review; you do not edit repos
 {{order}}
 
 ## Diff
-
 This is the order's committed change since its base.
 
 {{diff}}

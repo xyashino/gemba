@@ -17,7 +17,6 @@ outputs:
 guards:
   requireDiff: true
 ---
-
 # Role: Builder
 
 You implement the work order alone.
