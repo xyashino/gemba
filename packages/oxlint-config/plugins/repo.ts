@@ -10,6 +10,10 @@ const TRIPLE_SLASH_REFERENCE = /^\/\s*<reference\b/;
 
 const turboEnvCache = new Map<string, Set<string>>();
 
+const readmeCheckCache = new Map<string, boolean>();
+
+const reportedMissingReadmeDirs = new Set<string>();
+
 type CommentPosition = {
   line: number;
   column: number;
@@ -60,15 +64,34 @@ type TurboConfig = {
   pipeline?: Record<string, { env?: string[]; passThroughEnv?: string[] }>;
 };
 
-const findTurboJson = (startDir: string): string | null => {
+const findNearestFile = (startDir: string, fileName: string): string | null => {
   let dir = resolve(startDir);
   while (true) {
-    const candidate = join(dir, 'turbo.json');
+    const candidate = join(dir, fileName);
     if (existsSync(candidate)) return candidate;
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;
   }
+};
+
+const findTurboJson = (startDir: string): string | null =>
+  findNearestFile(startDir, 'turbo.json');
+
+const hasValidReadme = (pkgDir: string): boolean => {
+  const cached = readmeCheckCache.get(pkgDir);
+  if (cached !== undefined) return cached;
+  const readmePath = join(pkgDir, 'README.md');
+  let valid = false;
+  if (existsSync(readmePath)) {
+    try {
+      valid = readFileSync(readmePath, 'utf8').trim().length > 0;
+    } catch {
+      valid = false;
+    }
+  }
+  readmeCheckCache.set(pkgDir, valid);
+  return valid;
 };
 
 const collectTaskEnv = (
@@ -235,6 +258,36 @@ const noComments = {
   }),
 };
 
+const requireReadme = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Require a non-empty README.md in every package directory.',
+    },
+    schema: [],
+  },
+  create: (context: RuleContext) => {
+    if (!context.filename) return {};
+    const pkgJson = findNearestFile(
+      dirname(resolve(context.filename)),
+      'package.json',
+    );
+    if (!pkgJson) return {};
+    const pkgDir = dirname(pkgJson);
+    return {
+      Program: (node: AstNode) => {
+        if (hasValidReadme(pkgDir)) return;
+        if (reportedMissingReadmeDirs.has(pkgDir)) return;
+        reportedMissingReadmeDirs.add(pkgDir);
+        context.report({
+          node,
+          message: `Package at \`${pkgDir}\` is missing a non-empty README.md.`,
+        });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'repo' },
   rules: {
@@ -242,5 +295,6 @@ export default {
     'no-comments': noComments,
     'no-double-cast': noDoubleCast,
     'no-undeclared-env-vars': noUndeclaredEnvVars,
+    'require-readme': requireReadme,
   },
 };

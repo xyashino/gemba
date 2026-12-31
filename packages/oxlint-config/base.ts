@@ -36,5 +36,6 @@ export const baseConfig = defineConfig({
     'repo/no-comments': 'off',
     'repo/no-double-cast': 'error',
     'repo/no-undeclared-env-vars': 'error',
+    'repo/require-readme': 'error',
   },
 });

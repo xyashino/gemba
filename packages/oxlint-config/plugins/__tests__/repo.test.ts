@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,17 @@ const makeTempTurbo = (config: Record<string, unknown>): string => {
   const dir = mkdtempSync(join(tmpdir(), 'oxlint-repo-plugin-'));
   tempDirs.push(dir);
   writeFileSync(join(dir, 'turbo.json'), JSON.stringify(config), 'utf8');
+  return dir;
+};
+
+const makeTempPackage = (readme?: string): string => {
+  const dir = mkdtempSync(join(tmpdir(), 'oxlint-readme-'));
+  tempDirs.push(dir);
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'tmp' }));
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  if (readme !== undefined) {
+    writeFileSync(join(dir, 'README.md'), readme, 'utf8');
+  }
   return dir;
 };
 
@@ -334,5 +345,70 @@ describe('repo/no-comments', () => {
 
     expect(result.status).toBe(1);
     expect(commentLines).toEqual([3, 4, 5]);
+  });
+});
+
+describe('repo/require-readme', () => {
+  it('passes when package has a non-empty README.md', () => {
+    const dir = makeTempPackage('# Temp\n\nConcise package description.\n');
+    const { context, reports } = createContext({
+      filename: join(dir, 'src', 'index.ts'),
+    });
+    const visitor = repoPlugin.rules['require-readme'].create(context);
+
+    visitor.Program?.({ type: 'Program' });
+
+    expect(reports).toHaveLength(0);
+  });
+
+  it('reports once per package when README.md is missing', () => {
+    const dir = makeTempPackage();
+    const first = createContext({ filename: join(dir, 'src', 'a.ts') });
+    const second = createContext({ filename: join(dir, 'src', 'b.ts') });
+
+    repoPlugin.rules['require-readme']
+      .create(first.context)
+      .Program?.({ type: 'Program' });
+    repoPlugin.rules['require-readme']
+      .create(second.context)
+      .Program?.({ type: 'Program' });
+
+    expect(first.reports).toHaveLength(1);
+    expect(first.reports[0]?.message).toContain('README.md');
+    expect(second.reports).toHaveLength(0);
+  });
+
+  it('fails when README.md is empty or whitespace-only', () => {
+    const emptyDir = makeTempPackage('');
+    const whitespaceDir = makeTempPackage('   \n\t  \n');
+    const empty = createContext({ filename: join(emptyDir, 'src', 'a.ts') });
+    const whitespace = createContext({
+      filename: join(whitespaceDir, 'src', 'a.ts'),
+    });
+
+    repoPlugin.rules['require-readme']
+      .create(empty.context)
+      .Program?.({ type: 'Program' });
+    repoPlugin.rules['require-readme']
+      .create(whitespace.context)
+      .Program?.({ type: 'Program' });
+
+    expect(empty.reports).toHaveLength(1);
+    expect(empty.reports[0]?.message).toContain('README.md');
+    expect(whitespace.reports).toHaveLength(1);
+    expect(whitespace.reports[0]?.message).toContain('README.md');
+  });
+
+  it('ignores files outside any package.json', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxlint-no-pkg-'));
+    tempDirs.push(dir);
+    const { context, reports } = createContext({
+      filename: join(dir, 'script.ts'),
+    });
+    const visitor = repoPlugin.rules['require-readme'].create(context);
+
+    visitor.Program?.({ type: 'Program' });
+
+    expect(reports).toHaveLength(0);
   });
 });
