@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { JobOutcome } from '@repo/contracts/jobs.contract';
 import { blocksBody } from '../domain/description.ts';
 import type { Body } from '../domain/description.ts';
@@ -29,7 +30,7 @@ import { decisionsDirOf, PR_TEMPLATE_PATH } from '@repo/line/runtime-paths';
 import { describeFindings, redactSecrets } from '@repo/line/secrets';
 import { isSideStation } from '@repo/line/stations';
 import type { JobContext, Workspace } from './context.ts';
-import { deliversOf } from './context.ts';
+import { deliversOf, readIfPresent, stationDirOf, tailOf } from './context.ts';
 import {
   auditOf,
   changesOf,
@@ -45,6 +46,7 @@ import { runMemoryAutoUpdate } from './station-memory.ts';
 import { ensureWorktree, removeWorktree } from './worktree.ts';
 
 const ANDON_TITLE_PREFIX = 'genba andon:';
+const FAILURE_LOG_FILES = ['gate.log', 'step.log'];
 const REBASE_LABEL = {
   name: 'genba:rebase',
   color: '1D76DB',
@@ -69,6 +71,59 @@ const withClosingIssue = (
 const isRebaseOrder = (job: JobContext): boolean =>
   job.assignment.order.line === 'rebase' ||
   job.assignment.order.slug.startsWith('rebase-pr-');
+
+const readFailureLog = async (
+  job: JobContext,
+  workspace: Workspace,
+  stationId: string | null,
+): Promise<string> => {
+  if (stationId === null) return '';
+  try {
+    const logs = await Promise.all(
+      FAILURE_LOG_FILES.map((file) =>
+        readIfPresent(job.fs, join(stationDirOf(workspace, stationId), file)),
+      ),
+    );
+    return logs.filter(Boolean).join('\n');
+  } catch {
+    return '';
+  }
+};
+
+const scrubStations = (
+  stations: readonly StationRow[],
+  scrub: (text: string) => string,
+): StationRow[] =>
+  stations.map((row) => ({
+    stationId: scrub(row.stationId),
+    status: scrub(row.status),
+    attemptsUsed: row.attemptsUsed,
+  }));
+
+const scrubAgentRuns = (
+  runs: readonly AgentRunRow[],
+  scrub: (text: string) => string,
+): AgentRunRow[] =>
+  runs.map((run) => ({
+    ...run,
+    stationId: scrub(run.stationId),
+    status: scrub(run.status),
+    runner: run.runner === null ? null : scrub(run.runner),
+    model: run.model === null ? null : scrub(run.model),
+    session:
+      run.session === null
+        ? null
+        : {
+            ...run.session,
+            id: scrub(run.session.id),
+            ...(run.session.url === undefined
+              ? {}
+              : { url: scrub(run.session.url) }),
+            ...(run.session.command === undefined
+              ? {}
+              : { command: scrub(run.session.command) }),
+          },
+  }));
 
 const releaseDeliveryLock = async (
   job: Pick<
@@ -377,12 +432,18 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
     diagnosis: incident?.diagnosis ? scrub(incident.diagnosis) : null,
     incidentId: incident?.id ?? null,
     resumable: !isOnceCellId(job.cellId),
+    stations: scrubStations(stationRowsOf(job), scrub),
+    agentRuns: scrubAgentRuns(agentRunsOf(job), scrub),
   };
   let completed: CompletedStation[] = passed.map((stationId) => ({
     stationId,
     subject: null,
     changes: '',
   }));
+  let rawFailureLog = '';
+  let rawLastReport = '';
+  let failureLog: string | null = null;
+  let lastReport: string | null = null;
   const rebase = isRebaseOrder(job);
   const title = rebase ? order.title : `chore(genba): WIP ${order.title}`;
   const issueTitle = `${ANDON_TITLE_PREFIX} ${order.title}`;
@@ -418,7 +479,28 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
         changes: scrub(station.changes),
       }),
     );
-    const sections = escalationSections({ ...facts, completed, draftPrUrl });
+    rawFailureLog = await readFailureLog(
+      job,
+      workspace,
+      incident?.stationId ?? null,
+    );
+    rawLastReport = await sourceOf(
+      job,
+      workspace,
+      job.line.deliver.report,
+    ).catch(() => '');
+    failureLog =
+      rawFailureLog.trim() === '' ? null : scrub(tailOf(rawFailureLog));
+    lastReport =
+      rawLastReport.trim() === '' ? null : scrub(tailOf(rawLastReport));
+    const sections = escalationSections({
+      ...facts,
+      completed,
+      draftPrUrl,
+      failureLog,
+      lastReport,
+      includeWorkOrder: true,
+    });
     const findings = outgoingFindings(commits, [
       { location: 'PR title', text: title },
       { location: 'PR body', text: textsOf(sections) },
@@ -427,12 +509,10 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
       // Scrubbed text hides a token inside a replaced path, so the raw goal and incident text are read too.
       { location: 'order goal', text: order.body },
       { location: 'failure', text: incident?.summary ?? '' },
+      { location: 'failure log', text: rawFailureLog },
       { location: 'diagnosis', text: incident?.diagnosis ?? '' },
       // A secret in the report or the template stops the whole order from publishing, WIP included.
-      {
-        location: 'Builder report',
-        text: await sourceOf(job, workspace, job.line.deliver.report),
-      },
+      { location: 'Builder report', text: rawLastReport },
       { location: 'PR template', text: await templateOf(job) },
     ]);
     if (findings.length > 0) {
@@ -463,8 +543,16 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
     if (issueNumber !== null && issueNumber !== undefined) {
       try {
         const commentBody = redactSecrets(
-          blocksBody(escalationSections({ ...facts, completed, draftPrUrl }))
-            .full,
+          blocksBody(
+            escalationSections({
+              ...facts,
+              completed,
+              draftPrUrl,
+              failureLog,
+              lastReport,
+              includeWorkOrder: false,
+            }),
+          ).full,
         );
         await forge.commentIssue(job.repoRoot, issueNumber, commentBody);
         issueUrl = order.issueUrl ?? null;
@@ -478,7 +566,14 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
           cwd: job.repoRoot,
           orderSlug: order.slug,
           title: issueTitle,
-          body: escalationSections({ ...facts, completed, draftPrUrl }),
+          body: escalationSections({
+            ...facts,
+            completed,
+            draftPrUrl,
+            failureLog,
+            lastReport,
+            includeWorkOrder: true,
+          }),
         });
         issueUrl = issue.url;
         warnings.push(...issue.warnings);
@@ -494,8 +589,10 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
     warning: warnings.length === 0 ? null : warnings.join('; '),
   };
   // The summary is extra: a role or file that cannot be read must not fail the handoff.
-  const report = await ensureWorktree(job)
-    .then((workspace) => sourceOf(job, workspace, job.line.deliver.report))
-    .catch(() => '');
+  const report =
+    rawLastReport ||
+    (await ensureWorktree(job)
+      .then((workspace) => sourceOf(job, workspace, job.line.deliver.report))
+      .catch(() => ''));
   return { outcome, handoff: { report, commit: '' } };
 };

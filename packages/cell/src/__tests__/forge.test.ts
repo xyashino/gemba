@@ -700,6 +700,94 @@ describe.each(FORGES)('$binary blocked handoff', (forge) => {
 
     expect(fake.read().issues[0]!.body).toContain('- `build`\n');
   });
+
+  it('omits Work Order when includeWorkOrder is false', async () => {
+    const { fake, port, andon } = setup(forge);
+
+    await port.upsertAndonIssue({
+      ...andon,
+      body: escalationSections(handoffOf({ includeWorkOrder: false })),
+    });
+
+    const body = fake.read().issues[0]!.body;
+    expect(body).not.toContain('## Work Order');
+    expect(body).toContain('## Failure');
+  });
+
+  it('renders stations, agent runs, scrubbed logs, and structured diagnosis suggestions', async () => {
+    const { fake, port, andon } = setup(forge);
+
+    await port.upsertAndonIssue({
+      ...andon,
+      body: escalationSections(
+        handoffOf({
+          stations: [
+            { stationId: 'build', status: 'passed', attemptsUsed: 1 },
+            { stationId: 'quality-gate', status: 'failed', attemptsUsed: 2 },
+          ],
+          agentRuns: [
+            {
+              stationId: 'build',
+              attempt: 1,
+              status: 'passed',
+              runner: 'claude',
+              model: 'sonnet',
+              durationMs: 5000,
+              session: null,
+              costUsd: null,
+              usage: null,
+            },
+          ],
+          failureLog: 'error in .cell/build/gate.log',
+          lastReport: 'see .cell/build/report.md',
+          diagnosis: [
+            '### Root cause',
+            'Type mismatch in src/login.ts.',
+            '',
+            '### Suggested fixes',
+            '1. Fix return type in src/login.ts.',
+          ].join('\n'),
+        }),
+      ),
+    });
+
+    const body = fake.read().issues[0]!.body;
+    expect(body).toContain('## Stations');
+    expect(body).toContain('| quality-gate | failed | 2 |');
+    expect(body).toContain('## Agent Runs');
+    expect(body).toContain('`claude` / `sonnet`');
+    expect(body).toContain('<summary>Failure log</summary>');
+    expect(body).toContain('<summary>Last report</summary>');
+    expect(body).toContain('## Diagnosis\n\nType mismatch in src/login.ts.');
+    expect(body).toContain(
+      '## Suggested Fixes\n\n1. Fix return type in src/login.ts.',
+    );
+    expect(body).not.toContain('.cell/');
+  });
+
+  it('shrinks huge failure logs and reports while keeping header, failure, diagnosis, and resume', async () => {
+    const { fake, port, andon } = setup(forge);
+
+    await port.upsertAndonIssue({
+      ...andon,
+      body: escalationSections(
+        handoffOf({
+          failureLog: 'l'.repeat(140_000),
+          lastReport: 'r'.repeat(140_000),
+        }),
+      ),
+    });
+
+    const body = fake.read().issues[0]!.body;
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(
+      forge.binary === 'gh' ? 65_536 : 131_000,
+    );
+    expect(body).toContain('genba stopped on order `add-login`');
+    expect(body).toContain('## Failure\n\nquality gate failed');
+    expect(body).toContain('## Diagnosis\n\nbroken.txt breaks make test');
+    expect(body).toContain('## Resume');
+    expect(body).toContain('_Shortened to fit the forge limit._');
+  });
 });
 
 describe.each(FORGES)('$binary custom template', (forge) => {
