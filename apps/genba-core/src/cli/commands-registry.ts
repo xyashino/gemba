@@ -21,7 +21,13 @@ import {
   runRun,
 } from './commands/orders.ts';
 import { runPlanImport, runPlanUnlock } from './commands/plans.ts';
-import { runPrMerge, runPrView } from './commands/pr.ts';
+import {
+  runPrClose,
+  runPrDraft,
+  runPrList,
+  runPrMerge,
+  runPrView,
+} from './commands/pr.ts';
 import {
   runProjectAdd,
   runProjectList,
@@ -105,8 +111,14 @@ Orders:
                                release a plan lock ref and clear active host/status labels
 
 PRs:
-  pr view <slug> [--project <id>] [--json]
+  pr list [--base <branch>] [--state open|closed|merged|all] [--project <id>] [--json]
+                               list PRs enriched with order metadata
+  pr view <slug|pr-number> [--project <id>] [--json]
                                show PR details, CI checks and evidence files
+  pr close <slug|pr-number> [--reason <text>] [--project <id>] [--json]
+                               close a PR and sync linked delivered order state
+  pr draft <slug|pr-number> [--ready] [--project <id>] [--json]
+                               mark a PR as draft or ready for review
   pr merge <slug> [--project <id>] [--method squash|rebase|merge] [--no-delete-branch] [--json]
                                merge a delivered PR and sync Factory state
   pr checks [--json]           CI result of each delivered PR
@@ -589,17 +601,71 @@ const commandsList = (): readonly CommandEntry[] => [
     },
   ),
   defineCommand(
+    ['pr', 'list'],
+    {
+      project: { type: 'string', short: 'p' },
+      base: { type: 'string' },
+      state: { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runPrList(deps, {
+            project: stringOpt(values.project),
+            base: stringOpt(values.base),
+            state: stringOpt(values.state),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
     ['pr', 'view'],
     {
       project: { type: 'string', short: 'p' },
       json: { type: 'boolean', default: false },
     },
     (deps, { values, positionals }) => {
-      const [slug] = positionals;
-      return positionals.length === 1 && slug !== undefined
-        ? runPrView(deps, slug, {
+      const [ref] = positionals;
+      return positionals.length === 1 && ref !== undefined
+        ? runPrView(deps, ref, {
             json: Boolean(values.json),
             project: stringOpt(values.project),
+          })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['pr', 'close'],
+    {
+      project: { type: 'string', short: 'p' },
+      reason: { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [ref] = positionals;
+      return positionals.length === 1 && ref !== undefined
+        ? runPrClose(deps, ref, {
+            project: stringOpt(values.project),
+            reason: stringOpt(values.reason),
+            json: Boolean(values.json),
+          })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['pr', 'draft'],
+    {
+      project: { type: 'string', short: 'p' },
+      ready: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [ref] = positionals;
+      return positionals.length === 1 && ref !== undefined
+        ? runPrDraft(deps, ref, {
+            project: stringOpt(values.project),
+            ready: Boolean(values.ready),
+            json: Boolean(values.json),
           })
         : null;
     },

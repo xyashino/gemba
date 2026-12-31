@@ -63,7 +63,18 @@ describe('cli router', () => {
     expect(help).toContain('order import [<issue>...] [--json]');
     expect(help).toContain('order run <#issue|issue> [--no-deliver]');
     expect(help).toContain('order cancel <slug>');
-    expect(help).toContain('pr view <slug> [--project <id>] [--json]');
+    expect(help).toContain(
+      'pr list [--base <branch>] [--state open|closed|merged|all] [--project <id>] [--json]',
+    );
+    expect(help).toContain(
+      'pr view <slug|pr-number> [--project <id>] [--json]',
+    );
+    expect(help).toContain(
+      'pr close <slug|pr-number> [--reason <text>] [--project <id>] [--json]',
+    );
+    expect(help).toContain(
+      'pr draft <slug|pr-number> [--ready] [--project <id>] [--json]',
+    );
     expect(help).toContain('pr merge <slug> [--project <id>]');
     expect(help).toContain('pr checks [--json]');
     expect(help).toContain('pr sync [--json]');
@@ -145,8 +156,14 @@ describe('cli router', () => {
     ['order', 'run'],
     ['order', 'run', '#1', '--once'],
     ['incident'],
+    ['pr', 'list', 'extra'],
+    ['pr', 'list', '--unknown'],
     ['pr', 'view'],
     ['pr', 'view', 'a', 'b'],
+    ['pr', 'close'],
+    ['pr', 'close', 'a', 'b'],
+    ['pr', 'draft'],
+    ['pr', 'draft', 'a', 'b'],
     ['pr', 'merge'],
     ['pr', 'merge', 'a', '--unknown'],
     ['pr', 'rebase', 'a', 'b'],
