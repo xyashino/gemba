@@ -1,7 +1,7 @@
 <div align="center">
 
 <picture>
-  <img alt="Genba — Autonomous Software Factory for Any Git Repo" src="docs/assets/banner.jpg" width="100%" />
+  <img alt="Gemba — Autonomous Software Factory for Any Git Repo" src="docs/assets/banner.jpg" width="100%" />
 </picture>
 
 <br />
@@ -18,7 +18,7 @@ Wrap your existing AI CLIs into repeatable production lines that turn Issues int
 
 <p>
   <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
-  <a href="#why-genba">Why Genba</a> &nbsp;·&nbsp;
+  <a href="#why-gemba">Why Gemba</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How It Works</a> &nbsp;·&nbsp;
   <a href="#workflows--commands">Commands</a> &nbsp;·&nbsp;
   <a href="#documentation">Docs</a>
@@ -28,15 +28,15 @@ Wrap your existing AI CLIs into repeatable production lines that turn Issues int
 
 ---
 
-## Why Genba
+## Why Gemba
 
-Ad-hoc AI coding sessions are hard to repeat, noisy to supervise, and easy to lose context in. **Genba** (*現場* — Japanese for *"the real place"*, the factory floor) brings Toyota Production System discipline to AI-assisted engineering:
+Ad-hoc AI coding sessions are hard to repeat, noisy to supervise, and easy to lose context in. **Gemba** (*現場* — Japanese for *"the real place"*, the factory floor) brings Toyota Production System discipline to AI-assisted engineering:
 
 - **60-second injection** — `gc init` inspects your repo's stack, verify scripts, rules, runners, and git forge, then writes `.genba/` with zero infrastructure to provision.
 - **Bring your own AI CLIs** — orchestrate `claude`, `antigravity`, `codex`, `copilot`, `cursor`, or `opencode` per role. Mix fast and deep models across stations on the same line.
-- **Forge-native from Issue to PR** — GitHub and GitLab Issues (`genba:order`) are your work orders. Genba isolates each order in its own git worktree, runs your checks, and opens a verified PR/MR.
+- **Forge-native from Issue to PR** — GitHub and GitLab Issues (`genba:order`) are your work orders. Gemba isolates each order in its own git worktree, runs your checks, and opens a verified PR/MR.
 - **Surgical context & live guards** — each role (`planner`, `builder`, `doctor`, `mechanic`, `kaizen`) gets only what it needs and must pass live `gc operator done` guards before advancing.
-- **Self-healing with Andon escalation** — when a station stalls, `mechanic` triages first. If human input is needed, Genba pulls the Andon cord: pushes a WIP Draft PR, opens a `genba:andon` Issue, and frees the Cell for the next order.
+- **Self-healing with Andon escalation** — when a station stalls, `mechanic` triages first. If human input is needed, Gemba pulls the Andon cord: pushes a WIP Draft PR, opens a `genba:andon` Issue, and frees the Cell for the next order.
 - **Compounding repo memory** — `.genba/memory/` stores architectural knowledge, notes, and ADRs in git. With `memory.autoUpdate`, `kaizen` keeps repo memory fresh inside every delivered PR/MR.
 
 ---
@@ -138,7 +138,7 @@ gc doctor --test-pr            # opens and updates a test PR & issue (close both
 
 ## Workflows & Commands
 
-Genba scales smoothly from a single-issue run to a multi-repo host factory with parallel Cells.
+Gemba scales smoothly from a single-issue run to a multi-repo host factory with parallel Cells.
 
 <details open>
 <summary><strong>Queue & Plan Mode (parallel Cells)</strong></summary>
@@ -209,9 +209,9 @@ Run `gc --help` for the full command reference.
 ## Security & Trust Model
 
 > [!WARNING]
-> **Autonomous execution:** Agents run with your local user permissions and without interactive permission prompts. Use Genba only on repositories, branches, and work orders you trust.
+> **Autonomous execution:** Agents run with your local user permissions and without interactive permission prompts. Use Gemba only on repositories, branches, and work orders you trust.
 
-Genba includes built-in secret scanning before forge delivery and isolates each order in its own git worktree, but it is **not** a security sandbox against untrusted code or prompt injection in public issues.
+Gemba includes built-in secret scanning before forge delivery and isolates each order in its own git worktree, but it is **not** a security sandbox against untrusted code or prompt injection in public issues.
 
 ---
 
@@ -235,7 +235,7 @@ Genba includes built-in secret scanning before forge delivery and isolates each 
 <details>
 <summary><strong>Workspace layout & developer commands</strong></summary>
 
-Genba is a Bun + Turborepo monorepo.
+Gemba is a Bun + Turborepo monorepo.
 
 ### Apps
 
