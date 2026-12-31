@@ -128,6 +128,12 @@ export const createForgeRouter = ({
       (await resolveAt(cwd)).forge.commentIssue(cwd, issueNumber, body),
     setIssueLabels: async (spec) =>
       (await resolveAt(spec.cwd)).forge.setIssueLabels(spec),
+    listPrs: async (cwd, options) =>
+      (await resolveAt(cwd)).forge.listPrs(cwd, options),
+    closePr: async (cwd, prNumber, options) =>
+      (await resolveAt(cwd)).forge.closePr(cwd, prNumber, options),
+    setPrDraft: async (cwd, prNumber, isDraft) =>
+      (await resolveAt(cwd)).forge.setPrDraft(cwd, prNumber, isDraft),
     getPrStatus: async (cwd, prNumber) =>
       (await resolveAt(cwd)).forge.getPrStatus(cwd, prNumber),
     getPrInfo: async (cwd, prNumber) =>

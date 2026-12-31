@@ -89,6 +89,13 @@ const depsOf = (repo: string, installed: string[], hasHc = false): CliDeps => {
       setIssueLabels: async () => {
         throw new Error('not used by init');
       },
+      listPrs: async () => [],
+      closePr: async () => {
+        throw new Error('not used by init');
+      },
+      setPrDraft: async () => {
+        throw new Error('not used by init');
+      },
       getPrStatus: async () => {
         throw new Error('not used by init');
       },

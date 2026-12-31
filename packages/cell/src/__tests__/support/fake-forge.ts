@@ -28,8 +28,9 @@ const state = JSON.parse(readFileSync(statePath, 'utf8')) as FakeForgeState;
 
 const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
   gh: {
-    'pr list': ['--head=', '--state=', '--json=', '--limit='],
+    'pr list': ['--head=', '--base=', '--state=', '--json=', '--limit='],
     'pr create': ['--base=', '--head=', '--title=', '--body=', '--draft'],
+    'pr close': ['--comment='],
     api: ['--method=', '--hostname=', '--raw-field='],
     'pr ready': ['--undo'],
     'pr view': ['--json='],
@@ -39,7 +40,16 @@ const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
     'auth status': ['--hostname='],
   },
   glab: {
-    'mr list': ['--source-branch=', '--output='],
+    'mr list': [
+      '--source-branch=',
+      '--target-branch=',
+      '--closed',
+      '--merged',
+      '--all',
+      '--output=',
+      '--page=',
+      '--per-page=',
+    ],
     'mr create': [
       '--source-branch=',
       '--target-branch=',
@@ -56,6 +66,8 @@ const SPECS: Record<'gh' | 'glab', Record<string, string[]>> = {
       '--ready',
       '--yes',
     ],
+    'mr close': [],
+    'mr note': ['--message='],
     'mr view': ['--output='],
     api: [],
     'issue list': ['--label=', '--output=', '--page=', '--per-page='],
@@ -187,13 +199,34 @@ switch (command) {
   case 'pr list':
   case 'mr list': {
     const branch = values['head'] ?? values['source-branch'];
-    print(
-      state.prs
-        .filter((pr) => pr.branch === branch && pr.state === 'open')
-        .map(prView),
+    const base = values['base'] ?? values['target-branch'];
+    const stateFilter = github
+      ? (values['state'] ?? 'open')
+      : switches.has('all')
+        ? 'all'
+        : switches.has('closed')
+          ? 'closed'
+          : switches.has('merged')
+            ? 'merged'
+            : 'open';
+    const matches = state.prs.filter(
+      (pr) =>
+        (branch === undefined || pr.branch === branch) &&
+        (base === undefined || pr.baseBranch === base) &&
+        (stateFilter === 'all' || pr.state === stateFilter),
     );
+    const size = Number(values['per-page'] ?? values['limit'] ?? 100);
+    const start = (Number(values['page'] ?? 1) - 1) * size;
+    print(matches.slice(start, start + size).map(prView));
     break;
   }
+  case 'pr close':
+  case 'mr close':
+    change(byNumber(state.prs), { state: 'closed' });
+    break;
+  case 'mr note':
+    byNumber(state.prs);
+    break;
   case 'pr create':
     create(state.prs, 'pull', {
       branch: values['head'],

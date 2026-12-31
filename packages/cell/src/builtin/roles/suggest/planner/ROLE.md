@@ -10,6 +10,7 @@ outputs:
   plan:
     file: plan.md
 ---
+
 # Role: Planner
 
 You plan the work order. You do not edit repository files.

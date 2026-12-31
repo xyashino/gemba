@@ -604,6 +604,180 @@ describe('glab client', () => {
     });
   });
 
+  describe('listPrs, closePr, and setPrDraft', () => {
+    it('lists open MRs by default and maps fields', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'mr list': json([
+            {
+              iid: 3,
+              web_url: MR_URL,
+              title: 'Draft: feat(a): add a',
+              state: 'opened',
+              draft: true,
+              has_conflicts: false,
+              detailed_merge_status: 'mergeable',
+              source_branch: 'feat/a',
+              target_branch: 'main',
+              updated_at: '2026-12-31T10:00:00Z',
+            },
+          ]),
+        }),
+      );
+
+      const result = await createGlabClient(port).listPrs('/work/a');
+
+      expect(result).toEqual([
+        {
+          number: 3,
+          url: MR_URL,
+          title: 'Draft: feat(a): add a',
+          state: 'open',
+          isDraft: true,
+          mergeable: 'mergeable',
+          headBranch: 'feat/a',
+          baseBranch: 'main',
+          updatedAt: '2026-12-31T10:00:00Z',
+        },
+      ]);
+      expect(calls[0]!.args).not.toContain('--all');
+      expect(calls[0]!.args).not.toContain('--closed');
+      expect(calls[0]!.args).not.toContain('--merged');
+      expect(argValue(calls[0]!.args, '--per-page')).toBe('100');
+    });
+
+    it('filters MRs by target-branch, state, and limit across pages', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'mr list': (call) => {
+            const page = argValue(call.args, '--page');
+            if (page === '1') {
+              return json([
+                {
+                  iid: 1,
+                  web_url: MR_URL,
+                  title: 'MR 1',
+                  state: 'merged',
+                  draft: false,
+                  has_conflicts: true,
+                  detailed_merge_status: 'conflict',
+                  source_branch: 'feat/1',
+                  target_branch: 'develop',
+                  updated_at: '2026-12-31T10:00:00Z',
+                },
+                {
+                  iid: 2,
+                  web_url: 'https://gitlab.com/acme/repo/-/merge_requests/2',
+                  title: 'MR 2',
+                  state: 'closed',
+                  draft: false,
+                  has_conflicts: false,
+                  detailed_merge_status: 'checking',
+                  source_branch: 'feat/2',
+                  target_branch: 'develop',
+                  updated_at: '2026-12-30T10:00:00Z',
+                },
+              ]);
+            }
+            return json([]);
+          },
+        }),
+      );
+
+      const result = await createGlabClient(port).listPrs('/work/a', {
+        baseBranch: 'develop',
+        state: 'all',
+        limit: 2,
+      });
+
+      expect(result).toHaveLength(2);
+      expect(result[0]).toMatchObject({
+        number: 1,
+        state: 'merged',
+        mergeable: 'conflicting',
+        baseBranch: 'develop',
+      });
+      expect(result[1]).toMatchObject({
+        number: 2,
+        state: 'closed',
+        mergeable: 'unknown',
+        baseBranch: 'develop',
+      });
+      expect(calls[0]!.args).toContain('--all');
+      expect(argValue(calls[0]!.args, '--target-branch')).toBe('develop');
+      expect(argValue(calls[0]!.args, '--per-page')).toBe('2');
+    });
+
+    it('passes --closed and --merged state flags to glab mr list', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'mr list': json([]) }),
+      );
+
+      await createGlabClient(port).listPrs('/work/a', { state: 'closed' });
+      await createGlabClient(port).listPrs('/work/a', { state: 'merged' });
+
+      expect(calls[0]!.args).toContain('--closed');
+      expect(calls[1]!.args).toContain('--merged');
+    });
+
+    it('closes an MR, posts a note first when comment is non-empty, and redacts errors', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'mr close': ok(), 'mr note': ok() }),
+      );
+
+      await createGlabClient(port).closePr('/work/a', 3);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.args).toEqual(['mr', 'close', '3']);
+
+      await createGlabClient(port).closePr('/work/a', 3, {
+        comment: 'Closing obsolete MR',
+      });
+      expect(calls[1]!.args).toEqual([
+        'mr',
+        'note',
+        '3',
+        '--message',
+        'Closing obsolete MR',
+      ]);
+      expect(calls[2]!.args).toEqual(['mr', 'close', '3']);
+
+      const failing = scriptedProcess(
+        repliesFor({ 'mr close': failed('token abc denied') }),
+      );
+      await expect(
+        createGlabClient(failing.port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).closePr('/work/a', 3),
+      ).rejects.toThrow('token [redacted] denied');
+    });
+
+    it('does not close the MR if posting the close comment fails', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({
+          'mr note': failed('note failed'),
+          'mr close': ok(),
+        }),
+      );
+
+      await expect(
+        createGlabClient(port).closePr('/work/a', 3, { comment: 'reason' }),
+      ).rejects.toThrow('glab mr note failed: note failed');
+      expect(calls.some((call) => call.args[1] === 'close')).toBe(false);
+    });
+
+    it('toggles MR draft state with glab mr update --draft / --ready', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'mr update': ok() }),
+      );
+
+      await createGlabClient(port).setPrDraft('/work/a', 3, true);
+      await createGlabClient(port).setPrDraft('/work/a', 3, false);
+
+      expect(calls[0]!.args).toEqual(['mr', 'update', '3', '--draft', '--yes']);
+      expect(calls[1]!.args).toEqual(['mr', 'update', '3', '--ready', '--yes']);
+    });
+  });
+
   describe('checkAuth', () => {
     it('reports authenticated when glab accepts the login', async () => {
       const { port } = scriptedProcess(repliesFor({ auth: ok() }));

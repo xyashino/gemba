@@ -11,6 +11,28 @@ export type PrMergeOptions = {
   deleteBranch?: boolean;
 };
 
+export type PrCloseOptions = {
+  comment?: string;
+};
+
+export type ForgePrSummary = {
+  number: number;
+  url: string;
+  title: string;
+  state: PrOutcome;
+  isDraft: boolean;
+  mergeable: PrMergeable;
+  headBranch: string;
+  baseBranch: string;
+  updatedAt: string;
+};
+
+export type ListPrsOptions = {
+  baseBranch?: string;
+  state?: PrOutcome | 'all';
+  limit?: number;
+};
+
 export type PrFileStat = {
   path: string;
   additions: number;
@@ -156,7 +178,9 @@ export type ForgeConfig = {
       | PublishPrSpec
       | UpsertIssueSpec
       | CreateIssueSpec
-      | { cwd: string; issueNumber: number; body: string },
+      | { cwd: string; issueNumber: number; body: string }
+      | { cwd: string; prNumber: number; comment?: string }
+      | { cwd: string; prNumber: number; isDraft: boolean },
   ) => void | Promise<void>;
   markers?: MarkerConfig;
 };
@@ -233,6 +257,13 @@ export type RemoteForgeClient = {
   closeIssue(cwd: string, issueNumber: number): Promise<void>;
   commentIssue(cwd: string, issueNumber: number, body: string): Promise<void>;
   setIssueLabels(spec: SetIssueLabelsSpec): Promise<string[]>;
+  listPrs(cwd: string, options?: ListPrsOptions): Promise<ForgePrSummary[]>;
+  closePr(
+    cwd: string,
+    prNumber: number,
+    options?: PrCloseOptions,
+  ): Promise<void>;
+  setPrDraft(cwd: string, prNumber: number, isDraft: boolean): Promise<void>;
   getPrStatus(cwd: string, prNumber: number): Promise<PrOutcome>;
   getPrInfo(cwd: string, prNumber: number): Promise<PrInfo>;
   getPrDetails(cwd: string, prNumber: number): Promise<PrDetails>;

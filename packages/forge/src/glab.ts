@@ -18,6 +18,7 @@ import {
 import type {
   CheckOutcome,
   ForgeIssue,
+  ForgePrSummary,
   IssueLabel,
   PrCheck,
   PrDetails,
@@ -36,6 +37,7 @@ const MR_URL = /https?:\/\/\S+\/-\/merge_requests\/(\d+)/;
 const ISSUE_URL = /https?:\/\/\S+\/-\/(?:issues|work_items)\/(\d+)/;
 const ISSUES_PER_PAGE = 100;
 const DEFAULT_ISSUE_LIMIT = 100;
+const DEFAULT_PR_LIMIT = 100;
 const BODY_LIMIT = Math.min(1_000_000, ARG_BYTES_LIMIT);
 // GitLab shows a draft as a `Draft:` title prefix; the client compares and writes titles without it.
 const DRAFT_PREFIX = /^draft:\s*/i;
@@ -68,6 +70,18 @@ const issueDetailsSchema = z.object({
   updated_at: z.string().default(''),
 });
 const issueDetailsListSchema = z.array(issueDetailsSchema);
+const mrSummarySchema = z.object({
+  ...refShape,
+  title: z.string(),
+  state: z.enum(['opened', 'locked', 'merged', 'closed']),
+  draft: z.boolean().default(false),
+  has_conflicts: z.boolean().default(false),
+  detailed_merge_status: z.string().nullish(),
+  source_branch: z.string(),
+  target_branch: z.string(),
+  updated_at: z.string().default(''),
+});
+const mrSummaryListSchema = z.array(mrSummarySchema);
 const mrStateSchema = z.object({
   state: z.enum(['opened', 'locked', 'merged', 'closed']),
 });
@@ -139,6 +153,20 @@ const toForgeIssue = (
   body: item.description ?? '',
   state: GLAB_ISSUE_STATE[item.state],
   labels: item.labels,
+  updatedAt: item.updated_at,
+});
+
+const toForgePrSummary = (
+  item: z.infer<typeof mrSummarySchema>,
+): ForgePrSummary => ({
+  number: item.iid,
+  url: item.web_url,
+  title: item.title,
+  state: MR_STATUS[item.state],
+  isDraft: item.draft,
+  mergeable: mrMergeableOf(item.has_conflicts, item.detailed_merge_status),
+  headBranch: item.source_branch,
+  baseBranch: item.target_branch,
   updatedAt: item.updated_at,
 });
 
@@ -538,6 +566,71 @@ export const createGlabClient = (
     },
     setIssueLabels: ({ cwd, issueNumber, add = [], remove = [] }) =>
       updateLabels('issue', cwd, String(issueNumber), add, remove),
+    listPrs: async (cwd, options = {}): Promise<ForgePrSummary[]> => {
+      const state = options.state ?? 'open';
+      const limit = options.limit ?? DEFAULT_PR_LIMIT;
+      if (limit <= 0) return [];
+      const results: ForgePrSummary[] = [];
+      const perPage = Math.min(ISSUES_PER_PAGE, limit);
+      const stateArgs =
+        state === 'closed'
+          ? ['--closed']
+          : state === 'merged'
+            ? ['--merged']
+            : state === 'all'
+              ? ['--all']
+              : [];
+      for (let page = 1; results.length < limit; page += 1) {
+        const stdout = await glab(
+          [
+            'mr',
+            'list',
+            ...stateArgs,
+            ...(options.baseBranch
+              ? ['--target-branch', options.baseBranch]
+              : []),
+            '--output',
+            'json',
+            '--page',
+            String(page),
+            '--per-page',
+            String(perPage),
+          ],
+          cwd,
+        );
+        const batch = parseForgeJson(
+          mrSummaryListSchema,
+          stdout,
+          'glab mr list',
+        );
+        for (const item of batch) {
+          results.push(toForgePrSummary(item));
+          if (results.length >= limit) break;
+        }
+        if (batch.length < perPage) break;
+      }
+      return results;
+    },
+    closePr: async (cwd, prNumber, options): Promise<void> => {
+      const id = String(prNumber);
+      const comment = options?.comment?.trim();
+      if (comment) {
+        await glab(['mr', 'note', id, '--message', comment], cwd);
+      }
+      await glab(['mr', 'close', id], cwd);
+    },
+    setPrDraft: async (cwd, prNumber, isDraft): Promise<void> => {
+      await glab(
+        [
+          'mr',
+          'update',
+          String(prNumber),
+          isDraft ? '--draft' : '--ready',
+          '--yes',
+        ],
+        cwd,
+      );
+    },
     getPrStatus: async (cwd, prNumber) => {
       const stdout = await glab(
         ['mr', 'view', String(prNumber), '--output', 'json'],

@@ -61,6 +61,9 @@ const OPERATIONS: (keyof ForgeClient)[] = [
   'closeIssue',
   'commentIssue',
   'setIssueLabels',
+  'listPrs',
+  'closePr',
+  'setPrDraft',
   'getPrStatus',
   'getPrInfo',
   'getPrDetails',
@@ -132,6 +135,11 @@ const forgeReplies = (call: Call) => {
     case 'auth status':
     case 'pr merge':
     case 'mr merge':
+    case 'pr close':
+    case 'mr close':
+    case 'pr ready':
+    case 'mr update':
+    case 'mr note':
       return ok();
     case 'pr view':
       return ok(
@@ -531,6 +539,41 @@ describe('forge client', () => {
       client.commentIssue('/work/a', 9, 'Secret comment'),
     ).rejects.toThrow('secret found');
     expect(calls.some((call) => call.command === 'gh')).toBe(false);
+  });
+
+  it('blocks closePr and setPrDraft when beforePublish throws', async () => {
+    const { client, calls } = clientWith('git@github.com:acme/repo.git', {
+      beforePublish: () => {
+        throw new ForgeError('blocked');
+      },
+    });
+
+    await expect(
+      client.closePr('/work/a', 7, { comment: 'closing' }),
+    ).rejects.toThrow('blocked');
+    await expect(client.setPrDraft('/work/a', 7, true)).rejects.toThrow(
+      'blocked',
+    );
+    expect(calls.some((call) => call.command === 'gh')).toBe(false);
+  });
+
+  it('delegates listPrs, closePr, and setPrDraft through remoteAt', async () => {
+    const seen: unknown[] = [];
+    const { client, calls } = clientWith('git@github.com:acme/repo.git', {
+      beforePublish: (published) => {
+        seen.push(published);
+      },
+    });
+
+    expect(await client.listPrs('/work/a', { baseBranch: 'main' })).toEqual([]);
+    await client.closePr('/work/a', 7, { comment: 'done' });
+    await client.setPrDraft('/work/a', 7, false);
+
+    expect(seen).toEqual([
+      { cwd: '/work/a', prNumber: 7, comment: 'done' },
+      { cwd: '/work/a', prNumber: 7, isDraft: false },
+    ]);
+    expect(binariesUsed(calls)).toContain('gh');
   });
 
   it('delegates listIssues, getIssue, createIssue, commentIssue, and setIssueLabels through remoteAt', async () => {
