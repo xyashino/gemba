@@ -51,6 +51,7 @@ const makeRepo = (): string => {
     join(dir, '.genba/config.json'),
     JSON.stringify({ project: 'demo' }),
   );
+  vi.stubEnv('XDG_STATE_HOME', join(dir, '.state'));
   mkdirSync(hostStateDirOf(), { recursive: true });
   writeFileSync(join(hostStateDirOf(), CLI_TOKEN_FILE), TOKEN);
   return dir;

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ForgePort } from '@repo/cell/probes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliDeps } from '../cli/context.ts';
+import { submitAndFollowOrder } from '../cli/commands/orders.ts';
 import type { InboxResult } from '../cli/commands/orders.ts';
 import { runCli } from '../cli/main.ts';
 import { EXIT } from '../domain/exit-codes.ts';
@@ -19,7 +20,7 @@ const daemon = vi.hoisted(() => ({
 
 vi.mock('../cli/daemon-link.ts', () => ({
   resolveProjectOf: async () => ({
-    id: 'default',
+    id: 'proj-demo',
     name: 'demo',
     adapter: 'git-forge',
     rootPath: '/tmp',
@@ -797,5 +798,33 @@ describe('genba run', () => {
 
     expect(code).toBe(EXIT.refused);
     expect(err.join('\n')).toContain('issue number');
+  });
+
+  it('resolves projectId in submitAndFollowOrder when caller omits it', async () => {
+    const root = makeRepo();
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await submitAndFollowOrder(
+      makeDeps(root, out, err),
+      {
+        slug: 'consolidate-memory-20261231-132855',
+        title: 'Consolidate repo memory',
+        body: 'Consolidate',
+        line: 'memory-consolidate',
+        type: 'docs',
+        priority: 'medium',
+        parentSlug: null,
+        planId: null,
+        status: 'queued',
+      },
+      { deliver: true },
+    );
+
+    expect(code).toBe(EXIT.ok);
+    const importRequest = daemon.requests.find(
+      (req) => req.method === 'POST' && req.path === '/orders/import',
+    );
+    expect(importRequest?.body).toMatchObject({ projectId: 'proj-demo' });
   });
 });

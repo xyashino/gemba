@@ -606,13 +606,15 @@ export const runCreate = async (
   );
   if (options.import) {
     const { api } = await ensureDaemon(deps);
-    const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
-    parsed = resolveIssueOrderRefs([parsed], knownSlugsByIssue)[0]!;
-    const outcome = await submitOrderBatch(
-      api,
-      [parsed],
-      inputJson !== null ? { inputJson } : undefined,
+    const project = await resolveProjectOf(deps, api);
+    const knownSlugsByIssue = knownByIssueOf(
+      await allOrders(api, { projectId: project.id }),
     );
+    parsed = resolveIssueOrderRefs([parsed], knownSlugsByIssue)[0]!;
+    const outcome = await submitOrderBatch(api, [parsed], {
+      projectId: project.id,
+      ...(inputJson !== null ? { inputJson } : {}),
+    });
     imported = outcome.imported;
     updated = outcome.updated;
     skipped = outcome.skipped;
@@ -825,9 +827,11 @@ export const runPublish = async (
       issueNumbers,
     );
     const { api } = await ensureDaemon(deps);
+    const project = await resolveProjectOf(deps, api);
     try {
       const outcome = await syncFetchedIssueOrders({
         api,
+        projectId: project.id,
         defaultLine: manifest.defaults.line,
         rawIssues,
         isFullSync,
@@ -1069,7 +1073,11 @@ export const submitAndFollowOrder = async (
   projectId?: string,
 ): Promise<number> => {
   const { api, health } = await ensureDaemon(deps);
-  await submitOrderBatch(api, [order], { projectId, runOptions });
+  const resolvedProjectId = projectId ?? (await resolveProjectOf(deps, api)).id;
+  await submitOrderBatch(api, [order], {
+    projectId: resolvedProjectId,
+    runOptions,
+  });
   if (health.desired === 0) {
     await api.cells.scale({ count: 1 });
   }

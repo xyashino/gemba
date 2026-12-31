@@ -36,6 +36,7 @@ const makeRepo = (baseBranch?: string): string => {
       ...(baseBranch === undefined ? {} : { git: { baseBranch } }),
     }),
   );
+  vi.stubEnv('XDG_STATE_HOME', join(dir, '.state'));
   mkdirSync(hostStateDirOf(), { recursive: true });
   writeFileSync(join(hostStateDirOf(), CLI_TOKEN_FILE), TOKEN);
   return dir;
