@@ -43,8 +43,8 @@ describe('genba client', () => {
     expect(JSON.stringify(outcome)).not.toContain('secret-token-xyz');
     expect(client.connected).toBe(true);
     expect(execLocal).toHaveBeenCalledWith(
-      'genba',
-      ['tunnel', 'connect', '--ssh', 'vps-1', '--cwd', '/srv/app', '--json'],
+      'gc',
+      ['tunnel', 'connect', '--ssh', 'vps-1', '--json'],
       expect.any(Object),
     );
 
@@ -60,8 +60,8 @@ describe('genba client', () => {
     await client.disconnect();
     expect(client.connected).toBe(false);
     expect(execLocal).toHaveBeenCalledWith(
-      'genba',
-      ['tunnel', 'disconnect', '--ssh', 'vps-1', '--cwd', '/srv/app', '--json'],
+      'gc',
+      ['tunnel', 'disconnect', '--ssh', 'vps-1', '--json'],
       expect.any(Object),
     );
   });
@@ -111,31 +111,15 @@ describe('genba client', () => {
     expect(outcome.status).toBe('connected');
     expect(execLocal).toHaveBeenNthCalledWith(
       1,
-      'genba',
-      [
-        'tunnel',
-        'connect',
-        '--ssh',
-        'factory@198.51.100.10',
-        '--cwd',
-        '/home/factory/genba',
-        '--json',
-      ],
+      'gc',
+      ['tunnel', 'connect', '--ssh', 'factory@198.51.100.10', '--json'],
       expect.any(Object),
     );
     await client.disconnect();
     expect(execLocal).toHaveBeenNthCalledWith(
       2,
-      'genba',
-      [
-        'tunnel',
-        'disconnect',
-        '--ssh',
-        'factory@198.51.100.10',
-        '--cwd',
-        '/home/factory/genba',
-        '--json',
-      ],
+      'gc',
+      ['tunnel', 'disconnect', '--ssh', 'factory@198.51.100.10', '--json'],
       expect.any(Object),
     );
   });

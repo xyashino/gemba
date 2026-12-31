@@ -47,7 +47,7 @@ export const createDashboardRepository = (
   client?: GenbaClient,
 ): DashboardRepository => {
   const runGenba = (args: readonly string[], timeout = DEFAULT_TIMEOUT_MS) =>
-    execTarget('genba', args, timeout);
+    execTarget('gc', args, timeout);
 
   return {
     runGenba,

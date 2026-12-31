@@ -41,15 +41,16 @@ export const renderTargetPopover = (
       v_flex()
         .id('target-picker-popover')
         .absolute()
-        .top(62)
-        .left(64)
+        .top(44)
+        .left(204)
         .min_w(260)
         .max_w(420)
         .max_h(360)
         .p(6)
         .gap(4)
-        .rounded(4)
         .border_1()
+        .border_b(2)
+        .border_r(2)
         .border_color(p.borderStrong)
         .bg(p.panel)
         .overflow_y_scroll()
@@ -92,7 +93,6 @@ export const renderTargetPopover = (
                     .py(5)
                     .gap(8)
                     .items_center()
-                    .rounded(3)
                     .border_1()
                     .border_color(selected ? p.kin : '#00000000')
                     .bg(selected ? p.kinSoft : '#00000000')
@@ -130,14 +130,7 @@ export const renderTargetPopover = (
                         ),
                     )
                     .when(selected, (row) =>
-                      row.child(
-                        div()
-                          .flex_none()
-                          .text_size(10)
-                          .font_semibold()
-                          .text_color(p.kin)
-                          .child('●'),
-                      ),
+                      row.child(div().flex_none().size(6).bg(p.kin)),
                     );
                 }),
               ),
@@ -181,33 +174,36 @@ export const renderHeader = (
         .items_center()
         .child(
           v_flex()
-            .gap(1)
+            .gap(4)
             .child(
               h_flex()
-                .gap(8)
-                .items_baseline()
-                .child(
-                  div()
-                    .text_size(16)
-                    .font_semibold()
-                    .text_color(p.ink)
-                    .child('GENBA'),
-                )
-                .child(div().text_size(11).text_color(p.kin).child('Floor')),
-            )
-            .child(
-              h_flex()
-                .gap(8)
+                .gap(10)
                 .items_center()
                 .child(
                   h_flex()
-                    .id('target-picker-trigger')
-                    .px(6)
-                    .py(2)
-                    .gap(5)
+                    .gap(8)
                     .items_center()
-                    .rounded(3)
+                    .child(
+                      svg('mods/genba-dashboard/art/genba-logo.svg')
+                        .w(78)
+                        .h(16)
+                        .text_color(p.ink),
+                    )
+                    .child(
+                      div().text_size(11).text_color(p.kin).child('Floor'),
+                    ),
+                )
+                .child(div().w(1).h(14).bg(p.borderStrong))
+                .child(
+                  h_flex()
+                    .id('target-picker-trigger')
+                    .px(8)
+                    .py(3)
+                    .gap(6)
+                    .items_center()
                     .border_1()
+                    .border_b(2)
+                    .border_r(2)
                     .border_color(state.targetPickerOpen ? p.kin : p.border)
                     .bg(state.targetPickerOpen ? p.kinSoft : p.inset)
                     .cursor_pointer()
@@ -221,8 +217,9 @@ export const renderHeader = (
                       div()
                         .max_w(260)
                         .truncate()
-                        .text_size(11)
-                        .text_color(state.targetPickerOpen ? p.kin : p.muted)
+                        .text_size(11.5)
+                        .font_medium()
+                        .text_color(state.targetPickerOpen ? p.kin : p.ink)
                         .child(targetLabel),
                     )
                     .child(
@@ -231,15 +228,12 @@ export const renderHeader = (
                         .text_color(p.dim)
                         .child(state.targetPickerOpen ? '▴' : '▾'),
                     ),
-                )
-                .when(Boolean(state.version), (el) =>
-                  el.child(
-                    div()
-                      .text_size(10.5)
-                      .text_color(p.dim)
-                      .child(`· ${(state.version ?? '').split(' ')[0]}`),
-                  ),
-                )
+                ),
+            )
+            .child(
+              h_flex()
+                .gap(8)
+                .items_center()
                 .when(Boolean(busyLabel), (el) =>
                   el.child(
                     div().text_size(10.5).text_color(p.kin).child(busyLabel),
@@ -252,6 +246,14 @@ export const renderHeader = (
                       .text_color(connColor)
                       .child(connLabel),
                   ),
+                )
+                .when(Boolean(state.version), (el) =>
+                  el.child(
+                    div()
+                      .text_size(10.5)
+                      .text_color(p.dim)
+                      .child(`· ${(state.version ?? '').split(' ')[0]}`),
+                  ),
                 ),
             ),
         )
@@ -262,8 +264,8 @@ export const renderHeader = (
             .py(3)
             .gap(6)
             .items_center()
-            .rounded(3)
             .border_1()
+            .border_b(2)
             .border_color(p.border)
             .bg(p.inset)
             .child(div().text_size(10.5).text_color(p.dim).child('Cells'))
@@ -415,13 +417,13 @@ export const renderHeader = (
     .child(
       h_flex()
         .w_full()
-        .h(8)
+        .h(10)
         .overflow_hidden()
         .child(
           svg('mods/genba-dashboard/art/kumiko.svg')
             .w_full()
-            .h(8)
-            .text_color(p.border),
+            .h(10)
+            .text_color(p.kinMuted),
         ),
     );
 };

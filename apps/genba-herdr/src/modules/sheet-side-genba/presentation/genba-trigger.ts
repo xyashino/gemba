@@ -26,6 +26,8 @@ export const renderGenbaTopTrigger = ({
     .items_center()
     .justify_center()
     .border_1()
+    .border_b(2)
+    .border_r(2)
     .border_color(active ? ACCENT : ACCENT_BORDER_IDLE)
     .bg(active ? ACCENT : ACCENT_BG_IDLE)
     .text_color(active ? ACTIVE_TEXT : ACCENT)
@@ -42,15 +44,7 @@ export const renderGenbaTopTrigger = ({
       .flex_none()
       .mt(4)
       .justify_center()
-      .child(
-        trigger
-          .w(32)
-          .h(26)
-          .rounded(6)
-          .text_size(10)
-          .font_semibold()
-          .child('現場'),
-      );
+      .child(trigger.w(32).h(26).text_size(10).font_semibold().child('現場'));
   }
 
   return trigger
@@ -59,9 +53,18 @@ export const renderGenbaTopTrigger = ({
     .h(28)
     .px(8)
     .gap(7)
-    .rounded(7)
-    .child(div().flex_none().text_size(11).font_semibold().child('現場'))
     .child(
-      div().flex_1().truncate().text_size(12.5).font_semibold().child('Genba'),
+      div()
+        .flex_none()
+        .px(3)
+        .py(1)
+        .border_1()
+        .border_color(active ? '#FAF3E688' : ACCENT_BORDER_IDLE)
+        .text_size(10)
+        .font_semibold()
+        .child('現場'),
+    )
+    .child(
+      div().flex_1().truncate().text_size(12.5).font_semibold().child('GENBA'),
     );
 };

@@ -18,7 +18,6 @@ const renderStatCard = (
   v_flex()
     .flex_1()
     .min_w(140)
-    .rounded(4)
     .border_1()
     .border_color(p.border)
     .bg(p.panel)
@@ -144,7 +143,6 @@ export const renderStats = (
       v_flex()
         .p(16)
         .gap(12)
-        .rounded(4)
         .border_1()
         .border_color(p.border)
         .bg(p.panel)
@@ -163,11 +161,10 @@ export const renderStats = (
                   .py(7)
                   .gap(8)
                   .items_center()
-                  .rounded(3)
                   .border_1()
                   .border_color(p.border)
                   .bg(p.inset)
-                  .child(div().w(3).h(14).rounded(1).bg(tone.fg))
+                  .child(div().w(3).h(14).bg(tone.fg))
                   .child(
                     div().text_size(11.5).text_color(p.muted).child(status),
                   )
