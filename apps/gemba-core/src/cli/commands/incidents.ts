@@ -1,10 +1,21 @@
 import { resolveIncidentContract } from '@repo/contracts/incidents.contract';
+import { resolveHostSlug } from '@repo/line/claim-labels';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
-import { CliError } from '../context.ts';
+import { CliError, manifestOf, repoRootOf } from '../context.ts';
 import { requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import { table } from '../output.ts';
 import { allOrders } from '../services/factory-queries.ts';
+import {
+  applyIssueLabelTransition,
+  clearCancelledOrderIssue,
+} from '../services/issue-labels.ts';
+
+const REQUEUE_RESOLUTIONS = new Set<string>([
+  'retry_step',
+  'restart_from_step',
+  'restart_from_scratch',
+]);
 
 export const runIncidentList = async (
   deps: CliDeps,
@@ -64,7 +75,47 @@ export const runIncidentResolve = async (
     throw new CliError(`unknown resolution "${resolution}"`);
   }
   const { api } = await requireDaemon(deps);
-  await api.incidents.resolve(id, input.data);
+  const { incident } = await api.incidents.resolve(id, input.data);
+  const shouldSync =
+    input.data.resolution === 'cancel' ||
+    REQUEUE_RESOLUTIONS.has(input.data.resolution);
+  if (shouldSync) {
+    const orders = await allOrders(api, {
+      projectId: incident.projectId,
+    }).catch(() => null);
+    const order = orders?.find((item) => item.id === incident.orderId) ?? null;
+    if (order !== null && order.issueNumber !== null) {
+      const root = await repoRootOf(deps).catch(() => null);
+      if (root !== null) {
+        const manifest = await manifestOf(deps, root).catch(() => null);
+        if (manifest !== null) {
+          const forge = deps.forgeOf(manifest);
+          if (input.data.resolution === 'cancel') {
+            await clearCancelledOrderIssue({
+              cwd: root,
+              issueNumber: order.issueNumber,
+              planId: order.planId,
+              forge,
+              git: deps.git,
+              syncStatusLabels: manifest.orders.syncStatusLabels,
+              warn: deps.err,
+            });
+          } else {
+            await applyIssueLabelTransition({
+              cwd: root,
+              issueNumber: order.issueNumber,
+              phase: 'queued',
+              host: resolveHostSlug(),
+              planId: order.planId,
+              forge,
+              syncStatusLabels: manifest.orders.syncStatusLabels,
+              warn: deps.err,
+            });
+          }
+        }
+      }
+    }
+  }
   deps.out(`resolved ${id}: ${resolution}`);
   return EXIT.ok;
 };

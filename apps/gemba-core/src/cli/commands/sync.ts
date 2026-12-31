@@ -5,6 +5,7 @@ import { manifestOf, repoRootOf } from '../context.ts';
 import { requireDaemon } from '../daemon-link.ts';
 import { mapLimit } from '../services/concurrency.ts';
 import { allOrders } from '../services/factory-queries.ts';
+import { clearClosedPrIssue } from '../services/issue-labels.ts';
 
 const PR_STATUS_CONCURRENCY = 4;
 
@@ -62,8 +63,18 @@ export const runSync = async (
       order.artifactJson?.kind === 'pr'
         ? (order.artifactJson.number ?? order.prNumber)
         : order.prNumber;
-    return prNumber !== null ? [{ slug: order.slug, prNumber }] : [];
+    return prNumber !== null
+      ? [
+          {
+            slug: order.slug,
+            prNumber,
+            issueNumber: order.issueNumber,
+            planId: order.planId,
+          },
+        ]
+      : [];
   });
+  const bySlug = new Map(delivered.map((order) => [order.slug, order]));
   const infos = await mapLimit(
     delivered,
     PR_STATUS_CONCURRENCY,
@@ -85,6 +96,20 @@ export const runSync = async (
     }
   }
   const result = await api.orders.syncPrs({ updates });
+  for (const item of result.updated) {
+    if (item.status !== 'closed') continue;
+    const order = bySlug.get(item.slug);
+    if (order === undefined || order.issueNumber === null) continue;
+    await clearClosedPrIssue({
+      cwd: root,
+      issueNumber: order.issueNumber,
+      planId: order.planId,
+      forge,
+      git: deps.git,
+      syncStatusLabels: manifest.orders.syncStatusLabels,
+      warn: deps.err,
+    });
+  }
   emitReport(
     deps,
     { updated: result.updated, open, stacked, skipped: result.skipped },
