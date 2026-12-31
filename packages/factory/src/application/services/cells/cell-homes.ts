@@ -3,6 +3,11 @@ import {
   CELLS_DIR,
   cellDirOf,
   crashPathOf,
+  hostCellDirOf,
+  hostCellsDirOf,
+  hostCrashPathOf,
+  hostProcessLogPathOf,
+  hostTimelinePathOf,
   slotOf,
   timelinePathOf,
   workspaceLabelOf,
@@ -26,27 +31,51 @@ export type CellHomeDeps = {
   fs: FsPort;
   workspaces: WorkspacePort;
   repoRoot: string;
+  dataDir?: string;
   selfCommand: readonly string[];
   now: () => string;
   warn: (message: string) => void;
 };
 
 export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
+  const { dataDir } = deps;
   const at = (path: string): string => join(deps.repoRoot, path);
+  const cellsDir = (): string =>
+    dataDir === undefined ? at(CELLS_DIR) : hostCellsDirOf(dataDir);
+  const cellDir = (cellId: string): string =>
+    dataDir === undefined
+      ? at(cellDirOf(cellId))
+      : hostCellDirOf(dataDir, cellId);
+  const eventsPath = (cellId: string): string =>
+    dataDir === undefined
+      ? at(timelinePathOf(cellId))
+      : hostTimelinePathOf(dataDir, cellId);
+  const crashPath = (cellId: string): string =>
+    dataDir === undefined
+      ? at(crashPathOf(cellId))
+      : hostCrashPathOf(dataDir, cellId);
   const processLogOf = (cellId: string): string =>
-    at(`${DATA_DIR}/logs/${cellId}.log`);
+    dataDir === undefined
+      ? at(`${DATA_DIR}/logs/${cellId}.log`)
+      : hostProcessLogPathOf(dataDir, cellId);
 
-  const manifest = async () =>
-    parseRepoManifest(
-      JSON.parse(await deps.fs.readText(at(MANIFEST_PATH))) as unknown,
-    );
+  const projectName = async (): Promise<string> => {
+    try {
+      const manifest = parseRepoManifest(
+        JSON.parse(await deps.fs.readText(at(MANIFEST_PATH))) as unknown,
+      );
+      return manifest.project;
+    } catch {
+      return 'host';
+    }
+  };
 
   // Cleanup must finish even when hc is unavailable.
   const dropWorkspace = async (cellId: string): Promise<void> => {
     try {
-      const { project } = await manifest();
+      const project = await projectName();
       await deps.workspaces.remove(
-        workspaceLabelOf(project, deps.repoRoot, cellId),
+        workspaceLabelOf(project, dataDir ?? deps.repoRoot, cellId),
       );
     } catch (error) {
       deps.warn(`${cellId}: workspace not removed: ${String(error)}`);
@@ -57,9 +86,9 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
   const openWorkspace = async (cellId: string): Promise<void> => {
     if (deps.selfCommand.length === 0) return;
     try {
-      const { project } = await manifest();
+      const project = await projectName();
       await deps.workspaces.ensure(
-        workspaceLabelOf(project, deps.repoRoot, cellId),
+        workspaceLabelOf(project, dataDir ?? deps.repoRoot, cellId),
         [...deps.selfCommand, 'watch', '--full', '--clear', '--cell', cellId],
       );
     } catch (error) {
@@ -69,35 +98,33 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
 
   return {
     open: async (cellId, { crashed }) => {
-      const events = at(timelinePathOf(cellId));
+      const events = eventsPath(cellId);
       let kept = '';
       if (crashed) {
-        for (const path of [at(crashPathOf(cellId)), events]) {
+        for (const path of [crashPath(cellId), events]) {
           if (await deps.fs.exists(path)) kept += await deps.fs.readText(path);
         }
       }
       await dropWorkspace(cellId);
-      await deps.fs.removeDir(at(cellDirOf(cellId)));
+      await deps.fs.removeDir(cellDir(cellId));
       if (!crashed) await deps.fs.remove(processLogOf(cellId));
       if (kept !== '') {
-        await deps.fs.writeText(at(crashPathOf(cellId)), kept, 0o600);
+        await deps.fs.writeText(crashPath(cellId), kept, 0o600);
       }
       await deps.fs.writeText(events, '', 0o600);
       await openWorkspace(cellId);
     },
     close: async (cellId) => {
       await dropWorkspace(cellId);
-      await deps.fs.removeDir(at(cellDirOf(cellId)));
+      await deps.fs.removeDir(cellDir(cellId));
       await deps.fs.remove(processLogOf(cellId));
     },
     known: async () =>
-      (await deps.fs.list(at(CELLS_DIR))).filter(
-        (name) => slotOf(name) !== null,
-      ),
+      (await deps.fs.list(cellsDir())).filter((name) => slotOf(name) !== null),
     note: async (cellId, action, detail) => {
       try {
         await deps.fs.appendText(
-          at(timelinePathOf(cellId)),
+          eventsPath(cellId),
           timelineLineOf({ at: deps.now(), cell: cellId, action, detail }),
         );
       } catch (error) {

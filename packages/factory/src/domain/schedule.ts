@@ -84,6 +84,32 @@ export type Candidate = {
   parentStatus: OrderStatus | null;
 };
 
+export type ProjectScheduleState = {
+  id: string;
+  maxCells: number | null;
+  activeJobs: number;
+  lastDispatchedAt: string | null;
+};
+
+export type MultiProjectCandidate = Candidate & {
+  id: string;
+  projectId: string;
+};
+
+export type DispatchCandidate = {
+  projectId: string;
+  orderId: string;
+  stationId: string;
+};
+
+export type DispatchInput<T extends MultiProjectCandidate> = {
+  candidates: readonly T[];
+  projects: readonly ProjectScheduleState[];
+  hostMaxCells: number | null;
+  activeTotal: number;
+  nextStationOf: (candidate: T) => string | null;
+};
+
 const maxAttemptsOf = (station: StationDefinition): number => {
   if (station.onFail !== undefined) return station.onFail.max;
   if (station.kind === 'inspection') return 1;
@@ -214,6 +240,30 @@ const afterEscalation = ({ outcome }: DecisionInput): Decision => {
   };
 };
 
+const isEligibleCandidate = (order: Candidate): boolean =>
+  (order.status === 'queued' || order.status === 'running') &&
+  (order.parentSlug === null ||
+    (order.parentStatus !== null && isParentReady(order.parentStatus)));
+
+const compareLastDispatched = (a: string | null, b: string | null): number => {
+  if (a === b) return 0;
+  if (a === null) return -1;
+  if (b === null) return 1;
+  return a.localeCompare(b);
+};
+
+const isProjectWithinCap = (
+  project: ProjectScheduleState,
+  hostMaxCells: number | null,
+  activeTotal: number,
+): boolean => {
+  if (hostMaxCells !== null && activeTotal >= hostMaxCells) return false;
+  if (project.maxCells !== null && project.activeJobs >= project.maxCells) {
+    return false;
+  }
+  return true;
+};
+
 export const initialSteps = (line: LineDefinition): ScheduledStep[] => [
   ...line.stations.map((station) =>
     freshStep(station.id, maxAttemptsOf(station)),
@@ -329,15 +379,61 @@ export const rankCandidates = <T extends Candidate>(
   candidates: readonly T[],
 ): T[] =>
   candidates
-    .filter(
-      (order) =>
-        (order.status === 'queued' || order.status === 'running') &&
-        (order.parentSlug === null ||
-          (order.parentStatus !== null && isParentReady(order.parentStatus))),
-    )
+    .filter(isEligibleCandidate)
     .sort(
       (a, b) =>
         Number(b.status === 'running') - Number(a.status === 'running') ||
         PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] ||
         a.createdAt.localeCompare(b.createdAt),
     );
+
+export const rankProjectCandidates = <T extends MultiProjectCandidate>(
+  candidates: readonly T[],
+  projects: readonly ProjectScheduleState[],
+  hostMaxCells: number | null,
+  activeTotal: number,
+): T[] => {
+  const byProject = new Map(projects.map((project) => [project.id, project]));
+  return candidates
+    .filter((order) => {
+      if (!isEligibleCandidate(order)) return false;
+      const project = byProject.get(order.projectId);
+      if (project === undefined) return false;
+      return isProjectWithinCap(project, hostMaxCells, activeTotal);
+    })
+    .sort((a, b) => {
+      const projA = byProject.get(a.projectId)!;
+      const projB = byProject.get(b.projectId)!;
+      return (
+        Number(b.status === 'running') - Number(a.status === 'running') ||
+        PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] ||
+        compareLastDispatched(projA.lastDispatchedAt, projB.lastDispatchedAt) ||
+        projA.activeJobs - projB.activeJobs ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.projectId.localeCompare(b.projectId) ||
+        a.slug.localeCompare(b.slug)
+      );
+    });
+};
+
+export const selectNextDispatch = <T extends MultiProjectCandidate>(
+  input: DispatchInput<T>,
+): DispatchCandidate | null => {
+  const ranked = rankProjectCandidates(
+    input.candidates,
+    input.projects,
+    input.hostMaxCells,
+    input.activeTotal,
+  );
+  for (const candidate of ranked) {
+    const stationId = input.nextStationOf(candidate);
+    if (stationId !== null) {
+      return {
+        projectId: candidate.projectId,
+        orderId: candidate.id,
+        stationId,
+      };
+    }
+  }
+  return null;
+};

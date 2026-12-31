@@ -8,7 +8,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 const xdgDirOf = (
   env: Env,
   home: string,
-  envKey: 'XDG_DATA_HOME' | 'XDG_STATE_HOME',
+  envKey: 'XDG_DATA_HOME' | 'XDG_STATE_HOME' | 'XDG_CONFIG_HOME',
   fallbackSegments: readonly string[],
 ): string => {
   const value = env[envKey];
@@ -28,3 +28,8 @@ export const hostStateDirOf = (
   home: string = homedir(),
 ): string =>
   join(xdgDirOf(env, home, 'XDG_STATE_HOME', ['.local', 'state']), APP_DIR);
+
+export const hostConfigDirOf = (
+  env: Env = process.env,
+  home: string = homedir(),
+): string => join(xdgDirOf(env, home, 'XDG_CONFIG_HOME', ['.config']), APP_DIR);

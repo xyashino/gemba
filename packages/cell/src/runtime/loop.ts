@@ -7,7 +7,7 @@ import {
   ESCALATE_STATION,
   MECHANIC_STATION,
 } from '@repo/line/stations';
-import { timelinePathOf } from '@repo/line/cells';
+import { hostTimelinePathOf, timelinePathOf } from '@repo/line/cells';
 import { timelineLineOf } from '@repo/line/timeline';
 import { redactSecrets, redactStrings } from '@repo/line/secrets';
 import type { ClockPort } from '@repo/os-kit/ports/clock.port';
@@ -42,8 +42,9 @@ const IDLE_MS = 500;
 const MAX_UNREACHABLE = 10;
 const REPORT_TRIES = 5;
 
-export type LoopDeps = Omit<CellDeps, 'note'> & {
+export type LoopDeps = Omit<CellDeps, 'note' | 'repoRoot'> & {
   cellId: string;
+  repoRoot?: string;
   api: CellFactoryClient;
   clock: ClockPort;
   log: (line: string) => void;
@@ -54,11 +55,18 @@ class ReportLost extends Error {}
 
 // A timeline that cannot be written must not stop the job.
 const noteFor =
-  (deps: LoopDeps, { job, order }: JobAssignment): CellDeps['note'] =>
+  (
+    deps: Omit<CellDeps, 'note'> & Pick<LoopDeps, 'clock' | 'log'>,
+    { job, order }: JobAssignment,
+  ): CellDeps['note'] =>
   async (action, detail) => {
     try {
+      const path =
+        deps.hostDataDir === undefined
+          ? join(deps.repoRoot, timelinePathOf(deps.cellId))
+          : hostTimelinePathOf(deps.hostDataDir, deps.cellId);
       await deps.fs.appendText(
-        join(deps.repoRoot, timelinePathOf(deps.cellId)),
+        path,
         timelineLineOf({
           at: new Date(deps.clock.now()).toISOString(),
           cell: deps.cellId,
@@ -138,6 +146,7 @@ const shouldTeardownBefore = (
   assignment: JobAssignment,
   line: LineDefinition,
 ): boolean => {
+  if (session.projectId !== assignment.project.id) return true;
   if (session.orderId !== assignment.order.id) return true;
   const { stationId } = assignment.job;
   if (
@@ -157,10 +166,12 @@ const runJob = async (
   assignment: JobAssignment,
 ): Promise<void> => {
   const started = deps.clock.now();
-  const { job, order } = assignment;
+  const { job, order, project } = assignment;
   const runOpts = order.runOptions ?? undefined;
-  const effectiveDeps: LoopDeps = {
+  const effectiveDeps: Omit<CellDeps, 'note'> &
+    Pick<LoopDeps, 'api' | 'clock' | 'log'> = {
     ...deps,
+    repoRoot: project.rootPath || deps.repoRoot || '',
     deliver: deps.deliver ?? runOpts?.deliver,
     baseRef: deps.baseRef ?? runOpts?.baseRef,
     branch: deps.branch ?? runOpts?.branch,
@@ -186,6 +197,7 @@ const runJob = async (
       order.line,
       manifest?.operators,
       effectiveDeps.fallbackLine,
+      effectiveDeps.hostConfigDir,
     );
     const active = effectiveDeps.warmSession?.get();
     if (
@@ -219,8 +231,8 @@ const runJob = async (
     // A stopping Cell reports nothing: the daemon requeues the job once this process is gone.
     if (error instanceof CellStopped || deps.signal.aborted) {
       await deps.warmSession?.teardown();
-      await archiveOrNote(deps, assignment, note);
-      await archiveError(deps, assignment, error, note);
+      await archiveOrNote(effectiveDeps, assignment, note);
+      await archiveError(effectiveDeps, assignment, error, note);
       return;
     }
     caughtError = error;
@@ -236,9 +248,9 @@ const runJob = async (
   deps.log(`${order.slug} ${job.stationId} -> ${run.outcome.kind}`);
   const seconds = Math.round(Math.max(deps.clock.now() - started, 0) / 1000);
   await note(run.outcome.kind, `${seconds}s ${reasonOf(run.outcome)}`.trim());
-  await archiveOrNote(deps, assignment, note);
+  await archiveOrNote(effectiveDeps, assignment, note);
   if (caughtError !== undefined) {
-    await archiveError(deps, assignment, caughtError, note);
+    await archiveError(effectiveDeps, assignment, caughtError, note);
   }
   if (job.stationId === DELIVER_STATION && run.outcome.kind === 'passed') {
     await deps.runner

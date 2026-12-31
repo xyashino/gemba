@@ -14,7 +14,10 @@ import {
   waitingOnSchema,
   workOrderSchema,
 } from './orders.contract.ts';
-import { DEFAULT_PROJECT_ID } from './projects.contract.ts';
+import {
+  DEFAULT_PROJECT_ID,
+  projectAdapterSchema,
+} from './projects.contract.ts';
 
 const tokenCountSchema = z.number().int().min(0);
 
@@ -71,9 +74,18 @@ export const runnerQuotaSchema = z.object({
   resetsAt: z.string().nullable().default(null),
 });
 
+export const jobProjectSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  adapter: projectAdapterSchema,
+  rootPath: z.string().min(1),
+  configJson: z.record(z.string(), z.unknown()).nullable(),
+});
+
 /** Everything a Cell needs to run one job without reading the database. */
 export const jobAssignmentSchema = z.object({
   job: jobSchema,
+  project: jobProjectSchema,
   order: workOrderSchema,
   steps: z.array(
     orderStepSchema.extend({ evidence: z.array(evidenceSchema).nullable() }),
@@ -164,6 +176,7 @@ export const completeJobContract = {
 } satisfies ZodContract;
 
 export type JobAssignment = z.infer<typeof jobAssignmentSchema>;
+export type JobProject = z.infer<typeof jobProjectSchema>;
 export type JobOutcome = z.infer<typeof jobOutcomeSchema>;
 export type RunnerQuota = z.infer<typeof runnerQuotaSchema>;
 export type Job = z.infer<typeof jobSchema>;

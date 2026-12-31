@@ -43,8 +43,13 @@ const resolveIncident = (
       );
     }
     const steps = context.store.stepsOf(order.id);
+    const project = context.store.getProject(order.projectId);
     const decision = applyResolution(
-      context.lineOf(order.line, order.runOptions?.fallbackLine),
+      context.lineOf(
+        order.line,
+        order.runOptions?.fallbackLine,
+        project?.rootPath,
+      ),
       steps,
       resolution,
       stepId ??

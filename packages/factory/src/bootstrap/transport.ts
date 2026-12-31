@@ -13,6 +13,8 @@ export type TransportDeps = Omit<TransportContext, 'bearer' | 'signal'>;
 export type FactoryRuntimeOptions = {
   dbPath: string;
   readRepo: (path: string) => string | undefined;
+  readHostConfig?: (path: string) => string | undefined;
+  readAt?: (root: string, path: string) => string | undefined;
 };
 
 export const createTransport =
@@ -22,6 +24,8 @@ export const createTransport =
 export const createFactoryCore = ({
   dbPath,
   readRepo,
+  readHostConfig,
+  readAt,
 }: FactoryRuntimeOptions) => {
   const store = createSqliteStore(dbPath);
   const events = createEdaEventBus(store);
@@ -30,7 +34,10 @@ export const createFactoryCore = ({
     clock: createSystemClock(),
     newId: (prefix) => `${prefix}-${randomBytes(ID_BYTES).toString('hex')}`,
     publish: events.publish,
-    lineOf: createLineLoader(readRepo),
+    lineOf: createLineLoader(readRepo, {
+      readHostConfig,
+      readAt,
+    }),
   };
   return { store, events, context };
 };

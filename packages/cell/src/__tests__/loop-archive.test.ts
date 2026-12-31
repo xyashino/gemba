@@ -56,6 +56,13 @@ const JOB_ID = 'job-1';
 const NOW = '2026-11-30T10:00:00.000Z';
 
 const assignment: JobAssignment = {
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: REPO,
+    configJson: null,
+  },
   job: {
     id: JOB_ID,
     projectId: 'default',

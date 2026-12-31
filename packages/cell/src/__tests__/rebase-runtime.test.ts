@@ -53,6 +53,13 @@ vi.mock('../builtin/registry.ts', () => ({
 }));
 
 const assignmentOf = (stationId: string): JobAssignment => ({
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: REPO,
+    configJson: null,
+  },
   job: {
     id: 'job-1',
     projectId: 'default',

@@ -34,6 +34,20 @@ export const timelinePathOf = (cellId: string): string =>
 export const crashPathOf = (cellId: string): string =>
   `${cellDirOf(cellId)}/crash.jsonl`;
 
+export const hostCellsDirOf = (dataDir: string): string => `${dataDir}/cells`;
+
+export const hostCellDirOf = (dataDir: string, cellId: string): string =>
+  `${hostCellsDirOf(dataDir)}/${cellId}`;
+
+export const hostTimelinePathOf = (dataDir: string, cellId: string): string =>
+  `${hostCellDirOf(dataDir, cellId)}/events.jsonl`;
+
+export const hostCrashPathOf = (dataDir: string, cellId: string): string =>
+  `${hostCellDirOf(dataDir, cellId)}/crash.jsonl`;
+
+export const hostProcessLogPathOf = (dataDir: string, cellId: string): string =>
+  `${dataDir}/logs/${cellId}.log`;
+
 export const orderRunsDirOf = (orderId: string): string =>
   `${RUNS_DIR}/${orderId}`;
 

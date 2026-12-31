@@ -59,6 +59,13 @@ const unused = (): never => {
 };
 
 const ASSIGNMENT: JobAssignment = {
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: '/repo',
+    configJson: null,
+  },
   job: {
     id: 'job-1',
     projectId: 'default',

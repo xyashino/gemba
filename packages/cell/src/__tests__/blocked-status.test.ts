@@ -93,6 +93,13 @@ const assignmentOf = (
   feedback: string | null = null,
   attempt = 1,
 ): JobAssignment => ({
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: REPO,
+    configJson: null,
+  },
   job: {
     id: `job-build-${attempt}`,
     projectId: 'default',

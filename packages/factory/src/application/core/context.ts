@@ -13,6 +13,7 @@ export type FactoryContext = {
   lineOf: (
     name: string,
     fallback?: { name: string; text: string },
+    projectRoot?: string,
   ) => LineDefinition;
 };
 

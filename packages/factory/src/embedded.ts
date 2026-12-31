@@ -45,7 +45,7 @@ export const createEmbeddedFactory = ({
       id: DEFAULT_PROJECT_ID,
       name: DEFAULT_PROJECT_ID,
       adapter: 'git-forge',
-      rootPath: '__embedded__',
+      rootPath: homes.repoRoot,
       maxCells: 1,
       configJson: null,
       createdAt: at,

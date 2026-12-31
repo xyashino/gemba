@@ -123,6 +123,7 @@ const warmFeedbackMessage = (
 
 const isWarmEligible = (
   session: WarmSession | undefined,
+  projectId: string,
   orderId: string,
   stationId: string,
   agent: AgentDefinition,
@@ -131,6 +132,7 @@ const isWarmEligible = (
   session !== undefined &&
   feedback !== null &&
   feedback.trim().length > 0 &&
+  session.projectId === projectId &&
   session.orderId === orderId &&
   session.stationId === stationId &&
   session.runner === agent.runner &&
@@ -275,6 +277,7 @@ export const runAgent = async (
     if (
       isWarmEligible(
         existing,
+        job.assignment.project.id,
         order.id,
         stationId,
         agent,
@@ -479,6 +482,7 @@ export const runAgent = async (
     if (canPark) {
       job.warmSession.set({
         handle: activeWarm.handle,
+        projectId: job.assignment.project.id,
         orderId: order.id,
         stationId,
         runner: agent.runner,

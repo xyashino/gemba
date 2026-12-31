@@ -2,7 +2,8 @@ import { claimJobContract } from '@repo/contracts/jobs.contract';
 import type { JobAssignment } from '@repo/contracts/jobs.contract';
 import { orderBranchOf } from '@repo/line/branch';
 import { MECHANIC_STATION, isSideStation } from '@repo/line/stations';
-import { nextStationId, rankCandidates } from '#domain/schedule.ts';
+import { nextStationId, selectNextDispatch } from '#domain/schedule.ts';
+import type { ProjectScheduleState } from '#domain/schedule.ts';
 import type { StoredOrder } from '#application/ports/store.port.ts';
 import type { FactoryContext } from '#application/core/context.ts';
 import { Forbidden } from '#application/core/error-handling.ts';
@@ -10,8 +11,36 @@ import { cellProcedure } from '#application/core/procedure.ts';
 import { withZodSchema } from '#application/core/schema/zod.ts';
 import { nowOf } from '#application/core/context.ts';
 
+const projectStatesOf = (
+  context: FactoryContext,
+): { states: ProjectScheduleState[]; activeTotal: number } => {
+  const activeJobs = context.store.activeJobs();
+  const activeByProject = new Map<string, number>();
+  for (const job of activeJobs) {
+    activeByProject.set(
+      job.projectId,
+      (activeByProject.get(job.projectId) ?? 0) + 1,
+    );
+  }
+  const lastByProject = new Map<string, string>();
+  for (const job of context.store.listJobs()) {
+    const prev = lastByProject.get(job.projectId);
+    if (prev === undefined || job.startedAt > prev) {
+      lastByProject.set(job.projectId, job.startedAt);
+    }
+  }
+  const states = context.store.listProjects().map((project) => ({
+    id: project.id,
+    maxCells: project.maxCells,
+    activeJobs: activeByProject.get(project.id) ?? 0,
+    lastDispatchedAt: lastByProject.get(project.id) ?? null,
+  }));
+  return { states, activeTotal: activeJobs.length };
+};
+
 const runnableOf = (
   context: FactoryContext,
+  hostMaxCells: number | null,
 ): { order: StoredOrder; stationId: string } | undefined => {
   const orders = context.store.listOrders();
   const byProjectSlug = new Map(
@@ -19,8 +48,9 @@ const runnableOf = (
   );
   const byId = new Map(orders.map((order) => [order.id, order]));
   const busy = new Set(context.store.activeJobs().map((job) => job.orderId));
-  const ranked = rankCandidates(
-    orders
+  const { states, activeTotal } = projectStatesOf(context);
+  const picked = selectNextDispatch({
+    candidates: orders
       .filter((order) => !busy.has(order.id))
       .map((order) => ({
         ...order,
@@ -30,17 +60,23 @@ const runnableOf = (
             : (byProjectSlug.get(`${order.projectId}:${order.parentSlug}`)
                 ?.status ?? null),
       })),
-  );
-  for (const candidate of ranked) {
-    const stationId = nextStationId(
-      context.lineOf(candidate.line, candidate.runOptions?.fallbackLine),
-      context.store.stepsOf(candidate.id),
-    );
-    if (stationId !== null) {
-      return { order: byId.get(candidate.id)!, stationId };
-    }
-  }
-  return undefined;
+    projects: states,
+    hostMaxCells,
+    activeTotal,
+    nextStationOf: (candidate) => {
+      const project = context.store.getProject(candidate.projectId);
+      return nextStationId(
+        context.lineOf(
+          candidate.line,
+          candidate.runOptions?.fallbackLine,
+          project?.rootPath,
+        ),
+        context.store.stepsOf(candidate.id),
+      );
+    },
+  });
+  if (picked === null) return undefined;
+  return { order: byId.get(picked.orderId)!, stationId: picked.stationId };
 };
 
 // A child stacks on its parent's branch until the parent is merged.
@@ -71,11 +107,13 @@ const incidentOf = (
 const claimJob = (
   context: FactoryContext,
   cellId: string,
+  hostMaxCells: number | null,
 ): JobAssignment | null =>
   context.store.transaction(() => {
-    const runnable = runnableOf(context);
+    const runnable = runnableOf(context, hostMaxCells);
     if (runnable === undefined) return null;
     const { order, stationId } = runnable;
+    const project = context.store.getProject(order.projectId)!;
     const step = context.store
       .stepsOf(order.id)
       .find((entry) => entry.stationId === stationId)!;
@@ -129,6 +167,13 @@ const claimJob = (
         : null;
     return {
       job,
+      project: {
+        id: project.id,
+        name: project.name,
+        adapter: project.adapter,
+        rootPath: project.rootPath,
+        configJson: project.configJson,
+      },
       order: context.store.findOrder(order.id)!,
       steps: context.store.stepsOf(order.id),
       jobs: context.store.jobsOf(order.id),
@@ -146,11 +191,13 @@ export const claimJobProcedure = cellProcedure({
     if (ctx.principal.cellId !== cellId) {
       throw new Forbidden('token of another Cell');
     }
+    const desired = ctx.supervisor.status().desired;
+    const hostMaxCells = desired > 0 ? desired : null;
     return {
       code: 200 as const,
       assignment: ctx.supervisor.isStopping(cellId)
         ? null
-        : claimJob(ctx, cellId),
+        : claimJob(ctx, cellId, hostMaxCells),
     };
   },
 });

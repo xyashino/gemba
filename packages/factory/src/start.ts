@@ -16,7 +16,11 @@ import {
   daemonUrlOf,
   portOf,
 } from '@repo/line/runtime-paths';
-import { hostDataDirOf, hostStateDirOf } from '@repo/line/state-dir';
+import {
+  hostConfigDirOf,
+  hostDataDirOf,
+  hostStateDirOf,
+} from '@repo/line/state-dir';
 import { createCellHomes } from './application/services/cells/cell-homes.ts';
 import { createTokenAuth } from './adapters/auth/token-auth.adapter.ts';
 import { createApp } from './app.ts';
@@ -56,6 +60,7 @@ export const startHostFactory = async ({
 }: HostFactoryOptions): Promise<number> => {
   const dataDir = hostDataDirOf();
   const stateDir = hostStateDirOf();
+  const configDir = hostConfigDirOf();
   const root = repoRoot !== undefined ? realpathSync(repoRoot) : dataDir;
   const requestedPort = portOf(process.env[PORT_ENV]);
   const bindPort = requestedPort ?? 0;
@@ -74,6 +79,14 @@ export const startHostFactory = async ({
     readRepo: (path) => {
       if (repoRoot === undefined) return undefined;
       const full = join(root, path);
+      return existsSync(full) ? readFileSync(full, 'utf8') : undefined;
+    },
+    readHostConfig: (path) => {
+      const full = join(configDir, path);
+      return existsSync(full) ? readFileSync(full, 'utf8') : undefined;
+    },
+    readAt: (projectRoot, path) => {
+      const full = join(projectRoot, path);
       return existsSync(full) ? readFileSync(full, 'utf8') : undefined;
     },
   });
@@ -141,6 +154,7 @@ export const startHostFactory = async ({
     homes: createCellHomes({
       fs,
       repoRoot: root,
+      dataDir,
       selfCommand,
       now: () => new Date().toISOString(),
       warn: (message) => console.error(message),
@@ -152,7 +166,6 @@ export const startHostFactory = async ({
     context,
     process: processes,
     fs,
-    repoRoot: root,
     dataDir,
     daemonUrl,
     cellCommand: [...selfCommand, cellVerb],
