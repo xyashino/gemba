@@ -14,6 +14,7 @@ import {
   waitingOnSchema,
   workOrderSchema,
 } from './orders.contract.ts';
+import { DEFAULT_PROJECT_ID } from './projects.contract.ts';
 
 const tokenCountSchema = z.number().int().min(0);
 
@@ -32,6 +33,7 @@ export const jobSessionSchema = z.object({
 
 export const jobSchema = z.object({
   id: z.string().min(1),
+  projectId: z.string().min(1).default(DEFAULT_PROJECT_ID),
   orderId: z.string().min(1),
   stepId: z.string().min(1),
   cellId: z.string().min(1),

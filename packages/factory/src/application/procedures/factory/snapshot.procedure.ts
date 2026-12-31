@@ -29,21 +29,26 @@ export const snapshotProcedure = cliProcedure({
       );
     }
 
-    const allOrders = ctx.store.listOrders();
-    const bySlug = new Map(allOrders.map((order) => [order.slug, order]));
+    const allOrders = ctx.store.listOrders(query.projectId);
+    const byProjectSlug = new Map(
+      allOrders.map((order) => [`${order.projectId}:${order.slug}`, order]),
+    );
     const orders = allOrders.map((order) => ({
       ...order,
-      waitingOn: waitingOnOf(order, (slug) => bySlug.get(slug)),
+      waitingOn: waitingOnOf(order, (slug) =>
+        byProjectSlug.get(`${order.projectId}:${slug}`),
+      ),
     }));
-    const allIncidents = ctx.store.listIncidents();
+    const allIncidents = ctx.store.listIncidents(query.projectId);
     const incidents = allIncidents.filter(
       (incident) => incident.resolvedAt === null,
     );
     const stats = computeStats({
       orders: allOrders,
-      jobs: ctx.store.listJobs(),
+      jobs: ctx.store.listJobs(query.projectId),
       incidents: allIncidents,
-      steps: ctx.store.listSteps(),
+      steps: ctx.store.listSteps(query.projectId),
+      projectId: query.projectId,
       since: query.statsSince,
       sinceIso,
     });

@@ -82,6 +82,7 @@ export const settleJob = (
   context.publish({
     type: 'job_finished',
     at,
+    projectId: order.projectId,
     order: order.slug,
     station: job.stationId,
     status: outcome.kind,

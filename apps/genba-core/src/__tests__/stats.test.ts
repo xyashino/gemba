@@ -35,7 +35,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
 }));
 
 const EMPTY_STATS: StatsBody = {
-  filters: { line: null, since: null, sinceIso: null },
+  filters: { projectId: null, line: null, since: null, sinceIso: null },
   totals: {
     orders: 0,
     ordersByStatus: {
@@ -71,6 +71,7 @@ const EMPTY_STATS: StatsBody = {
 
 const POPULATED_STATS: StatsBody = {
   filters: {
+    projectId: null,
     line: 'fast',
     since: '7d',
     sinceIso: '2026-12-13T12:00:00.000Z',

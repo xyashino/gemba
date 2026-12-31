@@ -169,6 +169,7 @@ const makeJob = (
     assignment: {
       job: {
         id: 'job_1',
+        projectId: 'default',
         orderId: 'ord_1',
         stepId: 'step_1',
         cellId: 'cell_1',
@@ -187,6 +188,7 @@ const makeJob = (
       },
       order: {
         id: 'ord_1',
+        projectId: 'default',
         slug: '42-demo',
         title: 'Demo Order',
         body: 'Implement demo.',

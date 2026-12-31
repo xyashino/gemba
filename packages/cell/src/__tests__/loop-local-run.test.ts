@@ -48,6 +48,7 @@ const PATCH = 'diff --git a/login.ts b/login.ts\n+export const login = 1;\n';
 
 const jobOf = (stationId: string): JobAssignment['job'] => ({
   id: JOB_ID,
+  projectId: 'default',
   orderId: ORDER_ID,
   stepId: `step-${stationId}`,
   cellId: 'once-1',
@@ -72,6 +73,7 @@ const assignmentOf = (
   job: jobOf(stationId),
   order: {
     id: ORDER_ID,
+    projectId: 'default',
     slug: SLUG,
     title: 'Add login',
     body: 'Build the login form',

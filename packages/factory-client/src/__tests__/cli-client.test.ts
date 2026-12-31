@@ -315,4 +315,60 @@ describe('createCliFactoryClient', () => {
       expect((error as ApiError).type).toBe('unknown');
     }
   });
+
+  it('calls projects endpoints and forwards projectId query filters', async () => {
+    const project = {
+      id: 'proj-1',
+      name: 'genba',
+      adapter: 'git-forge' as const,
+      rootPath: '/srv/genba',
+      maxCells: 1,
+      configJson: null,
+      createdAt: '2026-12-30T10:00:00.000Z',
+      updatedAt: '2026-12-30T10:00:00.000Z',
+    };
+    const { client, calls } = makeClient(({ url, init }) => {
+      if (url.endsWith('/projects') && init.method === 'POST') {
+        return jsonResponse({ code: 201, project }, 201);
+      }
+      if (url.endsWith('/projects') && init.method === 'GET') {
+        return jsonResponse({ code: 200, items: [project] });
+      }
+      if (url.endsWith('/projects/proj-1') && init.method === 'GET') {
+        return jsonResponse({ code: 200, project });
+      }
+      if (init.method === 'DELETE') {
+        return jsonResponse({ code: 200, deleted: true });
+      }
+      if (url.includes('/orders?')) {
+        return jsonResponse({ code: 200, items: [], nextCursor: null });
+      }
+      if (url.includes('/incidents?')) {
+        return jsonResponse({ code: 200, items: [], nextCursor: null });
+      }
+      if (url.includes('/stats?')) {
+        return jsonResponse({ code: 200, ...EMPTY_STATS });
+      }
+      return jsonResponse({ code: 200, unchanged: true, seq: 1 });
+    });
+
+    await client.projects.create({ name: 'genba', rootPath: '/srv/genba' });
+    await client.projects.list();
+    await client.projects.get('proj-1');
+    await client.projects.delete('proj-1', { force: true });
+    await client.orders.list({ projectId: 'proj-1' });
+    await client.incidents.list({ projectId: 'proj-1' });
+    await client.stats({ projectId: 'proj-1' });
+    await client.snapshot({ projectId: 'proj-1' });
+
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[3]?.url).toBe(
+      'http://127.0.0.1:9999/api/v1/projects/proj-1?force=true',
+    );
+    expect(calls[3]?.init.method).toBe('DELETE');
+    expect(calls[4]?.url).toContain('projectId=proj-1');
+    expect(calls[5]?.url).toContain('projectId=proj-1');
+    expect(calls[6]?.url).toContain('projectId=proj-1');
+    expect(calls[7]?.url).toContain('projectId=proj-1');
+  });
 });

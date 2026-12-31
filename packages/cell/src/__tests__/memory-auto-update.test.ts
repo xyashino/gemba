@@ -34,6 +34,7 @@ const workspace: Workspace = {
 const assignment: JobAssignment = {
   job: {
     id: 'job-1',
+    projectId: 'default',
     orderId: 'order-1',
     stepId: 'step-1',
     cellId: 'once-1',
@@ -52,6 +53,7 @@ const assignment: JobAssignment = {
   },
   order: {
     id: 'order-1',
+    projectId: 'default',
     slug: 'add-login',
     title: 'Add login',
     body: 'Build the login form',

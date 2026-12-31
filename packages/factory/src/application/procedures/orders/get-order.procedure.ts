@@ -13,7 +13,9 @@ export const getOrderProcedure = cliProcedure({
     return {
       code: 200 as const,
       order,
-      waitingOn: waitingOnOf(order, (slug) => ctx.store.findOrder(slug)),
+      waitingOn: waitingOnOf(order, (slug) =>
+        ctx.store.findOrder(slug, order.projectId),
+      ),
       steps: ctx.store.stepsOf(order.id),
       jobs: ctx.store.jobsOf(order.id),
     };

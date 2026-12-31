@@ -10,14 +10,18 @@ type SyncOutput = Omit<z.output<(typeof syncPrsContract.out)[200]>, 'code'>;
 
 const syncPrs = (
   context: FactoryContext,
-  { updates }: SyncInput,
+  { projectId, updates }: SyncInput,
 ): SyncOutput => {
   const at = nowOf(context);
-  const updated: SyncOutput['updated'] = [];
+  const updated: {
+    projectId: string;
+    slug: string;
+    status: SyncOutput['updated'][number]['status'];
+  }[] = [];
   const skipped: string[] = [];
   context.store.transaction(() => {
     for (const { slug, outcome } of updates) {
-      const order = context.store.findOrder(slug);
+      const order = context.store.findOrder(slug, projectId);
       if (order === undefined || order.status !== 'delivered') {
         skipped.push(slug);
         continue;
@@ -28,13 +32,22 @@ const syncPrs = (
         mergedAt: outcome === 'merged' ? at : null,
         updatedAt: at,
       });
-      updated.push({ slug, status: outcome });
+      updated.push({ projectId: order.projectId, slug, status: outcome });
     }
   });
-  for (const { slug, status } of updated) {
-    context.publish({ type: 'order', at, order: slug, status });
+  for (const entry of updated) {
+    context.publish({
+      type: 'order',
+      at,
+      projectId: entry.projectId,
+      order: entry.slug,
+      status: entry.status,
+    });
   }
-  return { updated, skipped };
+  return {
+    updated: updated.map(({ slug, status }) => ({ slug, status })),
+    skipped,
+  };
 };
 
 export const syncPrsProcedure = cliProcedure({

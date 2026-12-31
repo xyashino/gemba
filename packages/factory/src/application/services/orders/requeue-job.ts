@@ -44,6 +44,7 @@ export const requeueJob = (
     context.publish({
       type: 'job_requeued',
       at,
+      projectId: current.projectId,
       order: context.store.findOrder(current.orderId)!.slug,
       station: current.stationId,
     });

@@ -9,6 +9,7 @@ const NOW = new Date('2026-12-20T12:00:00.000Z');
 const orderOf = (
   overrides: Partial<WorkOrder> & { id: string },
 ): WorkOrder => ({
+  projectId: 'default',
   slug: overrides.id,
   title: `Order ${overrides.id}`,
   body: 'body',
@@ -35,6 +36,7 @@ const orderOf = (
 const jobOf = (
   overrides: Partial<Job> & { id: string; orderId: string },
 ): Job => ({
+  projectId: 'default',
   stepId: `${overrides.orderId}-step-1`,
   cellId: 'cell_1',
   stationId: 'build',
@@ -60,6 +62,7 @@ const jobOf = (
 const incidentOf = (
   overrides: Partial<Incident> & { id: string; orderId: string },
 ): Incident => ({
+  projectId: 'default',
   stepId: `${overrides.orderId}-step-1`,
   reason: 'env_error',
   triageOwner: 'mechanic',
@@ -318,6 +321,7 @@ describe('computeStats', () => {
     });
 
     expect(result.filters).toEqual({
+      projectId: null,
       line: 'fast',
       since: '2d',
       sinceIso: '2026-12-18T12:00:00.000Z',

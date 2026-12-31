@@ -16,6 +16,7 @@ import {
   prOutcomeSchema,
   stepStatusSchema,
 } from './enums.ts';
+import { DEFAULT_PROJECT_ID } from './projects.contract.ts';
 
 /** What a passed station proved: a gate command, or the audit verdict, at a commit. */
 export const evidenceSchema = z.object({
@@ -28,6 +29,7 @@ export const evidenceSchema = z.object({
 
 export const orderStepSchema = z.object({
   id: z.string().min(1),
+  projectId: z.string().min(1).default(DEFAULT_PROJECT_ID),
   orderId: z.string().min(1),
   stationId: z.string().min(1),
   status: stepStatusSchema,
@@ -54,6 +56,7 @@ export const orderRunOptionsSchema = z.object({
 
 export const workOrderSchema = z.object({
   id: z.string().min(1),
+  projectId: z.string().min(1).default(DEFAULT_PROJECT_ID),
   slug: slugSchema,
   title: titleSchema,
   body: z.string(),
@@ -83,6 +86,7 @@ export const waitingOnSchema = z
 export const listOrdersContract = {
   in: {
     query: paginationIn.extend({
+      projectId: z.string().min(1).optional(),
       status: orderStatusSchema.optional(),
       planId: z.string().min(1).optional(),
       since: z.string().min(1).optional(),
@@ -106,6 +110,7 @@ export const cancelOrderContract = {
 export const importOrdersContract = {
   in: {
     body: z.object({
+      projectId: z.string().min(1).optional(),
       orders: z.array(
         z.object({
           slug: slugSchema,
@@ -133,6 +138,7 @@ export const importOrdersContract = {
       cancelled: z.number().int().min(0).default(0),
       skipped: z.number().int().min(0),
     }),
+    404: errorResponse(404, 'not_found'),
     422: z.union([
       errorResponse(422, 'invalid_order_graph'),
       errorResponse(422, 'secret_found'),
@@ -143,6 +149,7 @@ export const importOrdersContract = {
 export const syncPrsContract = {
   in: {
     body: z.object({
+      projectId: z.string().min(1).optional(),
       updates: z.array(
         z.object({
           slug: slugSchema,

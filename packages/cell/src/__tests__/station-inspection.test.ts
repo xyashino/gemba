@@ -160,6 +160,7 @@ const createFixture = (options: FixtureOptions) => {
     assignment: {
       order: {
         id: 'o1',
+        projectId: 'default',
         slug: 'test-order',
         title: 'Test order',
         body: '',
@@ -189,6 +190,7 @@ const createFixture = (options: FixtureOptions) => {
       incident: null,
       job: {
         id: 'j1',
+        projectId: 'default',
         orderId: 'o1',
         stepId: 's1',
         cellId: 'cell_1',

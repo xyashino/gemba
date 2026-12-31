@@ -61,6 +61,7 @@ const unused = (): never => {
 const ASSIGNMENT: JobAssignment = {
   job: {
     id: 'job-1',
+    projectId: 'default',
     orderId: 'order-1',
     stepId: 'step-1',
     cellId: 'cell_1',
@@ -79,6 +80,7 @@ const ASSIGNMENT: JobAssignment = {
   },
   order: {
     id: 'order-1',
+    projectId: 'default',
     slug: 'demo-order',
     title: 'Demo order',
     body: 'Do the demo.',

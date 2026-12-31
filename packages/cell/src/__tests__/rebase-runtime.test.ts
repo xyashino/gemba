@@ -55,6 +55,7 @@ vi.mock('../builtin/registry.ts', () => ({
 const assignmentOf = (stationId: string): JobAssignment => ({
   job: {
     id: 'job-1',
+    projectId: 'default',
     orderId: 'order-1',
     stepId: 'step-1',
     cellId: 'once-1',
@@ -73,6 +74,7 @@ const assignmentOf = (stationId: string): JobAssignment => ({
   },
   order: {
     id: 'order-1',
+    projectId: 'default',
     slug: SLUG,
     title: 'Rebase feat/login',
     body: 'Resolve rebase conflicts',

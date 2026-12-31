@@ -132,6 +132,7 @@ const assignmentOf = (
 ): JobAssignment => ({
   job: {
     id: `job-${orderId}-${stationId}-${attempt}`,
+    projectId: 'default',
     orderId,
     stepId: `step-${stationId}`,
     cellId: 'cell_1',
@@ -150,6 +151,7 @@ const assignmentOf = (
   },
   order: {
     id: orderId,
+    projectId: 'default',
     slug: 'add-login',
     title: 'Add login',
     body: 'Build login',

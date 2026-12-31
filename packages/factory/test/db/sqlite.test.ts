@@ -13,13 +13,21 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createSqliteStore } from '#adapters/sqlite/store.ts';
 import { openGenbaDb } from '#db/client.ts';
-import { events, incidents, jobs, orderSteps, orders } from '#db/schema.ts';
+import {
+  events,
+  incidents,
+  jobs,
+  orderSteps,
+  orders,
+  projects,
+} from '#db/schema.ts';
 import { tempDir } from '../support/temp-dir.ts';
 
 const AT = '2026-11-27T10:00:00.000Z';
 
 const order: WorkOrder = {
   id: 'o1',
+  projectId: 'default',
   slug: 'add-login',
   title: 'Add login',
   body: 'body',
@@ -44,6 +52,7 @@ const order: WorkOrder = {
 
 const step: OrderStep = {
   id: 's1',
+  projectId: 'default',
   orderId: 'o1',
   stationId: 'build',
   status: 'passed',
@@ -55,6 +64,7 @@ const step: OrderStep = {
 
 const jobRow = {
   id: 'j1',
+  projectId: 'default',
   orderId: 'o1',
   stepId: 's1',
   cellId: 'cell_1',
@@ -84,6 +94,7 @@ const jobRow = {
 
 const incident: Incident = {
   id: 'i1',
+  projectId: 'default',
   orderId: 'o1',
   stepId: 's1',
   reason: 'step_retries_exhausted',
@@ -209,6 +220,51 @@ describe('genba database', () => {
         merged_at text,
         reset_worktree integer DEFAULT false NOT NULL
       );
+      CREATE TABLE order_steps (
+        id text PRIMARY KEY NOT NULL,
+        order_id text NOT NULL REFERENCES orders (id) ON DELETE cascade,
+        station_id text NOT NULL,
+        status text NOT NULL,
+        attempts_used integer DEFAULT 0 NOT NULL,
+        max_attempts integer NOT NULL,
+        feedback text,
+        evidence text,
+        started_at text,
+        finished_at text
+      );
+      CREATE TABLE jobs (
+        id text PRIMARY KEY NOT NULL,
+        order_id text NOT NULL REFERENCES orders (id) ON DELETE cascade,
+        step_id text NOT NULL REFERENCES order_steps (id) ON DELETE cascade,
+        cell_id text NOT NULL,
+        station_id text NOT NULL,
+        attempt integer NOT NULL,
+        status text NOT NULL,
+        runner text,
+        model text,
+        tier text,
+        duration_ms integer,
+        session text,
+        cost_usd real,
+        usage text,
+        summary text,
+        started_at text NOT NULL,
+        finished_at text
+      );
+      CREATE TABLE incidents (
+        id text PRIMARY KEY NOT NULL,
+        order_id text NOT NULL REFERENCES orders (id) ON DELETE cascade,
+        step_id text REFERENCES order_steps (id) ON DELETE set null,
+        reason text NOT NULL,
+        triage_owner text NOT NULL,
+        summary text NOT NULL,
+        diagnosis text,
+        issue_url text,
+        draft_pr_url text,
+        resolution text,
+        created_at text NOT NULL,
+        resolved_at text
+      );
       CREATE TABLE __drizzle_migrations (
         id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
         hash text NOT NULL,
@@ -229,13 +285,79 @@ describe('genba database', () => {
          VALUES ('old-1', 'old-order', 'Old', 'body', 'standard', 'medium', 'queued', ?, ?, 0)`,
       )
       .run(AT, AT);
+    raw
+      .query(
+        `INSERT INTO order_steps (id, order_id, station_id, status, attempts_used, max_attempts)
+         VALUES ('old-s1', 'old-1', 'build', 'pending', 0, 3)`,
+      )
+      .run();
+    raw
+      .query(
+        `INSERT INTO jobs (id, order_id, step_id, cell_id, station_id, attempt, status, started_at)
+         VALUES ('old-j1', 'old-1', 'old-s1', 'cell_1', 'build', 1, 'completed', ?)`,
+      )
+      .run(AT);
+    raw
+      .query(
+        `INSERT INTO incidents (id, order_id, step_id, reason, triage_owner, summary, created_at)
+         VALUES ('old-i1', 'old-1', 'old-s1', 'step_retries_exhausted', 'supervisor', 'old inc', ?)`,
+      )
+      .run(AT);
     raw.close();
 
     const db = openGenbaDb(path);
 
     const row = db.select().from(orders).get();
     expect(row?.type).toBeNull();
+    expect(row?.projectId).toBe('default');
     expect(workOrderSchema.parse(row).slug).toBe('old-order');
+    expect(db.select().from(orderSteps).all()).toHaveLength(1);
+    expect(db.select().from(jobs).all()).toHaveLength(1);
+    expect(db.select().from(incidents).all()).toHaveLength(1);
+    expect(db.$client.query('PRAGMA foreign_key_check').all()).toEqual([]);
+    for (const table of ['orders', 'order_steps', 'jobs', 'incidents']) {
+      const fks = db.$client
+        .query(`PRAGMA foreign_key_list(${table})`)
+        .all() as Array<{ table: string; from: string; on_delete: string }>;
+      expect(fks).toContainEqual(
+        expect.objectContaining({
+          table: 'projects',
+          from: 'project_id',
+          on_delete: 'CASCADE',
+        }),
+      );
+    }
+  });
+
+  it('enforces project_id foreign keys and cascades project deletion', () => {
+    const db = seeded();
+
+    expect(() =>
+      db
+        .insert(orders)
+        .values({ ...order, id: 'o-orphan', projectId: 'missing-project' })
+        .run(),
+    ).toThrow();
+
+    for (const table of ['orders', 'order_steps', 'jobs', 'incidents']) {
+      const fks = db.$client
+        .query(`PRAGMA foreign_key_list(${table})`)
+        .all() as Array<{ table: string; from: string; on_delete: string }>;
+      expect(fks).toContainEqual(
+        expect.objectContaining({
+          table: 'projects',
+          from: 'project_id',
+          on_delete: 'CASCADE',
+        }),
+      );
+    }
+
+    db.delete(projects).where(eq(projects.id, 'default')).run();
+
+    expect(db.select().from(orders).all()).toEqual([]);
+    expect(db.select().from(orderSteps).all()).toEqual([]);
+    expect(db.select().from(jobs).all()).toEqual([]);
+    expect(db.select().from(incidents).all()).toEqual([]);
   });
 
   it('round-trips the evidence a passed step recorded', () => {

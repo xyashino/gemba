@@ -19,9 +19,14 @@ export const recordCellEventProcedure = cellProcedure({
   schema: withZodSchema(recordCellEventContract),
 })({
   handler: ({ body }, ctx) => {
+    const projectId =
+      body.orderId === undefined
+        ? undefined
+        : ctx.store.findOrder(body.orderId)?.projectId;
     ctx.publish({
       type: 'agent',
       at: nowOf(ctx),
+      ...(projectId !== undefined ? { projectId } : {}),
       ...(body.orderId !== undefined ? { order: body.orderId } : {}),
       ...(body.stationId !== undefined ? { station: body.stationId } : {}),
       status: body.state ?? body.kind,

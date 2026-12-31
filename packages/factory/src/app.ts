@@ -16,6 +16,7 @@ import { factoryRoute } from './adapters/hono/routes/factory.route.ts';
 import { incidentsRoute } from './adapters/hono/routes/incidents.route.ts';
 import { jobsRoute } from './adapters/hono/routes/jobs.route.ts';
 import { ordersRoute } from './adapters/hono/routes/orders.route.ts';
+import { projectsRoute } from './adapters/hono/routes/projects.route.ts';
 import type { AppEnv, CreateTransport } from './adapters/hono/types.ts';
 import { MAX_BODY_BYTES } from './config.ts';
 
@@ -36,6 +37,7 @@ export const createApp = (
   app.notFound(notFoundHandler);
   return app
     .route('/api/v1', factoryRoute)
+    .route('/api/v1/projects', projectsRoute)
     .route('/api/v1/orders', ordersRoute)
     .route('/api/v1/incidents', incidentsRoute)
     .route('/api/v1/cells', cellsRoute)

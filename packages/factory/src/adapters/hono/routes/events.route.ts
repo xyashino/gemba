@@ -46,6 +46,9 @@ const untilAborted = (signal: AbortSignal): Promise<void> =>
 const streamEvents = (c: Context<AppEnv>): Response => {
   const ctx = authorize('cli', c.get('transport'));
   const cursor = parseCursor(c);
+  const projectId = c.req.query('projectId');
+  const matchesProject = (event: FactoryEvent): boolean =>
+    projectId === undefined || event.projectId === projectId;
   return streamSSE(c, async (stream) => {
     const closed = new AbortController();
     stream.onAbort(() => closed.abort());
@@ -60,6 +63,7 @@ const streamEvents = (c: Context<AppEnv>): Response => {
     const writeEvent = (event: FactoryEvent, seq?: number): void => {
       if (seq !== undefined && seq <= lastSeq) return;
       if (seq !== undefined) lastSeq = seq;
+      if (!matchesProject(event)) return;
       wroteEvent = true;
       enqueue(() =>
         stream.writeSSE({

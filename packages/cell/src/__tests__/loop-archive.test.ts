@@ -58,6 +58,7 @@ const NOW = '2026-11-30T10:00:00.000Z';
 const assignment: JobAssignment = {
   job: {
     id: JOB_ID,
+    projectId: 'default',
     orderId: ORDER_ID,
     stepId: 'step-escalate',
     cellId: 'cell_1',
@@ -76,6 +77,7 @@ const assignment: JobAssignment = {
   },
   order: {
     id: ORDER_ID,
+    projectId: 'default',
     slug: SLUG,
     title: 'Add login',
     body: 'Build the login form',

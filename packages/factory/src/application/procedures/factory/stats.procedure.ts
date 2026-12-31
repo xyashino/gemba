@@ -19,10 +19,11 @@ export const statsProcedure = cliProcedure({
       );
     }
     const stats = computeStats({
-      orders: ctx.store.listOrders(),
-      jobs: ctx.store.listJobs(),
-      incidents: ctx.store.listIncidents(),
-      steps: ctx.store.listSteps(),
+      orders: ctx.store.listOrders(query.projectId),
+      jobs: ctx.store.listJobs(query.projectId),
+      incidents: ctx.store.listIncidents(query.projectId),
+      steps: ctx.store.listSteps(query.projectId),
+      projectId: query.projectId,
       line: query.line,
       since: query.since,
       sinceIso,

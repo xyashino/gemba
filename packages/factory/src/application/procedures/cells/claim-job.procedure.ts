@@ -14,7 +14,10 @@ const runnableOf = (
   context: FactoryContext,
 ): { order: StoredOrder; stationId: string } | undefined => {
   const orders = context.store.listOrders();
-  const bySlug = new Map(orders.map((order) => [order.slug, order]));
+  const byProjectSlug = new Map(
+    orders.map((order) => [`${order.projectId}:${order.slug}`, order]),
+  );
+  const byId = new Map(orders.map((order) => [order.id, order]));
   const busy = new Set(context.store.activeJobs().map((job) => job.orderId));
   const ranked = rankCandidates(
     orders
@@ -24,7 +27,8 @@ const runnableOf = (
         parentStatus:
           order.parentSlug === null
             ? null
-            : (bySlug.get(order.parentSlug)?.status ?? null),
+            : (byProjectSlug.get(`${order.projectId}:${order.parentSlug}`)
+                ?.status ?? null),
       })),
   );
   for (const candidate of ranked) {
@@ -33,7 +37,7 @@ const runnableOf = (
       context.store.stepsOf(candidate.id),
     );
     if (stationId !== null) {
-      return { order: bySlug.get(candidate.slug)!, stationId };
+      return { order: byId.get(candidate.id)!, stationId };
     }
   }
   return undefined;
@@ -45,7 +49,7 @@ const parentBranchOf = (
   order: StoredOrder,
 ): string | null => {
   if (order.parentSlug === null) return null;
-  const parent = context.store.findOrder(order.parentSlug);
+  const parent = context.store.findOrder(order.parentSlug, order.projectId);
   return parent?.status === 'delivered'
     ? orderBranchOf(parent.slug, parent.type)
     : null;
@@ -85,6 +89,7 @@ const claimJob = (
     });
     const job = {
       id: context.newId('job'),
+      projectId: order.projectId,
       orderId: order.id,
       stepId: step.id,
       cellId,
@@ -113,6 +118,7 @@ const claimJob = (
     context.publish({
       type: 'job_started',
       at,
+      projectId: order.projectId,
       order: order.slug,
       station: stationId,
       detail: `attempt ${attempt} on ${cellId}`,

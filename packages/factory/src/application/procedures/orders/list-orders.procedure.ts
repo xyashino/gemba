@@ -59,8 +59,10 @@ export const listOrdersProcedure = cliProcedure({
         `invalid date window: since (${sinceIso}) is after until (${untilIso})`,
       );
     }
-    const all = ctx.store.listOrders();
-    const bySlug = new Map(all.map((order) => [order.slug, order]));
+    const all = ctx.store.listOrders(query.projectId);
+    const byProjectSlug = new Map(
+      all.map((order) => [`${order.projectId}:${order.slug}`, order]),
+    );
     const matching = all.filter(
       (order) =>
         (query.status === undefined || order.status === query.status) &&
@@ -73,7 +75,9 @@ export const listOrdersProcedure = cliProcedure({
       ...page,
       items: page.items.map((order) => ({
         ...order,
-        waitingOn: waitingOnOf(order, (slug) => bySlug.get(slug)),
+        waitingOn: waitingOnOf(order, (slug) =>
+          byProjectSlug.get(`${order.projectId}:${slug}`),
+        ),
       })),
     };
   },
