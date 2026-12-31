@@ -22,6 +22,13 @@ const HEAD_SHA = 'e4f5a6b';
 const NOW = '2026-11-30T10:00:00.000Z';
 
 const assignmentOf = (stationId: string): JobAssignment => ({
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: REPO,
+    configJson: null,
+  },
   job: {
     id: 'job-1',
     projectId: 'default',

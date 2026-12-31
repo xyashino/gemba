@@ -99,7 +99,8 @@ const importOrders = (
   skipped: number;
 } => {
   const projectId = rawProjectId ?? DEFAULT_PROJECT_ID;
-  if (context.store.getProject(projectId) === undefined) {
+  const project = context.store.getProject(projectId);
+  if (project === undefined) {
     throw new NotFound(`project ${projectId} missing`);
   }
   const existingOrders = context.store.listOrders(projectId);
@@ -130,11 +131,15 @@ const importOrders = (
   const ordered = orderedOf(incoming, known).map((order) => ({
     order,
     steps: initialSteps(
-      context.lineOf(order.line, order.runOptions?.fallbackLine),
+      context.lineOf(
+        order.line,
+        order.runOptions?.fallbackLine,
+        project.rootPath,
+      ),
     ),
   }));
   for (const { next } of updates) {
-    context.lineOf(next.line, next.runOptions?.fallbackLine);
+    context.lineOf(next.line, next.runOptions?.fallbackLine, project.rootPath);
   }
   const cancelSet = new Set(cancelIssueNumbers ?? []);
   const activeSet =

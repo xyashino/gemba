@@ -20,6 +20,7 @@ const createHarness = () => {
   const closedHomes: string[] = [];
   const knownHomes = new Set<string>();
   const terminated: number[] = [];
+  const spawnEnvs: Array<Record<string, string | undefined>> = [];
 
   const clock = {
     now: () => nowMs,
@@ -48,7 +49,8 @@ const createHarness = () => {
   };
 
   const processes: ProcessPort = {
-    spawnDetached: async () => {
+    spawnDetached: async (spec) => {
+      spawnEnvs.push(spec.env ?? {});
       const pid = (nextPid += 1);
       alive.add(pid);
       return pid;
@@ -103,12 +105,12 @@ const createHarness = () => {
     homes,
   });
 
-  const startJobOn = (cellId: string, slug: string) => {
+  const startJobOn = (cellId: string, slug: string, projectId = 'default') => {
     const now = clock.iso();
     const order = {
       id: context.newId('ord'),
       slug,
-      projectId: 'default',
+      projectId,
       title: slug,
       body: 'body',
       line: 'standard',
@@ -132,7 +134,7 @@ const createHarness = () => {
     };
     const step = {
       id: context.newId('stp'),
-      projectId: 'default',
+      projectId,
       orderId: order.id,
       stationId: 'build',
       status: 'running' as const,
@@ -145,7 +147,7 @@ const createHarness = () => {
     };
     const job = {
       id: context.newId('job'),
-      projectId: 'default',
+      projectId,
       orderId: order.id,
       stepId: step.id,
       cellId,
@@ -181,6 +183,7 @@ const createHarness = () => {
     openedHomes,
     closedHomes,
     terminated,
+    spawnEnvs,
     startJobOn,
     finishJob,
   };
@@ -286,5 +289,39 @@ describe('supervisor scale and drain', () => {
       attemptsUsed: 0,
     });
     expect(supervisor.status().cells).toEqual([]);
+  });
+
+  it('spawns stateless cells without GENBA_REPO_ROOT', async () => {
+    const { supervisor, spawnEnvs } = createHarness();
+
+    await supervisor.scale(1);
+
+    expect(spawnEnvs).toHaveLength(1);
+    expect(spawnEnvs[0]).not.toHaveProperty('GENBA_REPO_ROOT');
+    expect(spawnEnvs[0]).toHaveProperty('GENBA_CELL_TOKEN');
+    expect(spawnEnvs[0]).toHaveProperty('GENBA_DAEMON_URL');
+  });
+
+  it('requeues active jobs across multiple projects on recover without losing project ownership', async () => {
+    const { store, supervisor, startJobOn } = createHarness();
+    store.createProject({
+      id: 'proj-b',
+      name: 'proj-b',
+      adapter: 'git-forge',
+      rootPath: '/repo-b',
+      maxCells: 1,
+      configJson: null,
+      createdAt: '2026-12-31T00:00:00.000Z',
+      updatedAt: '2026-12-31T00:00:00.000Z',
+    });
+    const first = startJobOn('cell_1', 'order-a', 'default');
+    const second = startJobOn('cell_2', 'order-b', 'proj-b');
+
+    await supervisor.recover();
+
+    expect(store.findOrder(first.order.id)?.projectId).toBe('default');
+    expect(store.findOrder(second.order.id)?.projectId).toBe('proj-b');
+    expect(store.stepsOf(first.order.id)[0]?.status).toBe('pending');
+    expect(store.stepsOf(second.order.id)[0]?.status).toBe('pending');
   });
 });

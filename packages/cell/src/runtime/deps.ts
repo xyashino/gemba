@@ -34,11 +34,14 @@ const TERMINAL_EVENT_KINDS = new Set<string>(['finished']);
 
 export type CellWiring = Pick<
   LoopDeps,
-  'cellId' | 'repoRoot' | 'api' | 'signal' | 'trackRunner' | 'log'
+  'cellId' | 'api' | 'signal' | 'trackRunner' | 'log'
 > &
   Partial<
     Pick<
       LoopDeps,
+      | 'repoRoot'
+      | 'hostConfigDir'
+      | 'hostDataDir'
       | 'deliver'
       | 'baseRef'
       | 'branch'
@@ -134,7 +137,7 @@ export const cellDepsOf = (wiring: CellWiring): LoopDeps => {
       createHeadlessRunner(),
       createHerdrCoreRunner({
         process: processes,
-        repoRoot: wiring.repoRoot,
+        repoRoot: wiring.repoRoot ?? wiring.hostDataDir ?? process.cwd(),
         onEvent: createCellEventForwarder(wiring.api, () => activeTarget),
         signal: wiring.signal,
       }),

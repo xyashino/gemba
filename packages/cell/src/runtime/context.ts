@@ -36,6 +36,7 @@ export const MAX_WARM_RETRIES = 2;
 
 export type WarmSession = {
   handle: RunHandle;
+  projectId: string;
   orderId: string;
   stationId: string;
   runner: string;
@@ -90,6 +91,8 @@ export type CellDeps = {
   skipMemoryAutoUpdate?: boolean;
   replacesSha?: string;
   fallbackLine?: { name: string; text: string };
+  hostConfigDir?: string;
+  hostDataDir?: string;
   warmSession?: WarmSessionHolder;
   activeTarget?: ActiveTargetHolder;
 };
@@ -236,23 +239,35 @@ export const loadLine = async (
   name: string,
   repoOperators?: Record<string, AgentDefinition>,
   fallback?: { name: string; text: string },
+  hostConfigDir?: string,
 ): Promise<LineDefinition> => {
   if (!isAssetName(name)) throw new Error(`invalid name "${name}"`);
   const path = linePathOf(name);
   const text =
     (await readIfPresent(fs, join(repoRoot, path))) ??
+    (hostConfigDir === undefined
+      ? undefined
+      : await readIfPresent(fs, join(hostConfigDir, 'lines', `${name}.yml`))) ??
     (fallback?.name === name ? fallback.text : undefined);
   if (text === undefined) throw new Error(`missing ${path}`);
   return parseLine(text, repoOperators);
 };
 
 export const roleOf = async (
-  { fs, repoRoot }: Pick<CellDeps, 'fs' | 'repoRoot'>,
+  {
+    fs,
+    repoRoot,
+    hostConfigDir,
+  }: Pick<CellDeps, 'fs' | 'repoRoot' | 'hostConfigDir'>,
   name: string,
 ): Promise<RoleDefinition> => {
   if (!isAssetName(name)) throw new Error(`invalid name "${name}"`);
   const path = rolePathOf(name);
-  const text = await readIfPresent(fs, join(repoRoot, path));
+  const text =
+    (await readIfPresent(fs, join(repoRoot, path))) ??
+    (hostConfigDir === undefined
+      ? undefined
+      : await readIfPresent(fs, join(hostConfigDir, 'roles', `${name}.md`)));
   if (text !== undefined) return parseRole(text, BUILTIN_ROLES);
   if (Object.hasOwn(BUILTIN_ROLES, name)) {
     return parseRole(BUILTIN_ROLES[name as keyof typeof BUILTIN_ROLES]);

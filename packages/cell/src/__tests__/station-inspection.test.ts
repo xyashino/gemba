@@ -158,6 +158,13 @@ const createFixture = (options: FixtureOptions) => {
     trackRunner: async () => undefined,
     signal: controller.signal,
     assignment: {
+      project: {
+        id: 'default',
+        name: 'default',
+        adapter: 'git-forge',
+        rootPath: '/repo',
+        configJson: null,
+      },
       order: {
         id: 'o1',
         projectId: 'default',

@@ -90,11 +90,16 @@ export const settleJob = (
   });
   const steps = context.store.stepsOf(order.id);
   const open = context.store.openIncidentOf(order.id);
+  const project = context.store.getProject(order.projectId);
   applyDecision(
     context,
     order,
     decideAfterJob({
-      line: context.lineOf(order.line, order.runOptions?.fallbackLine),
+      line: context.lineOf(
+        order.line,
+        order.runOptions?.fallbackLine,
+        project?.rootPath,
+      ),
       steps,
       stationId: job.stationId,
       outcome,

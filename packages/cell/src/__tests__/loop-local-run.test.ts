@@ -70,6 +70,13 @@ const assignmentOf = (
   stationId: string,
   runOptions: JobAssignment['order']['runOptions'] = null,
 ): JobAssignment => ({
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: REPO,
+    configJson: null,
+  },
   job: jobOf(stationId),
   order: {
     id: ORDER_ID,

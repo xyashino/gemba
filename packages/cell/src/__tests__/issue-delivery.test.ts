@@ -167,6 +167,13 @@ const makeJob = (
     deliver: true,
     skipMemoryAutoUpdate: true,
     assignment: {
+      project: {
+        id: 'default',
+        name: 'default',
+        adapter: 'git-forge',
+        rootPath: '/repo',
+        configJson: null,
+      },
       job: {
         id: 'job_1',
         projectId: 'default',

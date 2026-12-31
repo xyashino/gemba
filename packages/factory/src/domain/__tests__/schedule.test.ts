@@ -6,6 +6,7 @@ import {
   initialSteps,
   nextStationId,
   rankCandidates,
+  selectNextDispatch,
 } from '../schedule.ts';
 import type { DecisionInput, ScheduledStep } from '../schedule.ts';
 
@@ -163,5 +164,185 @@ describe('order scheduling', () => {
       'urgent',
       'low',
     ]);
+  });
+
+  it('enforces host maxCells cap across all projects', () => {
+    const picked = selectNextDispatch({
+      candidates: [
+        {
+          id: 'o1',
+          projectId: 'proj-a',
+          slug: 'a-1',
+          status: 'queued',
+          priority: 'high',
+          createdAt: '2026-12-31T00:00:00.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+      ],
+      projects: [
+        {
+          id: 'proj-a',
+          maxCells: 2,
+          activeJobs: 1,
+          lastDispatchedAt: null,
+        },
+      ],
+      hostMaxCells: 2,
+      activeTotal: 2,
+      nextStationOf: () => 'build',
+    });
+
+    expect(picked).toBeNull();
+  });
+
+  it('caps a busy project at its maxCells while letting another project run', () => {
+    const picked = selectNextDispatch({
+      candidates: [
+        {
+          id: 'a-order',
+          projectId: 'proj-a',
+          slug: 'a-1',
+          status: 'queued',
+          priority: 'critical',
+          createdAt: '2026-12-31T00:00:00.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+        {
+          id: 'b-order',
+          projectId: 'proj-b',
+          slug: 'b-1',
+          status: 'queued',
+          priority: 'low',
+          createdAt: '2026-12-31T00:01:00.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+      ],
+      projects: [
+        {
+          id: 'proj-a',
+          maxCells: 1,
+          activeJobs: 1,
+          lastDispatchedAt: '2026-12-31T00:00:00.000Z',
+        },
+        {
+          id: 'proj-b',
+          maxCells: null,
+          activeJobs: 0,
+          lastDispatchedAt: null,
+        },
+      ],
+      hostMaxCells: 2,
+      activeTotal: 1,
+      nextStationOf: () => 'build',
+    });
+
+    expect(picked).toEqual({
+      projectId: 'proj-b',
+      orderId: 'b-order',
+      stationId: 'build',
+    });
+  });
+
+  it('dispatches fairly by least-recently-dispatched project when priority ties', () => {
+    const picked = selectNextDispatch({
+      candidates: [
+        {
+          id: 'a-order',
+          projectId: 'proj-a',
+          slug: 'a-2',
+          status: 'queued',
+          priority: 'medium',
+          createdAt: '2026-12-31T00:00:01.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+        {
+          id: 'b-order',
+          projectId: 'proj-b',
+          slug: 'b-1',
+          status: 'queued',
+          priority: 'medium',
+          createdAt: '2026-12-31T00:05:00.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+      ],
+      projects: [
+        {
+          id: 'proj-a',
+          maxCells: 2,
+          activeJobs: 0,
+          lastDispatchedAt: '2026-12-31T00:04:00.000Z',
+        },
+        {
+          id: 'proj-b',
+          maxCells: 2,
+          activeJobs: 0,
+          lastDispatchedAt: '2026-12-31T00:02:00.000Z',
+        },
+      ],
+      hostMaxCells: 2,
+      activeTotal: 0,
+      nextStationOf: () => 'build',
+    });
+
+    expect(picked).toEqual({
+      projectId: 'proj-b',
+      orderId: 'b-order',
+      stationId: 'build',
+    });
+  });
+
+  it('prefers higher priority over least-recently-dispatched across projects', () => {
+    const picked = selectNextDispatch({
+      candidates: [
+        {
+          id: 'a-order',
+          projectId: 'proj-a',
+          slug: 'a-urgent',
+          status: 'queued',
+          priority: 'high',
+          createdAt: '2026-12-31T00:05:00.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+        {
+          id: 'b-order',
+          projectId: 'proj-b',
+          slug: 'b-normal',
+          status: 'queued',
+          priority: 'medium',
+          createdAt: '2026-12-31T00:01:00.000Z',
+          parentSlug: null,
+          parentStatus: null,
+        },
+      ],
+      projects: [
+        {
+          id: 'proj-a',
+          maxCells: 2,
+          activeJobs: 0,
+          lastDispatchedAt: '2026-12-31T00:04:00.000Z',
+        },
+        {
+          id: 'proj-b',
+          maxCells: 2,
+          activeJobs: 0,
+          lastDispatchedAt: null,
+        },
+      ],
+      hostMaxCells: 2,
+      activeTotal: 0,
+      nextStationOf: () => 'build',
+    });
+
+    expect(picked).toEqual({
+      projectId: 'proj-a',
+      orderId: 'a-order',
+      stationId: 'build',
+    });
   });
 });

@@ -1,17 +1,13 @@
 import { createCellFactoryClient } from '@repo/factory-client/cell-client';
-import {
-  CELL_TOKEN_ENV,
-  DAEMON_URL_ENV,
-  REPO_ROOT_ENV,
-} from '@repo/line/runtime-paths';
+import { CELL_TOKEN_ENV, DAEMON_URL_ENV } from '@repo/line/runtime-paths';
+import { hostConfigDirOf, hostDataDirOf } from '@repo/line/state-dir';
 import { cellDepsOf } from './deps.ts';
 import { runCellLoop } from './loop.ts';
 
 export const runCell = async (cellId: string): Promise<number> => {
   const url = process.env[DAEMON_URL_ENV];
   const token = process.env[CELL_TOKEN_ENV];
-  const repoRoot = process.env[REPO_ROOT_ENV];
-  if (!url || !token || !repoRoot) {
+  if (!url || !token) {
     console.error('genba __cell is started by the daemon only');
     return 1;
   }
@@ -23,7 +19,8 @@ export const runCell = async (cellId: string): Promise<number> => {
   await runCellLoop(
     cellDepsOf({
       cellId,
-      repoRoot,
+      hostConfigDir: hostConfigDirOf(),
+      hostDataDir: hostDataDirOf(),
       api,
       signal: stop.signal,
       trackRunner: async (runner) => {

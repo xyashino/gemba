@@ -5,7 +5,6 @@ import {
   CELLS_FILE,
   CELL_TOKEN_ENV,
   DAEMON_URL_ENV,
-  REPO_ROOT_ENV,
 } from '@repo/line/runtime-paths';
 import type { FsPort } from '@repo/os-kit/ports/fs.port';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
@@ -50,7 +49,7 @@ export type SupervisorDeps = {
   context: FactoryContext;
   process: ProcessPort;
   fs: FsPort;
-  repoRoot: string;
+  repoRoot?: string;
   dataDir: string;
   daemonUrl: string;
   /** the argv that starts a Cell; its id is appended */
@@ -223,9 +222,8 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       env: {
         [CELL_TOKEN_ENV]: token,
         [DAEMON_URL_ENV]: deps.daemonUrl,
-        [REPO_ROOT_ENV]: deps.repoRoot,
       },
-      cwd: deps.repoRoot,
+      cwd: deps.repoRoot ?? dataDir,
       logPath: join(dataDir, 'logs', `${cellId}.log`),
     });
     cells.set(cellId, {

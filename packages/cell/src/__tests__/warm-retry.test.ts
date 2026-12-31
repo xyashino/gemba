@@ -130,6 +130,13 @@ const assignmentOf = (
   orderId = 'order-1',
   attempt = 1,
 ): JobAssignment => ({
+  project: {
+    id: 'default',
+    name: 'default',
+    adapter: 'git-forge',
+    rootPath: REPO,
+    configJson: null,
+  },
   job: {
     id: `job-${orderId}-${stationId}-${attempt}`,
     projectId: 'default',
@@ -435,6 +442,7 @@ describe('warm retry', () => {
     };
     const holder = makeHolder(runner, {
       handle: { id: 'hc-1', pid: 100 },
+      projectId: 'default',
       orderId: 'order-1',
       stationId: 'build',
       runner: 'claude',
@@ -510,6 +518,7 @@ describe('warm retry', () => {
     };
     const holder = makeHolder(runner, {
       handle: { id: 'hc-1', pid: 100 },
+      projectId: 'default',
       orderId: 'order-1',
       stationId: 'build',
       runner: 'claude',
@@ -595,6 +604,7 @@ describe('warm retry', () => {
     };
     const seed = (id: string): WarmSession => ({
       handle: { id, pid: 100 },
+      projectId: 'default',
       orderId: 'order-1',
       stationId: 'build',
       runner: 'claude',
@@ -682,6 +692,7 @@ describe('warm retry', () => {
     };
     const holder = makeHolder(runner, {
       handle: { id: 'hc-1', pid: 100 },
+      projectId: 'default',
       orderId: 'order-1',
       stationId: 'build',
       runner: 'claude',
@@ -753,6 +764,7 @@ describe('warm retry', () => {
     };
     const holder = makeHolder(runner, {
       handle: { id: 'hc-1', pid: 100 },
+      projectId: 'default',
       orderId: 'order-1',
       stationId: 'build',
       runner: 'claude',
