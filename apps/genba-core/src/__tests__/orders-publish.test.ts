@@ -23,6 +23,16 @@ const daemon = vi.hoisted(() => ({
 }));
 
 vi.mock('../cli/daemon-link.ts', () => ({
+  resolveProjectOf: async () => ({
+    id: 'proj-publish',
+    name: 'demo',
+    adapter: 'git-forge',
+    rootPath: '/tmp',
+    maxCells: 1,
+    configJson: null,
+    createdAt: '2026-12-30T00:00:00.000Z',
+    updatedAt: '2026-12-30T00:00:00.000Z',
+  }),
   findDaemon: async () => null,
   ensureDaemon: async () => ({
     api: {
@@ -479,5 +489,9 @@ describe('genba order publish', () => {
     expect(parsed.imported).toBe(1);
     expect(daemon.imported).toHaveLength(1);
     expect(daemon.imported[0]?.slug).toBe('one');
+    const importRequest = daemon.requests.find(
+      (req) => req.method === 'POST' && req.path === '/orders/import',
+    );
+    expect(importRequest?.body).toMatchObject({ projectId: 'proj-publish' });
   });
 });

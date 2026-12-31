@@ -120,6 +120,7 @@ const makeRepoWithOrigin = (options?: {
       ].join('\n'),
     );
   }
+  vi.stubEnv('XDG_STATE_HOME', join(root, '.state'));
   mkdirSync(hostStateDirOf(), { recursive: true });
   writeFileSync(join(hostStateDirOf(), CLI_TOKEN_FILE), TOKEN);
   return { root, origin };
@@ -304,6 +305,7 @@ const stubForge = (prs: Record<number, PrInfo>): ForgePort => ({
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   for (const server of servers.splice(0)) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
