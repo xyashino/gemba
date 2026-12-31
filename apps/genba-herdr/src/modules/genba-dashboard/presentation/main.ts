@@ -31,7 +31,9 @@ import { renderIncidents } from './incidents-view.ts';
 import { renderNewOrderModal } from './new-order-modal.ts';
 import { renderPrPreview } from './pr-preview-modal.ts';
 import { button, runAsync } from './primitives.ts';
-import { renderQueue } from './queue-view.ts';
+import { renderQueue, resolveSelectedQueueItem } from './queue-view.ts';
+import { renderSelectedInboxDetail } from './queue/inbox-detail.ts';
+import { renderSelectedDetail } from './queue/order-detail.ts';
 import { renderRail } from './rail.ts';
 import { renderStats } from './stats-view.ts';
 import { renderTabs } from './tabs.ts';
@@ -53,6 +55,7 @@ export default class GenbaDashboard extends View {
   private readonly facade: DashboardFacade;
   private modalFocus: FocusHandle | null = null;
   private previewFocus: FocusHandle | null = null;
+  private detailFocus: FocusHandle | null = null;
   private lastRefreshAt = 0;
   private hiddenSinceAt: number | null = null;
 
@@ -134,6 +137,13 @@ export default class GenbaDashboard extends View {
     }
     this.previewFocus?.focus?.();
     runAsync(cx, (notify) => this.facade.openPrPreview(order, notify));
+  }
+
+  private focusDetail(cx: ViewContext): void {
+    if (!this.detailFocus && typeof cx.focus_handle === 'function') {
+      this.detailFocus = cx.focus_handle();
+    }
+    this.detailFocus?.focus?.();
   }
 
   private renderConnectionBanner(): ElementBuilder | null {
@@ -300,10 +310,15 @@ export default class GenbaDashboard extends View {
     const p = paletteOf(theme());
     const { state } = this.facade;
     const banner = this.renderConnectionBanner();
+    const { selectedOrder, selectedInboxIssue } =
+      resolveSelectedQueueItem(state);
     const activeView =
       state.tab === 'queue'
-        ? renderQueue(this.facade, p, (order, cx) =>
-            this.openPrPreview(order, cx),
+        ? renderQueue(
+            this.facade,
+            p,
+            (order, cx) => this.openPrPreview(order, cx),
+            (cx) => this.focusDetail(cx),
           )
         : state.tab === 'history'
           ? renderHistory(this.facade, p, (order, cx) =>
@@ -342,6 +357,27 @@ export default class GenbaDashboard extends View {
       )
       .when(state.targetPickerOpen, (el) =>
         el.child(renderTargetPopover(this.facade, p)),
+      )
+      .when(Boolean(selectedOrder), (el) =>
+        el.child(
+          renderSelectedDetail(
+            this.facade,
+            selectedOrder!,
+            p,
+            (order, cx) => this.openPrPreview(order, cx),
+            this.detailFocus,
+          ),
+        ),
+      )
+      .when(Boolean(selectedInboxIssue), (el) =>
+        el.child(
+          renderSelectedInboxDetail(
+            this.facade,
+            selectedInboxIssue!,
+            p,
+            this.detailFocus,
+          ),
+        ),
       )
       .when(Boolean(state.prPreview), (el) =>
         el.child(renderPrPreview(this.facade, this.previewFocus, p)),

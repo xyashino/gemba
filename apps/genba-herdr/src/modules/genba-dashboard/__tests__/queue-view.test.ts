@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ElementBuilder } from 'gpui-kit';
 
+type MockKeyEvent = {
+  key: string;
+};
+
 type MockNode = {
   nodeId?: string;
   items: unknown[];
   onClick?: (event: unknown, cx: MockCx) => void;
+  onKeyDown?: (event: MockKeyEvent, cx: MockCx) => void;
+  trackedFocus?: unknown;
   [key: string]: unknown;
 };
 
@@ -46,6 +52,18 @@ const createNode = (): MockNode => {
           return proxy;
         };
       }
+      if (prop === 'on_key_down') {
+        return (handler: (event: MockKeyEvent, cx: MockCx) => void) => {
+          target.onKeyDown = handler;
+          return proxy;
+        };
+      }
+      if (prop === 'track_focus') {
+        return (handle: unknown) => {
+          target.trackedFocus = handle;
+          return proxy;
+        };
+      }
       if (prop in target) return target[prop as string];
       return () => proxy;
     },
@@ -80,6 +98,10 @@ import { renderSelectedInboxDetail } from '../presentation/queue/inbox-detail.ts
 import { renderKanbanColumn } from '../presentation/queue/kanban-column.ts';
 import { renderKanbanCard } from '../presentation/queue/order-card.ts';
 import { renderSelectedDetail } from '../presentation/queue/order-detail.ts';
+import {
+  renderQueue,
+  resolveSelectedQueueItem,
+} from '../presentation/queue-view.ts';
 
 const isMockNode = (value: unknown): value is MockNode =>
   typeof value === 'object' && value !== null && 'items' in value;
@@ -545,5 +567,204 @@ describe('queue presentation helpers', () => {
     findById(col, 'awaiting-add-21')?.onClick?.(undefined, createCx());
     expect(act).not.toHaveBeenCalled();
     expect(findById(col, 'awaiting-add-all')).toBeUndefined();
+  });
+
+  it('omits inline detail panels from renderQueue when an order or issue is selected', () => {
+    const order: OrderItem = {
+      slug: 'ord-modal',
+      status: 'running',
+      title: 'Modal order',
+      body: 'Hidden from inline queue',
+    };
+    const issue: InboxIssue = {
+      issueNumber: 9,
+      issueUrl: null,
+      slug: 'issue-modal',
+      state: 'ready',
+      body: 'Hidden issue body',
+    };
+    const { facade } = createFacade({
+      tab: 'queue',
+      selectedSlug: 'ord-modal',
+      selectedInboxIssue: 9,
+      queue: { orders: [order], cells: [] },
+      inbox: { issues: [issue] },
+    });
+    const view = asMock(renderQueue(facade, DARK_PALETTE, vi.fn()));
+    expect(findById(view, 'order-detail-overlay-ord-modal')).toBeUndefined();
+    expect(findById(view, 'inbox-detail-overlay-9')).toBeUndefined();
+    expect(collectText(view)).not.toContain('Hidden from inline queue');
+    expect(collectText(view)).not.toContain('Hidden issue body');
+  });
+
+  it('resolves selected queue items only on the queue tab and clears when items disappear', () => {
+    const order: OrderItem = { slug: 'ord-1', status: 'queued' };
+    const issue: InboxIssue = {
+      issueNumber: 15,
+      issueUrl: null,
+      slug: 'iss-15',
+      state: 'ready',
+    };
+    const { state } = createFacade({
+      tab: 'queue',
+      selectedSlug: 'ord-1',
+      queue: { orders: [order], cells: [] },
+      inbox: { issues: [issue] },
+    });
+
+    expect(resolveSelectedQueueItem(state)).toEqual({
+      selectedOrder: order,
+      selectedInboxIssue: null,
+    });
+
+    state.tab = 'history';
+    expect(resolveSelectedQueueItem(state)).toEqual({
+      selectedOrder: null,
+      selectedInboxIssue: null,
+    });
+
+    state.tab = 'queue';
+    state.selectedSlug = null;
+    state.selectedInboxIssue = 15;
+    expect(resolveSelectedQueueItem(state)).toEqual({
+      selectedOrder: null,
+      selectedInboxIssue: issue,
+    });
+
+    state.inbox = { issues: [] };
+    expect(resolveSelectedQueueItem(state)).toEqual({
+      selectedOrder: null,
+      selectedInboxIssue: null,
+    });
+
+    state.selectedSlug = 'missing-order';
+    state.queue = { orders: [], cells: [] };
+    expect(resolveSelectedQueueItem(state)).toEqual({
+      selectedOrder: null,
+      selectedInboxIssue: null,
+    });
+  });
+
+  it('dismisses order detail modal via backdrop click, Escape key, and stops inner click propagation', () => {
+    const { facade, toggleOrder } = createFacade();
+    const order: OrderItem = {
+      slug: 'ord-dismiss',
+      status: 'running',
+      title: 'Dismiss me',
+    };
+    const focus = { focus: vi.fn() };
+    const overlay = asMock(
+      renderSelectedDetail(
+        facade,
+        order,
+        DARK_PALETTE,
+        vi.fn(),
+        focus as never,
+      ),
+    );
+    expect(overlay?.nodeId).toBe('order-detail-overlay-ord-dismiss');
+    expect(overlay?.trackedFocus).toBe(focus);
+
+    const dialog = findById(overlay, 'order-detail-modal-ord-dismiss');
+    expect(dialog).toBeDefined();
+    const innerCx = createCx();
+    dialog?.onClick?.(undefined, innerCx);
+    expect(innerCx.stop_propagation).toHaveBeenCalledOnce();
+    expect(toggleOrder).not.toHaveBeenCalled();
+
+    const backdropCx = createCx();
+    overlay?.onClick?.(undefined, backdropCx);
+    expect(toggleOrder).toHaveBeenCalledWith(
+      'ord-dismiss',
+      expect.any(Function),
+    );
+
+    toggleOrder.mockClear();
+    const otherKeyCx = createCx();
+    overlay?.onKeyDown?.({ key: 'enter' }, otherKeyCx);
+    expect(otherKeyCx.stop_propagation).not.toHaveBeenCalled();
+    expect(toggleOrder).not.toHaveBeenCalled();
+
+    const escCx = createCx();
+    overlay?.onKeyDown?.({ key: 'escape' }, escCx);
+    expect(escCx.stop_propagation).toHaveBeenCalledOnce();
+    expect(toggleOrder).toHaveBeenCalledWith(
+      'ord-dismiss',
+      expect.any(Function),
+    );
+  });
+
+  it('dismisses inbox detail modal via backdrop click, Escape key, and stops inner click propagation', () => {
+    const { facade, selectInboxIssue } = createFacade();
+    const issue: InboxIssue = {
+      issueNumber: 33,
+      issueUrl: null,
+      slug: 'iss-dismiss',
+      state: 'ready',
+    };
+    const focus = { focus: vi.fn() };
+    const overlay = asMock(
+      renderSelectedInboxDetail(facade, issue, DARK_PALETTE, focus as never),
+    );
+    expect(overlay?.nodeId).toBe('inbox-detail-overlay-33');
+    expect(overlay?.trackedFocus).toBe(focus);
+
+    const dialog = findById(overlay, 'inbox-detail-modal-33');
+    expect(dialog).toBeDefined();
+    const innerCx = createCx();
+    dialog?.onClick?.(undefined, innerCx);
+    expect(innerCx.stop_propagation).toHaveBeenCalledOnce();
+    expect(selectInboxIssue).not.toHaveBeenCalled();
+
+    const backdropCx = createCx();
+    overlay?.onClick?.(undefined, backdropCx);
+    expect(selectInboxIssue).toHaveBeenCalledWith(33);
+
+    selectInboxIssue.mockClear();
+    const otherKeyCx = createCx();
+    overlay?.onKeyDown?.({ key: 'space' }, otherKeyCx);
+    expect(otherKeyCx.stop_propagation).not.toHaveBeenCalled();
+    expect(selectInboxIssue).not.toHaveBeenCalled();
+
+    const escCx = createCx();
+    overlay?.onKeyDown?.({ key: 'escape' }, escCx);
+    expect(escCx.stop_propagation).toHaveBeenCalledOnce();
+    expect(selectInboxIssue).toHaveBeenCalledWith(33);
+  });
+
+  it('invokes onOpenDetail when clicking a kanban card or awaiting issue card', () => {
+    const { facade, toggleOrder, selectInboxIssue } = createFacade();
+    const onOpenDetail = vi.fn();
+    const order: OrderItem = { slug: 'card-focus', status: 'queued' };
+    const issue: InboxIssue = {
+      issueNumber: 44,
+      issueUrl: null,
+      slug: 'await-focus',
+      state: 'ready',
+    };
+    const card = asMock(
+      renderKanbanCard(facade, order, [], DARK_PALETTE, vi.fn(), onOpenDetail),
+    );
+    const awaiting = asMock(
+      renderAwaitingColumn(
+        facade,
+        [issue],
+        [issue],
+        DARK_PALETTE,
+        onOpenDetail,
+      ),
+    );
+    const cx = createCx();
+    findById(card, 'order-card-focus')?.onClick?.(undefined, cx);
+    expect(onOpenDetail).toHaveBeenCalledWith(cx);
+    expect(toggleOrder).toHaveBeenCalledWith(
+      'card-focus',
+      expect.any(Function),
+    );
+
+    onOpenDetail.mockClear();
+    findById(awaiting, 'awaiting-44')?.onClick?.(undefined, cx);
+    expect(onOpenDetail).toHaveBeenCalledWith(cx);
+    expect(selectInboxIssue).toHaveBeenCalledWith(44);
   });
 });

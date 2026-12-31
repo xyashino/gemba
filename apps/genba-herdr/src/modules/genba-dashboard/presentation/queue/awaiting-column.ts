@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit';
-import type { ElementBuilder } from 'gpui-kit';
+import type { ElementBuilder, ViewContext } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import type { Palette } from '../../configuration/palette.ts';
 import { inboxTone } from '../../configuration/palette.ts';
@@ -26,6 +26,7 @@ const renderAwaitingCard = (
   facade: DashboardFacade,
   issue: InboxIssue,
   p: Palette,
+  onOpenDetail?: (cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const selected = state.selectedInboxIssue === issue.issueNumber;
@@ -53,6 +54,7 @@ const renderAwaitingCard = (
     .cursor_pointer()
     .hover((s) => s.bg(p.panelHover))
     .on_click((_e, cx) => {
+      onOpenDetail?.(cx);
       facade.selectInboxIssue(issue.issueNumber);
       cx.notify();
     })
@@ -164,6 +166,7 @@ export const renderAwaitingColumn = (
   awaitingIssues: readonly InboxIssue[],
   importableAwaitingIssues: readonly InboxIssue[],
   p: Palette,
+  onOpenDetail?: (cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const allInboxIssues = state.inbox?.issues ?? awaitingIssues;
@@ -325,14 +328,16 @@ export const renderAwaitingColumn = (
                 actions,
               },
               p,
-              plan.items.map((issue) => renderAwaitingCard(facade, issue, p)),
+              plan.items.map((issue) =>
+                renderAwaitingCard(facade, issue, p, onOpenDetail),
+              ),
               claimedByOther,
             );
           }),
         )
         .children(
           grouped.standalone.map((issue) =>
-            renderAwaitingCard(facade, issue, p),
+            renderAwaitingCard(facade, issue, p, onOpenDetail),
           ),
         ),
     );
