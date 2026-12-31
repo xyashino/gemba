@@ -45,7 +45,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - name: Install deps
         run: bun install --frozen-lockfile
@@ -61,19 +61,29 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
           ASSET: ${{ matrix.asset }}
+          NATIVE_AOT: ${{ matrix.smoke }}
         run: |
           if [ "$REF_TYPE" = "tag" ]; then
             VERSION="${REF_NAME#v}"
           else
             VERSION="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')"
           fi
-          bun build --compile \
-            --target="$TARGET" \
-            --define "GENBA_VERSION=\"$VERSION\"" \
-            --define "GENBA_BUILD_COMMIT=\"$BUILD_COMMIT\"" \
-            --define 'GENBA_SOURCE_DIR=""' \
-            src/bin.ts \
-            --outfile "dist/$ASSET"
+          if [ "$NATIVE_AOT" = "true" ]; then
+            bun compile \
+              --define "GENBA_VERSION=\"$VERSION\"" \
+              --define "GENBA_BUILD_COMMIT=\"$BUILD_COMMIT\"" \
+              --define 'GENBA_SOURCE_DIR=""' \
+              src/bin.ts \
+              --outfile "dist/$ASSET"
+          else
+            bun build --compile \
+              --target="$TARGET" \
+              --define "GENBA_VERSION=\"$VERSION\"" \
+              --define "GENBA_BUILD_COMMIT=\"$BUILD_COMMIT\"" \
+              --define 'GENBA_SOURCE_DIR=""' \
+              src/bin.ts \
+              --outfile "dist/$ASSET"
+          fi
 
       - name: Smoke check
         if: matrix.smoke
