@@ -3,11 +3,12 @@ import type { JobTokenUsage } from '@repo/contracts/jobs.contract';
 import type { CliFactoryClient } from '@repo/factory-client/cli-client';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
-import { requireDaemon } from '../daemon-link.ts';
+import { requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import { table } from '../output.ts';
 
 export type StatsOptions = {
   json: boolean;
+  project?: string;
   line?: string;
   since?: string;
 };
@@ -149,9 +150,10 @@ const formatStatsText = (stats: StatsBody): string => {
 
 export const fetchStats = async (
   api: CliFactoryClient,
-  options: Pick<StatsOptions, 'line' | 'since'> = {},
+  options: Pick<StatsOptions, 'line' | 'since'> & { projectId?: string } = {},
 ): Promise<StatsBody> => {
   const reply = await api.stats({
+    projectId: options.projectId,
     line: options.line,
     since: options.since,
   });
@@ -169,7 +171,11 @@ export const runStats = async (
   options: StatsOptions,
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  const payload = await fetchStats(api, options);
+  const projectId =
+    options.project !== undefined
+      ? (await resolveProjectOf(deps, api, options.project)).id
+      : undefined;
+  const payload = await fetchStats(api, { ...options, projectId });
   deps.out(
     options.json ? JSON.stringify(payload, null, 2) : formatStatsText(payload),
   );

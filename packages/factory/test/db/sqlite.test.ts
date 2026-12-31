@@ -108,7 +108,7 @@ const incident: Incident = {
   resolvedAt: AT,
 };
 
-const dbPath = (): string => join(tempDir('db'), '.genba-local', 'genba.db');
+const dbPath = (): string => join(tempDir('db'), '.genba-local', 'factory.db');
 
 const seeded = (path = dbPath()) => {
   const db = openGenbaDb(path);

@@ -10,7 +10,7 @@ import { isAssetName, toPosixPath } from '@repo/line/runtime-paths';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError, manifestOf, repoRootOf } from '../context.ts';
-import { requireDaemon } from '../daemon-link.ts';
+import { requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import { orderDetailOf } from '../services/factory-queries.ts';
 import type { OrderDetail } from '../services/factory-queries.ts';
 
@@ -18,12 +18,13 @@ const EVIDENCES_DIR = '.evidences';
 const MERGE_METHODS: readonly PrMergeMethod[] = ['merge', 'squash', 'rebase'];
 const DEFAULT_MERGE_METHOD: PrMergeMethod = 'squash';
 
-export type PrViewOptions = { json: boolean };
+export type PrViewOptions = { json: boolean; project?: string };
 
 export type PrMergeCommandOptions = {
   method?: string;
   deleteBranch: boolean;
   json: boolean;
+  project?: string;
 };
 
 export type PrChecksSummary = {
@@ -138,7 +139,10 @@ export const runPrView = async (
   options: PrViewOptions,
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
-  const root = await repoRootOf(deps);
+  const root =
+    options.project !== undefined
+      ? (await resolveProjectOf(deps, api, options.project)).rootPath
+      : await repoRootOf(deps);
   const forge = deps.forgeOf(await manifestOf(deps, root));
   const { prNumber } = await orderWithPrOf(api, slug);
   const [pr, checks] = await Promise.all([
@@ -165,7 +169,10 @@ export const runPrMerge = async (
     );
   }
   const { api } = await requireDaemon(deps);
-  const root = await repoRootOf(deps);
+  const root =
+    options.project !== undefined
+      ? (await resolveProjectOf(deps, api, options.project)).rootPath
+      : await repoRootOf(deps);
   const forge = deps.forgeOf(await manifestOf(deps, root));
   const { detail, prNumber } = await orderWithPrOf(api, slug);
   if (detail.order.status !== 'delivered') {

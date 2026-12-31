@@ -33,7 +33,7 @@ const commit = (path: string): void => {
 const binaryCheck = () => {
   const { stdout } = spawnSync(binary, ['doctor', '--json'], {
     cwd: repo,
-    env: { ...process.env, GENBA_PORT: '1' },
+    env: { ...process.env, GC_PORT: '1' },
   });
   return (
     JSON.parse(stdout.toString()) as {

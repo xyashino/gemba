@@ -20,7 +20,7 @@ import type {
 import type { OrderStatus } from '@repo/contracts/enums';
 import type { WorkOrder } from '@repo/contracts/orders.contract';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostStateDirOf } from '@repo/line/state-dir';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import type { CliDeps } from '../cli/context.ts';
 import { runCli } from '../cli/main.ts';
@@ -49,8 +49,8 @@ const makeRepo = (): string => {
     join(dir, '.genba/config.json'),
     JSON.stringify({ project: 'demo' }),
   );
-  mkdirSync(stateDirOf(dir), { recursive: true });
-  writeFileSync(join(stateDirOf(dir), CLI_TOKEN_FILE), TOKEN);
+  mkdirSync(hostStateDirOf(), { recursive: true });
+  writeFileSync(join(hostStateDirOf(), CLI_TOKEN_FILE), TOKEN);
   return dir;
 };
 
@@ -129,7 +129,8 @@ const startDaemon = async (
     if (path === '/api/v1/health') {
       return reply(200, {
         code: 200,
-        repoRoot: repo,
+        host: 'test-host',
+        projectsCount: 1,
         pid: 1,
         eventSeq: 0,
         desired: 0,

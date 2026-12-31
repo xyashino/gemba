@@ -19,7 +19,7 @@ import type { ForgePort, PrInfo } from '@repo/cell/ports/forge.port';
 import { createGitAdapter, createRunnerCatalog } from '@repo/cell/probes';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { CLI_TOKEN_FILE } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostStateDirOf } from '@repo/line/state-dir';
 import type { CliDeps } from '../cli/context.ts';
 import { EXIT } from '../domain/exit-codes.ts';
 import * as orderCommands from '../cli/commands/orders.ts';
@@ -120,8 +120,8 @@ const makeRepoWithOrigin = (options?: {
       ].join('\n'),
     );
   }
-  mkdirSync(stateDirOf(root), { recursive: true });
-  writeFileSync(join(stateDirOf(root), CLI_TOKEN_FILE), TOKEN);
+  mkdirSync(hostStateDirOf(), { recursive: true });
+  writeFileSync(join(hostStateDirOf(), CLI_TOKEN_FILE), TOKEN);
   return { root, origin };
 };
 
@@ -195,7 +195,8 @@ const startDaemon = async (repo: string, orders: WorkOrder[]) => {
     if (path === '/api/v1/health') {
       return reply(200, {
         code: 200,
-        repoRoot: repo,
+        host: 'test-host',
+        projectsCount: 1,
         pid: 1,
         eventSeq: 0,
         desired: 0,

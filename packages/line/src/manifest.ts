@@ -26,8 +26,8 @@ const envName = z
   .string()
   .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'use a plain variable name')
   .refine(
-    (name) => !name.startsWith('GENBA_'),
-    'GENBA_ variables are reserved',
+    (name) => !name.startsWith('GENBA_') && !name.startsWith('GC_'),
+    'GENBA_ and GC_ variables are reserved',
   );
 export const CONFIG_VERSION = 1;
 export const MIN_SUPPORTED_CONFIG_VERSION = 0;

@@ -29,7 +29,7 @@ import { EXIT } from '../domain/exit-codes.ts';
 const tempDirs: string[] = [];
 
 const makeTempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'genba-tunnel-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'gc-tunnel-test-'));
   tempDirs.push(dir);
   return dir;
 };
@@ -97,14 +97,16 @@ const makeFakeProcess = (options: FakeProcessOptions = {}) => {
 };
 
 const healthResponse = (
-  repoRoot: string,
+  host: string,
   eventSeq: number,
+  projectsCount = 1,
   pid = 999,
 ): Response =>
   Response.json({
     code: 200,
+    host,
+    projectsCount,
     pid,
-    repoRoot,
     eventSeq,
     desired: 1,
     crashLoop: false,
@@ -125,7 +127,7 @@ const makeCliDeps = (
     version: null,
     buildCommit: null,
     sourceDir: null,
-    binaryPath: 'genba',
+    binaryPath: 'gc',
     git: createGitAdapter(proc.port),
     process: proc.port,
     catalog: {} as CliDeps['catalog'],
@@ -147,33 +149,30 @@ afterEach(() => {
 });
 
 describe('tunnel cache', () => {
-  it('derives deterministic target keys and respects XDG_STATE_HOME', () => {
-    const keyA = tunnelTargetKey('vps', '/srv/repo');
-    const keyB = tunnelTargetKey('vps', '/srv/repo');
-    const keyLocal = tunnelTargetKey(null, '/srv/repo');
-    const keyUndefined = tunnelTargetKey(undefined, '/srv/repo');
+  it('derives deterministic target keys from sshTarget only and respects XDG_STATE_HOME', () => {
+    const keyA = tunnelTargetKey('vps');
+    const keyB = tunnelTargetKey('vps');
+    const keyLocal = tunnelTargetKey(null);
+    const keyUndefined = tunnelTargetKey(undefined);
 
     expect(keyA).toBe(keyB);
     expect(keyA).not.toBe(keyLocal);
     expect(keyLocal).toBe(keyUndefined);
     expect(tunnelsDirOf({ XDG_STATE_HOME: '/custom/state' }, '/home/u')).toBe(
-      '/custom/state/genba/tunnels',
+      '/custom/state/gc/tunnels',
     );
-    expect(tunnelsDirOf({}, '/home/u')).toBe(
-      '/home/u/.local/state/genba/tunnels',
-    );
+    expect(tunnelsDirOf({}, '/home/u')).toBe('/home/u/.local/state/gc/tunnels');
   });
 
   it('persists records with 0700 directory and 0600 file permissions and prunes dead pids', () => {
     const dir = join(makeTempDir(), 'tunnels');
     const cache = createTunnelCache({ dir });
-    const aliveKey = tunnelTargetKey('vps-1', '/repo/a');
-    const deadKey = tunnelTargetKey('vps-2', '/repo/b');
+    const aliveKey = tunnelTargetKey('vps-1');
+    const deadKey = tunnelTargetKey('vps-2');
 
     cache.set({
       targetKey: aliveKey,
       sshTarget: 'vps-1',
-      cwd: '/repo/a',
       remotePort: 3100,
       localPort: 4100,
       token: 'secret-alive',
@@ -184,7 +183,6 @@ describe('tunnel cache', () => {
     cache.set({
       targetKey: deadKey,
       sshTarget: 'vps-2',
-      cwd: '/repo/b',
       remotePort: 3200,
       localPort: 4200,
       token: 'secret-dead',
@@ -207,11 +205,12 @@ describe('tunnel cache', () => {
 });
 
 describe('tunnel manager', () => {
-  it('connects to local daemon without spawning ssh', async () => {
+  it('connects to local host server without spawning ssh', async () => {
     const cache = createTunnelCache({ dir: join(makeTempDir(), 'tunnels') });
     const proc = makeFakeProcess();
     const localDaemon: LocalDaemonInfo = {
-      repoRoot: '/local/repo',
+      host: 'localhost',
+      projectsCount: 2,
       port: 3333,
       url: daemonUrlOf(3333),
       token: 'local-tok',
@@ -223,7 +222,7 @@ describe('tunnel manager', () => {
       findLocalDaemon: async () => localDaemon,
     });
 
-    const result = await manager.connect({ cwd: '/local/repo' });
+    const result = await manager.connect({});
 
     expect(result).toEqual({
       state: 'connected',
@@ -242,7 +241,7 @@ describe('tunnel manager', () => {
     const proc = makeFakeProcess({
       onRun: async () => ({
         exitCode: 0,
-        stdout: JSON.stringify({ state: 'stopped', repoRoot: '/remote/repo' }),
+        stdout: JSON.stringify({ state: 'stopped', host: 'vps-host' }),
         stderr: '',
       }),
     });
@@ -252,17 +251,12 @@ describe('tunnel manager', () => {
       findLocalDaemon: async () => null,
     });
 
-    const result = await manager.connect({
-      sshTarget: 'dev@vps',
-      cwd: "/remote/repo's dir",
-    });
+    const result = await manager.connect({ sshTarget: 'dev@vps' });
 
-    expect(result).toEqual({ state: 'no_daemon', repoRoot: '/remote/repo' });
+    expect(result).toEqual({ state: 'no_daemon', host: 'vps-host' });
     expect(proc.spawnCalls).toHaveLength(0);
     expect(proc.runCalls).toHaveLength(1);
-    expect(proc.runCalls[0]?.args[1]).toContain(
-      "cd '/remote/repo'\\''s dir' && gc __endpoint --json",
-    );
+    expect(proc.runCalls[0]?.args[1]).toBe('gc __endpoint --json');
   });
 
   it('falls back to $HOME/.local/bin/gc when remote discovery exits 127', async () => {
@@ -272,13 +266,14 @@ describe('tunnel manager', () => {
       onRun: async () => {
         calls += 1;
         if (calls === 1) {
-          return { exitCode: 127, stdout: '', stderr: 'genba: not found' };
+          return { exitCode: 127, stdout: '', stderr: 'gc: not found' };
         }
         return {
           exitCode: 0,
           stdout: JSON.stringify({
             state: 'running',
-            repoRoot: '/remote/repo',
+            host: 'vps-host',
+            projectsCount: 3,
             port: 3456,
             url: daemonUrlOf(3456),
             token: 'remote-tok',
@@ -297,19 +292,16 @@ describe('tunnel manager', () => {
         expect(new Headers(init?.headers).get('authorization')).toBe(
           'Bearer remote-tok',
         );
-        return healthResponse('/remote/repo', 15);
+        return healthResponse('vps-host', 15, 3);
       },
       findLocalDaemon: async () => null,
       sleep: async () => {},
     });
 
-    const result = await manager.connect({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
+    const result = await manager.connect({ sshTarget: 'dev@vps' });
 
     expect(calls).toBe(2);
-    expect(proc.runCalls[1]?.args[1]).toContain(
+    expect(proc.runCalls[1]?.args[1]).toBe(
       '"$HOME/.local/bin/gc" __endpoint --json',
     );
     expect(result).toEqual({
@@ -333,7 +325,8 @@ describe('tunnel manager', () => {
         exitCode: 0,
         stdout: JSON.stringify({
           state: 'running',
-          repoRoot: '/remote/repo',
+          host: 'vps-host',
+          projectsCount: 1,
           port: 3500,
           url: daemonUrlOf(3500),
           token: 'tok-1',
@@ -348,20 +341,18 @@ describe('tunnel manager', () => {
       allocatePort: async () => 52000,
       now: () => clock,
       sleep: async () => {},
-      fetch: async () => healthResponse('/remote/repo', healthSeq),
+      fetch: async () => healthResponse('vps-host', healthSeq),
       findLocalDaemon: async () => null,
     });
 
     const first = await manager.connect({
       sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
       idleMs: 60_000,
     });
     clock = 40_000;
     healthSeq = 25;
     const second = await manager.connect({
       sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
       idleMs: 60_000,
     });
 
@@ -377,7 +368,7 @@ describe('tunnel manager', () => {
     });
     expect(proc.spawnCalls).toHaveLength(1);
     expect(proc.runCalls).toHaveLength(1);
-    const key = tunnelTargetKey('dev@vps', '/remote/repo');
+    const key = tunnelTargetKey('dev@vps');
     const persisted = JSON.parse(
       readFileSync(join(dir, `${key}.json`), 'utf8'),
     );
@@ -397,7 +388,8 @@ describe('tunnel manager', () => {
           exitCode: 0,
           stdout: JSON.stringify({
             state: 'running',
-            repoRoot: '/remote/repo',
+            host: 'vps-host',
+            projectsCount: 1,
             port: discoverCount === 1 ? 3600 : 3601,
             url: daemonUrlOf(discoverCount === 1 ? 3600 : 3601),
             token: discoverCount === 1 ? 'old-tok' : 'new-tok',
@@ -417,22 +409,16 @@ describe('tunnel manager', () => {
         if (auth !== `Bearer ${activeToken}`) {
           return new Response('unauthorized', { status: 401 });
         }
-        return healthResponse('/remote/repo', discoverCount === 1 ? 10 : 42);
+        return healthResponse('vps-host', discoverCount === 1 ? 10 : 42);
       },
       findLocalDaemon: async () => null,
     });
 
-    const first = await manager.connect({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
+    const first = await manager.connect({ sshTarget: 'dev@vps' });
     expect(first.state).toBe('connected');
 
     activeToken = 'new-tok';
-    const recovered = await manager.connect({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
+    const recovered = await manager.connect({ sshTarget: 'dev@vps' });
 
     expect(discoverCount).toBe(2);
     expect(proc.terminated).toEqual([4000]);
@@ -459,7 +445,8 @@ describe('tunnel manager', () => {
           exitCode: 0,
           stdout: JSON.stringify({
             state: 'running',
-            repoRoot: '/remote/repo',
+            host: 'vps-host',
+            projectsCount: 1,
             port: discoverCount === 1 ? 3700 : 3799,
             url: daemonUrlOf(discoverCount === 1 ? 3700 : 3799),
             token: discoverCount === 1 ? 'tok-a' : 'tok-b',
@@ -478,17 +465,14 @@ describe('tunnel manager', () => {
         if (refuseOld && String(input).includes('54000')) {
           throw new Error('connect ECONNREFUSED 127.0.0.1:54000');
         }
-        return healthResponse('/remote/repo', discoverCount === 1 ? 3 : 19);
+        return healthResponse('vps-host', discoverCount === 1 ? 3 : 19);
       },
       findLocalDaemon: async () => null,
     });
 
-    await manager.connect({ sshTarget: 'dev@vps', cwd: '/remote/repo' });
+    await manager.connect({ sshTarget: 'dev@vps' });
     refuseOld = true;
-    const recovered = await manager.connect({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
+    const recovered = await manager.connect({ sshTarget: 'dev@vps' });
 
     expect(discoverCount).toBe(2);
     expect(proc.terminated).toEqual([4000]);
@@ -514,7 +498,8 @@ describe('tunnel manager', () => {
         exitCode: 0,
         stdout: JSON.stringify({
           state: 'running',
-          repoRoot: '/remote/repo',
+          host: 'vps-host',
+          projectsCount: 1,
           port: 3800,
           url: daemonUrlOf(3800),
           token: 'tok-kill',
@@ -532,18 +517,15 @@ describe('tunnel manager', () => {
         clock += ms;
       },
       terminateGraceMs: 200,
-      fetch: async () => healthResponse('/remote/repo', 1),
+      fetch: async () => healthResponse('vps-host', 1),
       findLocalDaemon: async () => null,
     });
 
-    await manager.connect({ sshTarget: 'dev@vps', cwd: '/remote/repo' });
-    const key = tunnelTargetKey('dev@vps', '/remote/repo');
+    await manager.connect({ sshTarget: 'dev@vps' });
+    const key = tunnelTargetKey('dev@vps');
     expect(existsSync(join(dir, `${key}.json`))).toBe(true);
 
-    const disconnected = await manager.disconnect({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
+    const disconnected = await manager.disconnect({ sshTarget: 'dev@vps' });
 
     expect(disconnected).toEqual({
       state: 'disconnected',
@@ -564,7 +546,8 @@ describe('tunnel manager', () => {
         exitCode: 0,
         stdout: JSON.stringify({
           state: 'running',
-          repoRoot: args[1]?.includes('/repo/a') ? '/repo/a' : '/repo/b',
+          host: args[0] ?? 'vps',
+          projectsCount: 1,
           port: 3900,
           url: daemonUrlOf(3900),
           token: 'tok',
@@ -579,32 +562,32 @@ describe('tunnel manager', () => {
       allocatePort: async () => allocated++,
       now: () => clock,
       sleep: async () => {},
-      fetch: async () => healthResponse('/repo/a', 1),
+      fetch: async () => healthResponse('vps', 1),
       findLocalDaemon: async () => null,
     });
 
-    await manager.connect({ sshTarget: 'vps', cwd: '/repo/a', idleMs: 60_000 });
+    await manager.connect({ sshTarget: 'vps-a', idleMs: 60_000 });
     clock = 30_000;
-    await manager.connect({ sshTarget: 'vps', cwd: '/repo/b', idleMs: 60_000 });
+    await manager.connect({ sshTarget: 'vps-b', idleMs: 60_000 });
     clock = 65_000;
     const swept = await manager.sweepIdle(60_000);
 
-    expect(swept).toEqual([tunnelTargetKey('vps', '/repo/a')]);
+    expect(swept).toEqual([tunnelTargetKey('vps-a')]);
     expect(proc.terminated).toEqual([4000]);
-    expect(cache.get(tunnelTargetKey('vps', '/repo/a'))).toBeNull();
-    expect(cache.get(tunnelTargetKey('vps', '/repo/b'))).not.toBeNull();
+    expect(cache.get(tunnelTargetKey('vps-a'))).toBeNull();
+    expect(cache.get(tunnelTargetKey('vps-b'))).not.toBeNull();
   });
 
   it('kills spawned ssh process when health check fails with 401', async () => {
     const dir = join(makeTempDir(), 'tunnels');
     const cache = createTunnelCache({ dir });
-    const remoteCwd = '/nonexistent/remote-repo';
     const proc = makeFakeProcess({
       onRun: async () => ({
         exitCode: 0,
         stdout: JSON.stringify({
           state: 'running',
-          repoRoot: remoteCwd,
+          host: 'vps-host',
+          projectsCount: 1,
           port: 3999,
           url: daemonUrlOf(3999),
           token: 'bad-tok',
@@ -622,59 +605,12 @@ describe('tunnel manager', () => {
       findLocalDaemon: async () => null,
     });
 
-    await expect(
-      manager.connect({ sshTarget: 'dev@vps', cwd: remoteCwd }),
-    ).rejects.toThrow('401');
+    await expect(manager.connect({ sshTarget: 'dev@vps' })).rejects.toThrow(
+      '401',
+    );
     expect(proc.terminated).toEqual([4000]);
     expect(cache.list()).toHaveLength(0);
-    const key = tunnelTargetKey('dev@vps', remoteCwd);
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(statSync(join(dir, `${key}.ssh.log`)).mode & 0o777).toBe(0o600);
-    expect(proc.runCalls[0]?.cwd).not.toBe(remoteCwd);
-    expect(proc.spawnCalls[0]?.cwd).not.toBe(remoteCwd);
-  });
-
-  it('uses a local cwd for ssh spawns instead of the remote target path', async () => {
-    const dir = join(makeTempDir(), 'tunnels');
-    const cache = createTunnelCache({ dir });
-    const remoteCwd = '/srv/only-on-remote-vps/repo';
-    let calls = 0;
-    const proc = makeFakeProcess({
-      onRun: async () => {
-        calls += 1;
-        if (calls === 1) {
-          return { exitCode: 127, stdout: '', stderr: 'genba: not found' };
-        }
-        return {
-          exitCode: 0,
-          stdout: JSON.stringify({
-            state: 'running',
-            repoRoot: remoteCwd,
-            port: 3950,
-            url: daemonUrlOf(3950),
-            token: 'tok-local-cwd',
-            eventSeq: 5,
-          }),
-          stderr: '',
-        };
-      },
-    });
-    const manager = createTunnelManager({
-      cache,
-      process: proc.port,
-      allocatePort: async () => 57500,
-      sleep: async () => {},
-      fetch: async () => healthResponse(remoteCwd, 5),
-      findLocalDaemon: async () => null,
-    });
-
-    await manager.connect({ sshTarget: 'dev@vps', cwd: remoteCwd });
-
-    expect(proc.runCalls).toHaveLength(2);
-    expect(proc.runCalls[0]?.cwd).not.toBe(remoteCwd);
-    expect(proc.runCalls[1]?.cwd).not.toBe(remoteCwd);
-    expect(proc.spawnCalls[0]?.cwd).not.toBe(remoteCwd);
-    const key = tunnelTargetKey('dev@vps', remoteCwd);
+    const key = tunnelTargetKey('dev@vps');
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(statSync(join(dir, `${key}.ssh.log`)).mode & 0o777).toBe(0o600);
   });
@@ -690,7 +626,8 @@ describe('tunnel manager', () => {
           exitCode: 0,
           stdout: JSON.stringify({
             state: 'running',
-            repoRoot: '/remote/repo',
+            host: 'vps-host',
+            projectsCount: 1,
             port: discoverCount === 1 ? 4200 : 4201,
             url: daemonUrlOf(discoverCount === 1 ? 4200 : 4201),
             token: discoverCount === 1 ? 'tok-1' : 'tok-2',
@@ -706,18 +643,12 @@ describe('tunnel manager', () => {
       allocatePort: async () => allocated++,
       sleep: async () => {},
       fetch: async () =>
-        healthResponse('/remote/repo', discoverCount === 1 ? 10 : 12),
+        healthResponse('vps-host', discoverCount === 1 ? 10 : 12),
       findLocalDaemon: async () => null,
     });
 
-    const initial = await manager.connect({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
-    const recovered = await manager.recover({
-      sshTarget: 'dev@vps',
-      cwd: '/remote/repo',
-    });
+    const initial = await manager.connect({ sshTarget: 'dev@vps' });
+    const recovered = await manager.recover({ sshTarget: 'dev@vps' });
 
     expect(initial.state).toBe('connected');
     expect(discoverCount).toBe(2);
@@ -736,7 +667,6 @@ describe('tunnel manager', () => {
 
 describe('tunnel command registry', () => {
   it('dispatches tunnel connect, status, and disconnect and omits token in plain text', async () => {
-    const repo = makeTempDir();
     const stateHome = makeTempDir();
     vi.stubEnv('XDG_STATE_HOME', stateHome);
     const out: string[] = [];
@@ -746,16 +676,12 @@ describe('tunnel command registry', () => {
       'connect',
       '--ssh',
       'dev@vps',
-      '--cwd',
-      repo,
     ]);
     const matchStatus = matchCommand([
       'tunnel',
       'status',
       '--ssh',
       'dev@vps',
-      '--cwd',
-      repo,
       '--json',
     ]);
     const matchDisconnect = matchCommand([
@@ -763,8 +689,6 @@ describe('tunnel command registry', () => {
       'disconnect',
       '--ssh',
       'dev@vps',
-      '--cwd',
-      repo,
       '--json',
     ]);
 
@@ -778,7 +702,8 @@ describe('tunnel command registry', () => {
         exitCode: 0,
         stdout: JSON.stringify({
           state: 'running',
-          repoRoot: repo,
+          host: 'vps-host',
+          projectsCount: 2,
           port: 4111,
           url: daemonUrlOf(4111),
           token: secretToken,
@@ -787,9 +712,9 @@ describe('tunnel command registry', () => {
         stderr: '',
       }),
     });
-    const deps = makeCliDeps(repo, out, err, {
+    const deps = makeCliDeps(stateHome, out, err, {
       process: proc.port,
-      fetch: Object.assign(async () => healthResponse(repo, 7), {
+      fetch: Object.assign(async () => healthResponse('vps-host', 7, 2), {
         preconnect: () => {},
       }),
     });

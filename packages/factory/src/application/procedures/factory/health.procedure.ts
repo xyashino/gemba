@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { healthContract } from '@repo/contracts/factory.contract';
 import { cliProcedure } from '#application/core/procedure.ts';
 import { withZodSchema } from '#application/core/schema/zod.ts';
@@ -7,7 +8,8 @@ export const healthProcedure = cliProcedure({
 })({
   handler: (_input, ctx) => ({
     code: 200 as const,
-    repoRoot: ctx.repoRoot,
+    host: hostname(),
+    projectsCount: ctx.store.listProjects().length,
     pid: process.pid,
     eventSeq: ctx.store.latestEventSeq(),
     ...ctx.supervisor.status(),

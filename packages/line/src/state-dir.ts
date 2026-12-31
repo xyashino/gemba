@@ -1,28 +1,30 @@
-import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-const APP_DIR = 'genba';
-const HASH_LENGTH = 16;
+const APP_DIR = 'gc';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-const baseDirOf = (env: Env, home: string): string => {
-  const stateHome = env['XDG_STATE_HOME'];
-  return stateHome !== undefined && isAbsolute(stateHome)
-    ? stateHome
-    : join(home, '.local', 'state');
+const xdgDirOf = (
+  env: Env,
+  home: string,
+  envKey: 'XDG_DATA_HOME' | 'XDG_STATE_HOME',
+  fallbackSegments: readonly string[],
+): string => {
+  const value = env[envKey];
+  return value !== undefined && isAbsolute(value)
+    ? value
+    : join(home, ...fallbackSegments);
 };
 
-/** A user-private folder per repo, outside the repo tree, so an agent's worktree cannot reach it. */
-export const stateDirOf = (
-  repoRoot: string,
+export const hostDataDirOf = (
   env: Env = process.env,
   home: string = homedir(),
-): string => {
-  const digest = createHash('sha256')
-    .update(repoRoot)
-    .digest('hex')
-    .slice(0, HASH_LENGTH);
-  return join(baseDirOf(env, home), APP_DIR, digest);
-};
+): string =>
+  join(xdgDirOf(env, home, 'XDG_DATA_HOME', ['.local', 'share']), APP_DIR);
+
+export const hostStateDirOf = (
+  env: Env = process.env,
+  home: string = homedir(),
+): string =>
+  join(xdgDirOf(env, home, 'XDG_STATE_HOME', ['.local', 'state']), APP_DIR);

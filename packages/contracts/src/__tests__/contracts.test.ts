@@ -481,7 +481,8 @@ describe('snapshot contract', () => {
       unchanged: false,
       seq: 6,
       health: {
-        repoRoot: '/repo',
+        host: 'test-host',
+        projectsCount: 1,
         pid: 123,
         eventSeq: 6,
         desired: 1,

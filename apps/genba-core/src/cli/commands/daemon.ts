@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError, manifestOf, onSignalOf, repoRootOf } from '../context.ts';
-import { ensureDaemon, findDaemon, requireDaemon } from '../daemon-link.ts';
+import {
+  ensureDaemon,
+  findDaemon,
+  requireDaemon,
+  resolveProjectOf,
+} from '../daemon-link.ts';
 
 const STOP_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
@@ -75,13 +80,17 @@ export const runStop = async (deps: CliDeps): Promise<number> => {
 
 export const runWatch = async (
   deps: CliDeps,
-  { json }: { json: boolean },
+  { json, project }: { json: boolean; project?: string },
 ): Promise<number> => {
   const { api } = await requireDaemon(deps);
+  const projectId =
+    project !== undefined
+      ? (await resolveProjectOf(deps, api, project)).id
+      : undefined;
   const stop = new AbortController();
   const off = onSignalOf(deps, 'SIGINT', () => stop.abort());
   try {
-    for await (const frame of api.events.stream(stop.signal)) {
+    for await (const frame of api.events.stream(stop.signal, { projectId })) {
       const event = eventSchema.parse(frame.data);
       deps.out(
         json

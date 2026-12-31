@@ -23,6 +23,7 @@ import {
 } from '@repo/line/runtime-paths';
 import type { CliDeps } from '../context.ts';
 import { CliError, repoRootOf } from '../context.ts';
+import { findDaemon, resolveProjectOf } from '../daemon-link.ts';
 
 // Only CLIs whose read mode restricts something can run the planner, doctor, and mechanic.
 const RUNNER_PREFERENCE = ['claude', 'codex', 'cursor', 'copilot'];
@@ -133,6 +134,10 @@ export const runInit = async (
   }
   await deps.git.excludeLocally(root, `${DATA_DIR}/`);
   await deps.git.excludeLocally(root, `${WORKTREES_DIR}/`);
+  const daemon = await findDaemon(deps);
+  if (daemon !== null) {
+    await resolveProjectOf(deps, daemon.api);
+  }
   deps.out(
     [
       `wrote ${MANIFEST_PATH}`,

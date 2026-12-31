@@ -24,7 +24,12 @@ import {
   readStdinOf,
   repoRootOf,
 } from '../context.ts';
-import { ensureDaemon, findDaemon, requireDaemon } from '../daemon-link.ts';
+import {
+  ensureDaemon,
+  findDaemon,
+  requireDaemon,
+  resolveProjectOf,
+} from '../daemon-link.ts';
 import { listLineNames } from '../fs.ts';
 import { table } from '../output.ts';
 import { allOrders, orderDetailOf } from '../services/factory-queries.ts';
@@ -58,6 +63,7 @@ const EDITABLE_STATUSES = new Set(['queued', 'blocked']);
 
 export type QueueOptions = {
   json: boolean;
+  project?: string;
   since?: string;
   until?: string;
   limit?: string;
@@ -250,10 +256,12 @@ export const runImport = async (
     issueNumbers,
   );
   const { api } = await ensureDaemon(deps);
+  const project = await resolveProjectOf(deps, api);
   let outcome: Awaited<ReturnType<typeof syncFetchedIssueOrders>>;
   try {
     outcome = await syncFetchedIssueOrders({
       api,
+      projectId: project.id,
       defaultLine: manifest.defaults.line,
       rawIssues,
       isFullSync,
@@ -795,12 +803,17 @@ export const runQueue = async (
   const since =
     options.since ??
     (all || options.until !== undefined ? undefined : DEFAULT_QUEUE_SINCE);
-  const filters =
-    since === undefined && options.until === undefined
-      ? undefined
-      : { since, until: options.until };
   const { api, health } = await requireDaemon(deps);
-  const orders = selectQueueOrders(await allOrders(api, filters), limit);
+  const projectId = all
+    ? undefined
+    : (await resolveProjectOf(deps, api, options.project)).id;
+  const queryFilters =
+    projectId === undefined &&
+    since === undefined &&
+    options.until === undefined
+      ? undefined
+      : { projectId, since, until: options.until };
+  const orders = selectQueueOrders(await allOrders(api, queryFilters), limit);
   if (options.json) {
     deps.out(
       JSON.stringify(
@@ -882,9 +895,10 @@ export const submitAndFollowOrder = async (
   deps: CliDeps,
   order: ParsedOrder,
   runOptions?: OrderRunOptions,
+  projectId?: string,
 ): Promise<number> => {
   const { api, health } = await ensureDaemon(deps);
-  await submitOrderBatch(api, [order], { runOptions });
+  await submitOrderBatch(api, [order], { projectId, runOptions });
   if (health.desired === 0) {
     await api.cells.scale({ count: 1 });
   }
@@ -929,7 +943,10 @@ export const runRun = async (
   const manifest = await manifestOf(deps, root);
   const issue = await deps.forgeOf(manifest).getIssue(root, issueNumber);
   const { api } = await ensureDaemon(deps);
-  const knownSlugsByIssue = knownByIssueOf(await allOrders(api));
+  const project = await resolveProjectOf(deps, api);
+  const knownSlugsByIssue = knownByIssueOf(
+    await allOrders(api, { projectId: project.id }),
+  );
   let order: ParsedIssueOrder;
   try {
     order = resolveIssueOrderRefs(
@@ -943,5 +960,6 @@ export const runRun = async (
     deps,
     order,
     options.noDeliver ? { deliver: false } : undefined,
+    project.id,
   );
 };

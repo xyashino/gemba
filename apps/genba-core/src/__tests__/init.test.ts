@@ -1,10 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGitAdapter, createRunnerCatalog } from '@repo/cell/probes';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
+import {
+  ADDR_FILE,
+  CLI_TOKEN_FILE,
+  daemonUrlOf,
+} from '@repo/line/runtime-paths';
+import { hostStateDirOf } from '@repo/line/state-dir';
 import { runInit } from '../cli/commands/init.ts';
 import type { CliDeps } from '../cli/context.ts';
 
@@ -113,6 +126,7 @@ const initRepo = async (installed: string[], hasHc = false) => {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -172,5 +186,77 @@ describe('init mechanic and operators', () => {
 
     expect(withHc.herdr).toBe('core');
     expect(withoutHc.herdr).toBe('core');
+  });
+
+  it('auto-registers the initialized repo when a host gc server is running', async () => {
+    const repo = realpathSync(gitRepo());
+    const stateHome = mkdtempSync(join(tmpdir(), 'gc-init-state-'));
+    tempDirs.push(stateHome);
+    vi.stubEnv('XDG_STATE_HOME', stateHome);
+    const stateDir = hostStateDirOf();
+    mkdirSync(stateDir, { recursive: true });
+
+    const created: Array<Record<string, unknown>> = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/health') {
+          return Response.json({
+            code: 200,
+            host: 'test-host',
+            projectsCount: created.length,
+            pid: process.pid,
+            eventSeq: 0,
+            desired: 0,
+            crashLoop: false,
+            cells: [],
+          });
+        }
+        if (url.pathname === '/api/v1/projects' && request.method === 'GET') {
+          return Response.json({ code: 200, items: [] });
+        }
+        if (url.pathname === '/api/v1/projects' && request.method === 'POST') {
+          const body = (await request.json()) as Record<string, unknown>;
+          created.push(body);
+          return Response.json(
+            {
+              code: 201,
+              project: {
+                id: 'proj-init',
+                name: body.name,
+                adapter: body.adapter,
+                rootPath: body.rootPath,
+                maxCells: body.maxCells,
+                configJson: null,
+                createdAt: '2026-12-30T00:00:00.000Z',
+                updatedAt: '2026-12-30T00:00:00.000Z',
+              },
+            },
+            { status: 201 },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    try {
+      writeFileSync(join(stateDir, CLI_TOKEN_FILE), 'tok');
+      writeFileSync(join(stateDir, ADDR_FILE), daemonUrlOf(server.port!));
+
+      await runInit(
+        { ...depsOf(repo, ['claude']), port: null },
+        { force: false },
+      );
+
+      expect(created).toHaveLength(1);
+      expect(created[0]).toMatchObject({
+        adapter: 'git-forge',
+        rootPath: repo,
+        maxCells: 1,
+      });
+    } finally {
+      await server.stop(true);
+    }
   });
 });

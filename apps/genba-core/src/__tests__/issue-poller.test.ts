@@ -1,32 +1,13 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Project } from '@repo/contracts/projects.contract';
 import { createCliFactoryClient } from '@repo/factory-client/cli-client';
 import type { ForgePort } from '@repo/cell/probes';
 import { parseRepoManifest } from '@repo/line/manifest';
 import { syncIssueOrders } from '../cli/services/issue-orders-sync.ts';
 import {
-  startDaemonIssuePoller,
+  pollRegisteredProjects,
   startIssuePoller,
 } from '../cli/services/issue-poller.ts';
-
-const tempDirs: string[] = [];
-
-const makeRepo = (pollIntervalSeconds: number): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'genba-poller-'));
-  tempDirs.push(dir);
-  mkdirSync(join(dir, '.genba'), { recursive: true });
-  writeFileSync(
-    join(dir, '.genba', 'config.json'),
-    JSON.stringify({
-      project: 'demo',
-      git: { provider: 'github' },
-      orders: { label: 'genba:order', pollIntervalSeconds },
-    }),
-  );
-  return dir;
-};
 
 const makeManifest = (pollIntervalSeconds = 0) =>
   parseRepoManifest({
@@ -35,18 +16,27 @@ const makeManifest = (pollIntervalSeconds = 0) =>
     orders: { label: 'genba:order', pollIntervalSeconds },
   });
 
+const makeProject = (
+  id: string,
+  name: string,
+  rootPath: string,
+  adapter: Project['adapter'] = 'git-forge',
+): Project => ({
+  id,
+  name,
+  adapter,
+  rootPath,
+  maxCells: 1,
+  configJson: null,
+  createdAt: '2026-12-30T00:00:00.000Z',
+  updatedAt: '2026-12-30T00:00:00.000Z',
+});
+
 const flushMicrotasks = async () => {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
 };
-
-afterEach(() => {
-  vi.useRealTimers();
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
-});
 
 describe('startIssuePoller', () => {
   it('stays disabled when pollIntervalSeconds is 0', async () => {
@@ -58,6 +48,7 @@ describe('startIssuePoller', () => {
     stop();
 
     expect(sync).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it('skips overlapping ticks while a poll is still in flight', async () => {
@@ -87,6 +78,7 @@ describe('startIssuePoller', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(sync).toHaveBeenCalledTimes(2);
     stop();
+    vi.useRealTimers();
   });
 
   it('logs a warning on poll failure and retries on the next interval', async () => {
@@ -107,6 +99,7 @@ describe('startIssuePoller', () => {
     await flushMicrotasks();
     expect(sync).toHaveBeenCalledTimes(2);
     stop();
+    vi.useRealTimers();
   });
 
   it('stops polling cleanly after shutdown', async () => {
@@ -120,28 +113,67 @@ describe('startIssuePoller', () => {
     stop();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(sync).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });
 
-describe('startDaemonIssuePoller', () => {
-  it('returns a noop stop function when manifest pollIntervalSeconds is 0', () => {
-    const repoRoot = makeRepo(0);
-    const warn = vi.fn();
-
-    const stop = startDaemonIssuePoller({
-      repoRoot,
-      daemonUrl: 'http://127.0.0.1:7072',
-      cliToken: 'token',
-      warn,
+describe('pollRegisteredProjects', () => {
+  it('polls git-forge projects with positive interval and isolates failures per project', async () => {
+    const projects = [
+      makeProject('p1', 'broken', '/repos/broken', 'git-forge'),
+      makeProject('p2', 'healthy', '/repos/healthy', 'git-forge'),
+      makeProject('p3', 'dir-proj', '/repos/dir', 'dir'),
+      makeProject('p4', 'disabled', '/repos/disabled', 'git-forge'),
+    ];
+    const api = createCliFactoryClient({
+      url: 'http://127.0.0.1:7072',
+      token: 'tok',
+      fetch: async () =>
+        new Response(JSON.stringify({ code: 200, items: projects }), {
+          status: 200,
+        }),
     });
-    stop();
+    const lastPolledAt = new Map<string, number>();
+    const warn = vi.fn();
+    const synced: string[] = [];
+    const now = () => 100_000;
 
-    expect(warn).not.toHaveBeenCalled();
+    await pollRegisteredProjects({
+      api,
+      lastPolledAt,
+      now,
+      warn,
+      readManifest: (rootPath) =>
+        rootPath === '/repos/disabled' ? makeManifest(0) : makeManifest(30),
+      syncProject: async (project) => {
+        if (project.id === 'p1') throw new Error('forge down');
+        synced.push(project.id);
+      },
+    });
+
+    expect(synced).toEqual(['p2']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('broken');
+    expect(warn.mock.calls[0]?.[0]).toContain('forge down');
+
+    await pollRegisteredProjects({
+      api,
+      lastPolledAt,
+      now: () => 110_000,
+      warn,
+      readManifest: (rootPath) =>
+        rootPath === '/repos/disabled' ? makeManifest(0) : makeManifest(30),
+      syncProject: async (project) => {
+        synced.push(project.id);
+      },
+    });
+
+    expect(synced).toEqual(['p2']);
   });
 });
 
 describe('syncIssueOrders', () => {
-  it('syncs open labeled issues, resolves issue refs, and sends activeIssueNumbers', async () => {
+  it('syncs open labeled issues, resolves issue refs, and sends projectId and activeIssueNumbers', async () => {
     const posted: unknown[] = [];
     const listIssues = vi.fn<ForgePort['listIssues']>(async () => [
       {
@@ -199,6 +231,7 @@ describe('syncIssueOrders', () => {
 
     const result = await syncIssueOrders({
       repoRoot: '/repo',
+      projectId: 'proj-1',
       manifest: makeManifest(30),
       forge: { listIssues, getIssue },
       api,
@@ -217,6 +250,7 @@ describe('syncIssueOrders', () => {
     });
     expect(posted).toEqual([
       {
+        projectId: 'proj-1',
         orders: [
           expect.objectContaining({
             slug: 'first-order',

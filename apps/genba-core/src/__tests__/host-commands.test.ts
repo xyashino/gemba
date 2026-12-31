@@ -1,0 +1,490 @@
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Project } from '@repo/contracts/projects.contract';
+import { createGitAdapter } from '@repo/cell/probes';
+import { createProcessAdapter } from '@repo/os-kit/process/spawn';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runCellList, runCellScale } from '../cli/commands/cells.ts';
+import { runImport, runRun } from '../cli/commands/orders.ts';
+import {
+  runProjectAdd,
+  runProjectList,
+  runProjectRm,
+} from '../cli/commands/projects.ts';
+import {
+  runServerStart,
+  runServerStatus,
+  runServerStop,
+} from '../cli/commands/server.ts';
+import type { CliDeps } from '../cli/context.ts';
+import { CliError } from '../cli/context.ts';
+import { EXIT } from '../domain/exit-codes.ts';
+
+const projectFixture: Project = {
+  id: 'proj-alpha',
+  name: 'alpha',
+  adapter: 'git-forge',
+  rootPath: '/tmp/alpha',
+  maxCells: 2,
+  configJson: null,
+  createdAt: '2026-12-30T00:00:00.000Z',
+  updatedAt: '2026-12-30T00:00:00.000Z',
+};
+
+const state = vi.hoisted(() => ({
+  running: true,
+  desired: 1,
+  projects: [] as Project[],
+  cells: [] as Array<{
+    cellId: string;
+    state: string;
+    pid: number;
+    jobId: string | null;
+    startedAt: string;
+  }>,
+  calls: [] as Array<{ op: string; args: unknown }>,
+  ensurePort: undefined as number | undefined,
+  aliveAfterShutdown: false,
+}));
+
+vi.mock('../cli/daemon-link.ts', () => {
+  const api = {
+    shutdown: async () => {
+      state.calls.push({ op: 'shutdown', args: null });
+      return { code: 200 };
+    },
+    cells: {
+      scale: async (body: { count: number; force?: boolean }) => {
+        state.calls.push({ op: 'cells.scale', args: body });
+        state.desired = body.count;
+        return { code: 200, desired: body.count };
+      },
+    },
+    projects: {
+      create: async (body: {
+        name: string;
+        adapter: 'git-forge' | 'dir';
+        rootPath: string;
+        maxCells: number;
+      }) => {
+        state.calls.push({ op: 'projects.create', args: body });
+        const project: Project = {
+          id: `proj-${body.name}`,
+          name: body.name,
+          adapter: body.adapter,
+          rootPath: body.rootPath,
+          maxCells: body.maxCells,
+          configJson: null,
+          createdAt: '2026-12-30T00:00:00.000Z',
+          updatedAt: '2026-12-30T00:00:00.000Z',
+        };
+        state.projects.push(project);
+        return { code: 201, project };
+      },
+      list: async () => {
+        state.calls.push({ op: 'projects.list', args: null });
+        return { code: 200, items: state.projects };
+      },
+      delete: async (id: string, query?: { force?: boolean }) => {
+        state.calls.push({ op: 'projects.delete', args: { id, query } });
+        return { code: 200, deleted: true };
+      },
+    },
+    orders: {
+      list: async (query?: Record<string, unknown>) => {
+        state.calls.push({ op: 'orders.list', args: query });
+        return { code: 200, items: [], nextCursor: null };
+      },
+      import: async (body: Record<string, unknown>) => {
+        state.calls.push({ op: 'orders.import', args: body });
+        return {
+          code: 200,
+          imported: Array.isArray(body.orders) ? body.orders.length : 0,
+          updated: 0,
+          cancelled: 0,
+          skipped: 0,
+        };
+      },
+      get: async (slug: string) => {
+        state.calls.push({ op: 'orders.get', args: slug });
+        return {
+          code: 200,
+          order: {
+            id: `id-${slug}`,
+            projectId: 'proj-alpha',
+            slug,
+            title: slug,
+            body: 'body',
+            line: 'standard',
+            type: null,
+            priority: 'medium',
+            status: 'delivered',
+            parentSlug: null,
+            planId: null,
+            issueNumber: 12,
+            issueUrl: 'https://example.invalid/issues/12',
+            prUrl: 'https://example.invalid/pr/1',
+            prNumber: 1,
+            prOutcome: null,
+            createdAt: '2026-12-30T00:00:00.000Z',
+            updatedAt: '2026-12-30T00:00:00.000Z',
+            startedAt: null,
+            deliveredAt: null,
+            mergedAt: null,
+            runOptions: null,
+          },
+          waitingOn: null,
+          steps: [],
+          jobs: [],
+        };
+      },
+    },
+  };
+  const link = () => ({
+    api,
+    url: 'http://127.0.0.1:7072',
+    health: {
+      code: 200,
+      host: 'vps-1',
+      projectsCount: state.projects.length,
+      pid: 4242,
+      eventSeq: 7,
+      desired: state.desired,
+      crashLoop: false,
+      cells: state.cells,
+    },
+  });
+  return {
+    findDaemon: async () => (state.running ? link() : null),
+    requireDaemon: async () => {
+      if (!state.running) {
+        throw new Error('no gc server is running: run `gc server start`');
+      }
+      return link();
+    },
+    ensureDaemon: async (_deps: CliDeps, opts?: { port?: number }) => {
+      state.ensurePort = opts?.port;
+      state.running = true;
+      return link();
+    },
+    resolveProjectOf: async () => projectFixture,
+  };
+});
+
+const tempDirs: string[] = [];
+
+const makeRepo = (): string => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'gc-host-cmd-')));
+  tempDirs.push(repo);
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'pipe' });
+  mkdirSync(join(repo, '.genba'), { recursive: true });
+  writeFileSync(
+    join(repo, '.genba/config.json'),
+    JSON.stringify({
+      configVersion: 1,
+      project: 'alpha',
+      rules: './.agents/rules',
+      skills: './.agents/skills',
+      memory: { enabled: true, dir: '.genba/memory', autoUpdate: false },
+      herdr: 'core',
+      git: { provider: 'github', baseBranch: 'main' },
+      orders: { label: 'genba:order', pollIntervalSeconds: 0 },
+      defaults: { line: 'standard' },
+    }),
+  );
+  return repo;
+};
+
+const depsOf = (
+  cwd: string,
+  out: string[],
+  overrides: Partial<CliDeps> = {},
+): CliDeps => {
+  const processes = createProcessAdapter();
+  return {
+    cwd,
+    port: null,
+    selfCommand: ['gc'],
+    version: '1.0.0',
+    buildCommit: null,
+    sourceDir: null,
+    binaryPath: 'gc',
+    git: createGitAdapter(processes),
+    process: {
+      ...processes,
+      isAlive: () => state.aliveAfterShutdown,
+    },
+    catalog: {} as CliDeps['catalog'],
+    forgeOf: () => ({
+      checkAuth: async () => true,
+      publishPr: async () => {
+        throw new Error('unused');
+      },
+      upsertAndonIssue: async () => {
+        throw new Error('unused');
+      },
+      listIssues: async () => [
+        {
+          number: 12,
+          title: 'Add health check',
+          url: 'https://example.invalid/issues/12',
+          body: '---\nslug: add-health-check\nline: standard\npriority: high\nstatus: queued\n---\n\nDetails',
+          state: 'open' as const,
+          labels: ['genba:order'],
+          updatedAt: '2026-12-30T00:00:00.000Z',
+        },
+      ],
+      getIssue: async () => ({
+        number: 12,
+        title: 'Add health check',
+        url: 'https://example.invalid/issues/12',
+        body: '---\nslug: add-health-check\nline: standard\npriority: high\nstatus: queued\n---\n\nDetails',
+        state: 'open' as const,
+        labels: ['genba:order'],
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      }),
+      createIssue: async () => {
+        throw new Error('unused');
+      },
+      commentIssue: async () => {
+        throw new Error('unused');
+      },
+      setIssueLabels: async () => {
+        throw new Error('unused');
+      },
+      getPrStatus: async () => {
+        throw new Error('unused');
+      },
+      getPrInfo: async () => {
+        throw new Error('unused');
+      },
+      getPrDetails: async () => {
+        throw new Error('unused');
+      },
+      mergePr: async () => {
+        throw new Error('unused');
+      },
+      getPrChecks: async () => [],
+    }),
+    out: (text) => out.push(text),
+    err: () => {},
+    ...overrides,
+  };
+};
+
+afterEach(() => {
+  state.running = true;
+  state.desired = 1;
+  state.projects = [];
+  state.cells = [];
+  state.calls = [];
+  state.ensurePort = undefined;
+  state.aliveAfterShutdown = false;
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe('gc server commands', () => {
+  it('starts the host server on requested port and scales requested cells', async () => {
+    const out: string[] = [];
+
+    const code = await runServerStart(depsOf(tmpdir(), out), {
+      port: '8123',
+      cells: '3',
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(state.ensurePort).toBe(8123);
+    expect(state.calls).toContainEqual({
+      op: 'cells.scale',
+      args: { count: 3 },
+    });
+    expect(out.join('\n')).toContain('with 3 cell(s)');
+  });
+
+  it('rejects invalid port or cell counts on server start', async () => {
+    await expect(
+      runServerStart(depsOf(tmpdir(), []), { port: '0' }),
+    ).rejects.toBeInstanceOf(CliError);
+    await expect(
+      runServerStart(depsOf(tmpdir(), []), { cells: '99' }),
+    ).rejects.toBeInstanceOf(CliError);
+  });
+
+  it('reports stopped and running host server status in json and text', async () => {
+    state.running = false;
+    const stoppedOut: string[] = [];
+    expect(
+      await runServerStatus(depsOf(tmpdir(), stoppedOut), { json: true }),
+    ).toBe(EXIT.ok);
+    expect(JSON.parse(stoppedOut.join('\n'))).toEqual({ status: 'stopped' });
+
+    state.running = true;
+    state.projects = [projectFixture];
+    const runningOut: string[] = [];
+    expect(
+      await runServerStatus(depsOf(tmpdir(), runningOut), { json: true }),
+    ).toBe(EXIT.ok);
+    expect(JSON.parse(runningOut.join('\n'))).toMatchObject({
+      status: 'running',
+      host: 'vps-1',
+      pid: 4242,
+      projectsCount: 1,
+    });
+  });
+
+  it('stops a running server and handles already-stopped cleanly', async () => {
+    state.running = false;
+    const stoppedOut: string[] = [];
+    expect(await runServerStop(depsOf(tmpdir(), stoppedOut))).toBe(EXIT.ok);
+    expect(stoppedOut.join('\n')).toContain('no gc server is running');
+
+    state.running = true;
+    const out: string[] = [];
+    expect(await runServerStop(depsOf(tmpdir(), out))).toBe(EXIT.ok);
+    expect(state.calls).toContainEqual({ op: 'shutdown', args: null });
+    expect(out.join('\n')).toContain('gc server stopped');
+  });
+});
+
+describe('gc project commands', () => {
+  it('adds, lists, and removes projects', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gc-proj-')));
+    tempDirs.push(dir);
+    const out: string[] = [];
+
+    expect(
+      await runProjectAdd(depsOf(tmpdir(), out), {
+        path: dir,
+        adapter: 'dir',
+        name: 'docs',
+        maxCells: '2',
+        json: true,
+      }),
+    ).toBe(EXIT.ok);
+    expect(JSON.parse(out.join('\n'))).toMatchObject({
+      name: 'docs',
+      adapter: 'dir',
+      rootPath: dir,
+      maxCells: 2,
+    });
+
+    const listOut: string[] = [];
+    expect(
+      await runProjectList(depsOf(tmpdir(), listOut), { json: true }),
+    ).toBe(EXIT.ok);
+    expect(JSON.parse(listOut.join('\n'))).toHaveLength(1);
+
+    const rmOut: string[] = [];
+    expect(
+      await runProjectRm(depsOf(tmpdir(), rmOut), 'proj-docs', {
+        force: true,
+        json: true,
+      }),
+    ).toBe(EXIT.ok);
+    expect(state.calls).toContainEqual({
+      op: 'projects.delete',
+      args: { id: 'proj-docs', query: { force: true } },
+    });
+  });
+
+  it('rejects invalid adapter, max-cells, or missing path', async () => {
+    await expect(
+      runProjectAdd(depsOf(tmpdir(), []), { adapter: 'bogus', json: false }),
+    ).rejects.toBeInstanceOf(CliError);
+    await expect(
+      runProjectAdd(depsOf(tmpdir(), []), {
+        path: tmpdir(),
+        maxCells: '0',
+        json: false,
+      }),
+    ).rejects.toBeInstanceOf(CliError);
+    await expect(
+      runProjectAdd(depsOf(tmpdir(), []), {
+        path: join(tmpdir(), 'does-not-exist-xyz'),
+        json: false,
+      }),
+    ).rejects.toBeInstanceOf(CliError);
+  });
+});
+
+describe('gc cell commands', () => {
+  it('lists active cells in json and text formats', async () => {
+    state.cells = [
+      {
+        cellId: 'cell-1',
+        state: 'busy',
+        pid: 123,
+        jobId: 'job-9',
+        startedAt: '2026-12-30T00:00:00.000Z',
+      },
+    ];
+    const jsonOut: string[] = [];
+    expect(await runCellList(depsOf(tmpdir(), jsonOut), { json: true })).toBe(
+      EXIT.ok,
+    );
+    expect(JSON.parse(jsonOut.join('\n'))).toMatchObject({
+      desired: 1,
+      crashLoop: false,
+      cells: [{ cellId: 'cell-1', jobId: 'job-9' }],
+    });
+
+    const textOut: string[] = [];
+    expect(await runCellList(depsOf(tmpdir(), textOut), { json: false })).toBe(
+      EXIT.ok,
+    );
+    expect(textOut.join('\n')).toContain('cell-1');
+  });
+
+  it('scales cells with optional force flag and rejects invalid counts', async () => {
+    const out: string[] = [];
+    expect(
+      await runCellScale(depsOf(tmpdir(), out), '2', { force: true }),
+    ).toBe(EXIT.ok);
+    expect(state.calls).toContainEqual({
+      op: 'cells.scale',
+      args: { count: 2, force: true },
+    });
+
+    await expect(
+      runCellScale(depsOf(tmpdir(), []), 'nope'),
+    ).rejects.toBeInstanceOf(CliError);
+  });
+});
+
+describe('order projectId forwarding', () => {
+  it('forwards resolved projectId on gc order import', async () => {
+    const repo = makeRepo();
+    const out: string[] = [];
+
+    const code = await runImport(depsOf(repo, out), [], { json: true });
+
+    expect(code).toBe(EXIT.ok);
+    expect(state.calls).toContainEqual({
+      op: 'orders.list',
+      args: { limit: 100, cursor: '0', projectId: 'proj-alpha' },
+    });
+    const importCall = state.calls.find((call) => call.op === 'orders.import');
+    expect(importCall?.args).toMatchObject({ projectId: 'proj-alpha' });
+  });
+
+  it('forwards resolved projectId on gc order run', async () => {
+    const repo = makeRepo();
+    const out: string[] = [];
+
+    const code = await runRun(depsOf(repo, out), '#12', { noDeliver: true });
+
+    expect(code).toBe(EXIT.ok);
+    const importCall = state.calls.find((call) => call.op === 'orders.import');
+    expect(importCall?.args).toMatchObject({ projectId: 'proj-alpha' });
+  });
+});

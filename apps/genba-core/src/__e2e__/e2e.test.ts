@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -19,7 +18,7 @@ import type { FakeForgeState } from '@repo/cell/__tests__/support/forge-state';
 import { HC_STATE_ENV } from '@repo/cell/__tests__/support/fake-hc';
 import { installStub, tempDir } from '@repo/cell/__tests__/support/stub-bin';
 import { CLI_TOKEN_FILE, DATA_DIR } from '@repo/line/runtime-paths';
-import { stateDirOf } from '@repo/line/state-dir';
+import { hostDataDirOf, hostStateDirOf } from '@repo/line/state-dir';
 
 const ENTRY = fileURLToPath(new URL('../bin.ts', import.meta.url));
 const AGENT_LOG_ENV = 'FAKE_AGENT_LOG';
@@ -193,7 +192,8 @@ describe('standalone genba on a fresh non-Bun repo', () => {
     env = {
       ...process.env,
       PATH: [...stubs, process.env[PATH_ENV]].join(delimiter),
-      GENBA_PORT: String(await freePort()),
+      GC_PORT: String(await freePort()),
+      XDG_DATA_HOME: runtime,
       XDG_STATE_HOME: runtime,
       [FORGE_STATE_ENV]: forgeState,
       [HC_STATE_ENV]: hcState,
@@ -673,10 +673,10 @@ describe('standalone genba on a fresh non-Bun repo', () => {
   );
 
   it('refuses web pages and callers without the token', async () => {
-    const url = `http://127.0.0.1:${env['GENBA_PORT']}/api/v1/health`;
+    const url = `http://127.0.0.1:${env['GC_PORT']}/api/v1/health`;
     expect(existsSync(join(repo, DATA_DIR, CLI_TOKEN_FILE))).toBe(false);
     const token = readFileSync(
-      join(stateDirOf(realpathSync(repo), env), CLI_TOKEN_FILE),
+      join(hostStateDirOf(env), CLI_TOKEN_FILE),
       'utf8',
     );
     const authorization = `Bearer ${token}`;
@@ -1132,8 +1132,8 @@ describe('standalone genba on a fresh non-Bun repo', () => {
           // A directory has no text of its own.
         }
       }
-      for (const name of ['genba.db', 'genba.db-wal']) {
-        const path = join(repo, '.genba-local', name);
+      for (const name of ['factory.db', 'factory.db-wal']) {
+        const path = join(hostDataDirOf(env), name);
         if (existsSync(path)) recorded.push(readFileSync(path, 'latin1'));
       }
       for (const text of recorded) {

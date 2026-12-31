@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { INCIDENT_RESOLUTIONS } from '@repo/contracts/enums';
+import { runCellList, runCellScale } from './commands/cells.ts';
 import { runChecks } from './commands/checks.ts';
 import { runClean } from './commands/clean.ts';
 import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
@@ -18,6 +19,16 @@ import {
   runRun,
 } from './commands/orders.ts';
 import { runPrMerge, runPrView } from './commands/pr.ts';
+import {
+  runProjectAdd,
+  runProjectList,
+  runProjectRm,
+} from './commands/projects.ts';
+import {
+  runServerStart,
+  runServerStatus,
+  runServerStop,
+} from './commands/server.ts';
 import { runStats } from './commands/stats.ts';
 import { runSync } from './commands/sync.ts';
 import {
@@ -35,26 +46,41 @@ import { CliError } from './context.ts';
 export const USAGE = `usage: gc <command>
   --version, -v                print the CLI version and build commit
 
+Server / Projects / Cells:
+  server start [--cells <n>] [--port <n>]
+                               start the host gc server
+  server stop                  stop cells and the host gc server
+  server status [--json]       report host gc server status
+  project add [<path>] [--adapter git-forge|dir] [--name <id>] [--max-cells <n>] [--json]
+                               register a project on the host gc server
+  project ls [--json]          list registered projects
+  project rm <id> [--force] [--json]
+                               unregister a project
+  cell ls [--json]             list active cells on the host gc server
+  cell scale <cells> [--force] change the number of cells (--force kills running cells)
+
 Lifecycle:
   init [--force]               detect the repo and write .genba/config.json
   doctor [--test-pr] [--fix] [--dry-run] [--json]
-                               check config, runners, forge login, daemon
-  start [cells]                start the daemon with N cells
-  stop                         stop cells and the daemon
+                               check config, runners, forge login, server
+  start [cells]                start the server with N cells
+  stop                         stop cells and the server
   scale <cells> [--force]      change the number of cells (--force kills running cells)
-  stats [--json] [--line <name>] [--since <iso|duration>]
+  stats [--project <id>] [--json] [--line <name>] [--since <iso|duration>]
                                aggregate job cost, token, duration, and retry stats
-  watch [--json]               stream daemon events
-  watch --full [--clear] [--cell <name>] [--order <slug>]
+  watch [--project <id>] [--json]
+                               stream server events
+  watch --full [--project <id>] [--clear] [--cell <name>] [--order <slug>]
                                Cell history in detail, then live
-  clean [--dry-run] [--json]   remove closed runs and worktrees and branches of
+  clean [--project <id>] [--dry-run] [--json]
+                               remove closed runs and worktrees and branches of
                                closed or merged orders
   update [--check] [--json] [--repo <path>] [--force] [--no-restart]
                                update from GitHub Releases or a local Genba checkout,
-                               restart an idle daemon (--force: also a busy one)
+                               restart an idle server (--force: also a busy one)
 
 Orders:
-  order list [--since <iso|duration>] [--until <iso|duration>] [--limit <n>] [--all] [--json]
+  order ls|list [--project <id>] [--since <iso|duration>] [--until <iso|duration>] [--limit <n>] [--all] [--json]
                                list recent orders (default: last 7d, limit 5)
   order show <slug> [--json]   show one order
   order inbox [--json]         list open order issues against daemon queue and lines
@@ -69,8 +95,9 @@ Orders:
   order cancel <slug>          cancel an order
 
 PRs:
-  pr view <slug> [--json]      show PR details, CI checks and evidence files
-  pr merge <slug> [--method squash|rebase|merge] [--no-delete-branch] [--json]
+  pr view <slug> [--project <id>] [--json]
+                               show PR details, CI checks and evidence files
+  pr merge <slug> [--project <id>] [--method squash|rebase|merge] [--no-delete-branch] [--json]
                                merge a delivered PR and sync Factory state
   pr checks [--json]           CI result of each delivered PR
   pr sync [--json]             record merged or closed PRs of delivered orders
@@ -78,17 +105,17 @@ PRs:
                                rebase conflicting or behind delivered PRs
 
 Incidents:
-  incident list [--all] [--json]
+  incident ls|list [--project <id>] [--all] [--json]
                                list open incidents
   incident resolve <id> <resolution> [--step <station>] [--diagnosis <text>]
                                resolution: ${INCIDENT_RESOLUTIONS.join('|')}
 
 Tunnel / Memory:
-  tunnel connect [--ssh <target>] [--cwd <path>] [--idle-ms <ms>] [--json]
-                               open or reuse a local/SSH loopback tunnel
-  tunnel status [--ssh <target>] [--cwd <path>] [--idle-ms <ms>] [--json]
+  tunnel connect [--ssh <target>] [--idle-ms <ms>] [--json]
+                               open or reuse a host/SSH loopback tunnel
+  tunnel status [--ssh <target>] [--idle-ms <ms>] [--json]
                                report cached tunnel state without spawning SSH
-  tunnel disconnect [--ssh <target>] [--cwd <path>] [--json]
+  tunnel disconnect [--ssh <target>] [--json]
                                close a cached SSH tunnel and remove its entry
   memory consolidate [--line <name>] [--base <ref>] [--dry-run] [--no-pr] [--json]
                                consolidate notes and decisions into knowledge/`;
@@ -128,6 +155,92 @@ const stringOpt = (value: unknown): string | undefined =>
   typeof value === 'string' ? value : undefined;
 
 const commandsList = (): readonly CommandEntry[] => [
+  defineCommand(
+    ['server', 'start'],
+    {
+      cells: { type: 'string' },
+      port: { type: 'string' },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runServerStart(deps, {
+            cells: stringOpt(values.cells),
+            port: stringOpt(values.port),
+          })
+        : null,
+  ),
+  defineCommand(['server', 'stop'], {}, (deps, { positionals }) =>
+    positionals.length === 0 ? runServerStop(deps) : null,
+  ),
+  defineCommand(
+    ['server', 'status'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runServerStatus(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['project', 'add'],
+    {
+      adapter: { type: 'string' },
+      name: { type: 'string' },
+      'max-cells': { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length <= 1
+        ? runProjectAdd(deps, {
+            path: positionals[0],
+            adapter: stringOpt(values.adapter),
+            name: stringOpt(values.name),
+            maxCells: stringOpt(values['max-cells']),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['project', 'ls'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runProjectList(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['project', 'rm'],
+    {
+      force: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) => {
+      const [id] = positionals;
+      return positionals.length === 1 && id !== undefined
+        ? runProjectRm(deps, id, {
+            force: Boolean(values.force),
+            json: Boolean(values.json),
+          })
+        : null;
+    },
+  ),
+  defineCommand(
+    ['cell', 'ls'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runCellList(deps, { json: Boolean(values.json) })
+        : null,
+  ),
+  defineCommand(
+    ['cell', 'scale'],
+    { force: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) => {
+      const [count] = positionals;
+      return positionals.length === 1 && count !== undefined
+        ? runCellScale(deps, count, { force: Boolean(values.force) })
+        : null;
+    },
+  ),
   defineCommand(
     ['init'],
     { force: { type: 'boolean', default: false } },
@@ -188,6 +301,7 @@ const commandsList = (): readonly CommandEntry[] => [
     ['stats'],
     {
       json: { type: 'boolean', default: false },
+      project: { type: 'string', short: 'p' },
       line: { type: 'string' },
       since: { type: 'string' },
     },
@@ -195,6 +309,7 @@ const commandsList = (): readonly CommandEntry[] => [
       positionals.length === 0
         ? runStats(deps, {
             json: Boolean(values.json),
+            project: stringOpt(values.project),
             line: stringOpt(values.line),
             since: stringOpt(values.since),
           })
@@ -204,6 +319,7 @@ const commandsList = (): readonly CommandEntry[] => [
     ['watch'],
     {
       json: { type: 'boolean', default: false },
+      project: { type: 'string', short: 'p' },
       full: { type: 'boolean', default: false },
       clear: { type: 'boolean', default: false },
       cell: { type: 'string' },
@@ -220,25 +336,33 @@ const commandsList = (): readonly CommandEntry[] => [
                 cell: stringOpt(values.cell),
                 order: stringOpt(values.order),
               },
-              { clear: Boolean(values.clear) },
+              {
+                clear: Boolean(values.clear),
+                project: stringOpt(values.project),
+              },
             );
       }
       return values.cell === undefined &&
         values.order === undefined &&
         !values.clear
-        ? runWatch(deps, { json: Boolean(values.json) })
+        ? runWatch(deps, {
+            json: Boolean(values.json),
+            project: stringOpt(values.project),
+          })
         : null;
     },
   ),
   defineCommand(
     ['clean'],
     {
+      project: { type: 'string', short: 'p' },
       'dry-run': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
     },
     (deps, { values, positionals }) =>
       positionals.length === 0
         ? runClean(deps, {
+            project: stringOpt(values.project),
             dryRun: Boolean(values['dry-run']),
             json: Boolean(values.json),
           })
@@ -265,9 +389,10 @@ const commandsList = (): readonly CommandEntry[] => [
         : null,
   ),
   defineCommand(
-    ['order', 'list'],
+    ['order', 'ls'],
     {
       json: { type: 'boolean', default: false },
+      project: { type: 'string', short: 'p' },
       since: { type: 'string' },
       until: { type: 'string' },
       limit: { type: 'string' },
@@ -277,6 +402,29 @@ const commandsList = (): readonly CommandEntry[] => [
       positionals.length === 0
         ? runQueue(deps, {
             json: Boolean(values.json),
+            project: stringOpt(values.project),
+            since: stringOpt(values.since),
+            until: stringOpt(values.until),
+            limit: stringOpt(values.limit),
+            all: Boolean(values.all),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['order', 'list'],
+    {
+      json: { type: 'boolean', default: false },
+      project: { type: 'string', short: 'p' },
+      since: { type: 'string' },
+      until: { type: 'string' },
+      limit: { type: 'string' },
+      all: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runQueue(deps, {
+            json: Boolean(values.json),
+            project: stringOpt(values.project),
             since: stringOpt(values.since),
             until: stringOpt(values.until),
             limit: stringOpt(values.limit),
@@ -372,17 +520,24 @@ const commandsList = (): readonly CommandEntry[] => [
   }),
   defineCommand(
     ['pr', 'view'],
-    { json: { type: 'boolean', default: false } },
+    {
+      project: { type: 'string', short: 'p' },
+      json: { type: 'boolean', default: false },
+    },
     (deps, { values, positionals }) => {
       const [slug] = positionals;
       return positionals.length === 1 && slug !== undefined
-        ? runPrView(deps, slug, { json: Boolean(values.json) })
+        ? runPrView(deps, slug, {
+            json: Boolean(values.json),
+            project: stringOpt(values.project),
+          })
         : null;
     },
   ),
   defineCommand(
     ['pr', 'merge'],
     {
+      project: { type: 'string', short: 'p' },
       method: { type: 'string' },
       'no-delete-branch': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -391,6 +546,7 @@ const commandsList = (): readonly CommandEntry[] => [
       const [slug] = positionals;
       return positionals.length === 1 && slug !== undefined
         ? runPrMerge(deps, slug, {
+            project: stringOpt(values.project),
             method: stringOpt(values.method),
             deleteBranch: !values['no-delete-branch'],
             json: Boolean(values.json),
@@ -431,14 +587,32 @@ const commandsList = (): readonly CommandEntry[] => [
         : null,
   ),
   defineCommand(
-    ['incident', 'list'],
+    ['incident', 'ls'],
     {
+      project: { type: 'string', short: 'p' },
       all: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
     },
     (deps, { values, positionals }) =>
       positionals.length === 0
         ? runIncidentList(deps, {
+            project: stringOpt(values.project),
+            all: Boolean(values.all),
+            json: Boolean(values.json),
+          })
+        : null,
+  ),
+  defineCommand(
+    ['incident', 'list'],
+    {
+      project: { type: 'string', short: 'p' },
+      all: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
+    (deps, { values, positionals }) =>
+      positionals.length === 0
+        ? runIncidentList(deps, {
+            project: stringOpt(values.project),
             all: Boolean(values.all),
             json: Boolean(values.json),
           })
@@ -466,7 +640,6 @@ const commandsList = (): readonly CommandEntry[] => [
     ['tunnel', 'connect'],
     {
       ssh: { type: 'string' },
-      cwd: { type: 'string' },
       'idle-ms': { type: 'string' },
       json: { type: 'boolean', default: false },
     },
@@ -474,7 +647,6 @@ const commandsList = (): readonly CommandEntry[] => [
       positionals.length === 0
         ? runTunnelConnect(deps, {
             ssh: stringOpt(values.ssh),
-            cwd: stringOpt(values.cwd),
             idleMs: stringOpt(values['idle-ms']),
             json: Boolean(values.json),
           })
@@ -484,7 +656,6 @@ const commandsList = (): readonly CommandEntry[] => [
     ['tunnel', 'status'],
     {
       ssh: { type: 'string' },
-      cwd: { type: 'string' },
       'idle-ms': { type: 'string' },
       json: { type: 'boolean', default: false },
     },
@@ -492,7 +663,6 @@ const commandsList = (): readonly CommandEntry[] => [
       positionals.length === 0
         ? runTunnelStatus(deps, {
             ssh: stringOpt(values.ssh),
-            cwd: stringOpt(values.cwd),
             idleMs: stringOpt(values['idle-ms']),
             json: Boolean(values.json),
           })
@@ -502,14 +672,12 @@ const commandsList = (): readonly CommandEntry[] => [
     ['tunnel', 'disconnect'],
     {
       ssh: { type: 'string' },
-      cwd: { type: 'string' },
       json: { type: 'boolean', default: false },
     },
     (deps, { values, positionals }) =>
       positionals.length === 0
         ? runTunnelDisconnect(deps, {
             ssh: stringOpt(values.ssh),
-            cwd: stringOpt(values.cwd),
             json: Boolean(values.json),
           })
         : null,
