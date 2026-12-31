@@ -23,6 +23,8 @@ const BOOT_TIMEOUT_MS = 15_000;
 const POLL_MS = 100;
 const LOG_TAIL_CHARS = 2_000;
 const NAME_HASH_LENGTH = 6;
+const DAEMON_PID_FILE = 'daemon.pid';
+const DAEMON_MARKER = '__daemon';
 const NOT_IN_PROJECT_ERROR =
   'not inside a registered project; pass --project <id> or run gc project add';
 
@@ -47,8 +49,13 @@ export type EnsureDaemonOptions = {
 
 export class PortConflictError extends CliError {}
 
+export class DaemonAuthError extends CliError {}
+
 const portHint = (port: number): string =>
   `another process holds port ${port}: stop it, or set ${PORT_ENV}`;
+
+const tokenMismatchHint = (port: number, pid: number): string =>
+  `gc server (pid ${pid}) on port ${port} rejected cli-token: run \`gc stop\` to restart it`;
 
 const parseAddrTarget = (raw: string): DaemonTarget | null => {
   const trimmed = raw.trim();
@@ -73,14 +80,21 @@ const parseAddrTarget = (raw: string): DaemonTarget | null => {
   return { url: daemonUrlOf(port), port };
 };
 
-const targetOf = (deps: CliDeps): DaemonTarget | null => {
-  if (deps.port !== null) {
-    return { url: daemonUrlOf(deps.port), port: deps.port };
-  }
+const readAddrTarget = (): DaemonTarget | null => {
   const addrPath = join(hostStateDirOf(), ADDR_FILE);
   if (!existsSync(addrPath)) return null;
   return parseAddrTarget(readFileSync(addrPath, 'utf8'));
 };
+
+const targetOf = (deps: CliDeps): DaemonTarget | null => {
+  if (deps.port !== null) {
+    return { url: daemonUrlOf(deps.port), port: deps.port };
+  }
+  return readAddrTarget();
+};
+
+const targetsHostDaemon = (deps: CliDeps, port: number): boolean =>
+  deps.port === null || readAddrTarget()?.port === port;
 
 const uniqueProjectName = (
   root: string,
@@ -93,6 +107,21 @@ const uniqueProjectName = (
     .digest('hex')
     .slice(0, NAME_HASH_LENGTH);
   return `${base}-${suffix}`;
+};
+
+export const liveDaemonPidOf = async (
+  deps: CliDeps,
+): Promise<number | null> => {
+  if (deps.port !== null && readAddrTarget()?.port !== deps.port) return null;
+  const pidPath = join(hostDataDirOf(), DAEMON_PID_FILE);
+  if (!existsSync(pidPath)) return null;
+  const pid = Number(readFileSync(pidPath, 'utf8').trim());
+  if (!Number.isInteger(pid) || pid <= 0 || !deps.process.isAlive(pid)) {
+    return null;
+  }
+  const command = await deps.process.commandOf(pid);
+  if (command === null || !command.includes(DAEMON_MARKER)) return null;
+  return pid;
 };
 
 export const findDaemon = async (deps: CliDeps): Promise<DaemonLink | null> => {
@@ -109,7 +138,13 @@ export const findDaemon = async (deps: CliDeps): Promise<DaemonLink | null> => {
   } catch (error) {
     if (error instanceof ApiUnreachableError) return null;
     if (error instanceof ApiError && error.status === 401) {
-      throw new CliError(portHint(target.port));
+      if (targetsHostDaemon(deps, target.port)) {
+        const pid = await liveDaemonPidOf(deps);
+        if (pid !== null) {
+          throw new DaemonAuthError(tokenMismatchHint(target.port, pid));
+        }
+      }
+      throw new PortConflictError(portHint(target.port));
     }
     throw error;
   }

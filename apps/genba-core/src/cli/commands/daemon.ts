@@ -3,8 +3,10 @@ import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError, manifestOf, onSignalOf, repoRootOf } from '../context.ts';
 import {
+  DaemonAuthError,
   ensureDaemon,
   findDaemon,
+  liveDaemonPidOf,
   requireDaemon,
   resolveProjectOf,
 } from '../daemon-link.ts';
@@ -60,20 +62,43 @@ export const runScale = async (
   return EXIT.ok;
 };
 
-export const runStop = async (deps: CliDeps): Promise<number> => {
-  const link = await findDaemon(deps);
-  if (link === null) {
-    deps.out('no genba daemon is running');
-    return EXIT.ok;
-  }
-  await link.api.shutdown();
+const waitForExit = async (deps: CliDeps, pid: number): Promise<void> => {
   const deadline = Date.now() + STOP_TIMEOUT_MS;
-  while (deps.process.isAlive(link.health.pid)) {
+  while (deps.process.isAlive(pid)) {
     if (Date.now() > deadline) {
-      throw new CliError(`daemon ${link.health.pid} did not exit`);
+      throw new CliError(`daemon ${pid} did not exit`);
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
+};
+
+const stopByPid = async (deps: CliDeps): Promise<boolean> => {
+  const pid = await liveDaemonPidOf(deps);
+  if (pid === null) return false;
+  deps.process.terminate(pid);
+  await waitForExit(deps, pid);
+  return true;
+};
+
+export const runStop = async (deps: CliDeps): Promise<number> => {
+  let link;
+  try {
+    link = await findDaemon(deps);
+  } catch (error) {
+    if (error instanceof DaemonAuthError && (await stopByPid(deps))) {
+      deps.out('gc stopped');
+      return EXIT.ok;
+    }
+    throw error;
+  }
+  if (link === null) {
+    deps.out(
+      (await stopByPid(deps)) ? 'gc stopped' : 'no genba daemon is running',
+    );
+    return EXIT.ok;
+  }
+  await link.api.shutdown();
+  await waitForExit(deps, link.health.pid);
   deps.out('gc stopped');
   return EXIT.ok;
 };

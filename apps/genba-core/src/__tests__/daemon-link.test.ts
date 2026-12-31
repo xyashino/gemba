@@ -23,7 +23,10 @@ import {
 import { hostDataDirOf, hostStateDirOf } from '@repo/line/state-dir';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliDeps } from '../cli/context.ts';
+import { runStop } from '../cli/commands/daemon.ts';
 import {
+  DaemonAuthError,
+  PortConflictError,
   ensureDaemon,
   findDaemon,
   resolveProjectOf,
@@ -218,6 +221,86 @@ describe('daemon-link host discovery', () => {
     const link = await findDaemon(makeDeps(stateHome, { port: explicit.port }));
 
     expect(link?.url).toBe(explicit.url);
+  });
+
+  it('reports token mismatch when a live gc daemon rejects cli-token', async () => {
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
+    const dataDir = hostDataDirOf();
+    const { port, url } = startStubDaemon(0, 'server-secret-token');
+    writeFileSync(join(stateDir, CLI_TOKEN_FILE), 'poisoned-token');
+    writeFileSync(join(stateDir, ADDR_FILE), url);
+    writeFileSync(join(dataDir, 'daemon.pid'), '4242\n');
+
+    const deps = makeDeps(stateHome, {
+      process: {
+        ...createProcessAdapter(),
+        isAlive: (pid) => pid === 4242,
+        commandOf: async (pid) =>
+          pid === 4242 ? '/home/user/.local/bin/gc __daemon' : null,
+      },
+    });
+
+    await expect(findDaemon(deps)).rejects.toThrow(DaemonAuthError);
+    await expect(findDaemon(deps)).rejects.toThrow(
+      `gc server (pid 4242) on port ${port} rejected cli-token`,
+    );
+  });
+
+  it('reports port conflict when 401 comes from a non-daemon process', async () => {
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
+    const dataDir = hostDataDirOf();
+    const { port, url } = startStubDaemon(0, 'other-service-token');
+    writeFileSync(join(stateDir, CLI_TOKEN_FILE), TOKEN);
+    writeFileSync(join(stateDir, ADDR_FILE), url);
+    writeFileSync(join(dataDir, 'daemon.pid'), '5151\n');
+
+    const deps = makeDeps(stateHome, {
+      process: {
+        ...createProcessAdapter(),
+        isAlive: (pid) => pid === 5151,
+        commandOf: async () => '/usr/bin/nginx -g daemon off;',
+      },
+    });
+
+    await expect(findDaemon(deps)).rejects.toThrow(PortConflictError);
+    await expect(findDaemon(deps)).rejects.toThrow(
+      `another process holds port ${port}`,
+    );
+  });
+
+  it('stops a live gc daemon via daemon.pid when cli-token is mismatched', async () => {
+    const { stateHome } = setupHostDirs();
+    const stateDir = hostStateDirOf();
+    const dataDir = hostDataDirOf();
+    const { url } = startStubDaemon(0, 'server-secret-token');
+    writeFileSync(join(stateDir, CLI_TOKEN_FILE), 'poisoned-token');
+    writeFileSync(join(stateDir, ADDR_FILE), url);
+    writeFileSync(join(dataDir, 'daemon.pid'), '4242\n');
+
+    let alive = true;
+    const terminated: number[] = [];
+    const out: string[] = [];
+    const deps = makeDeps(stateHome, {
+      out: (line) => out.push(line),
+      process: {
+        ...createProcessAdapter(),
+        isAlive: (pid) => pid === 4242 && alive,
+        commandOf: async (pid) =>
+          pid === 4242 ? '/home/user/.local/bin/gc __daemon' : null,
+        terminate: (pid) => {
+          terminated.push(pid);
+          if (pid === 4242) alive = false;
+        },
+      },
+    });
+
+    const code = await runStop(deps);
+
+    expect(code).toBe(0);
+    expect(terminated).toEqual([4242]);
+    expect(out).toEqual(['gc stopped']);
   });
 });
 
