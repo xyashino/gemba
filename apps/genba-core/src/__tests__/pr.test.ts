@@ -14,6 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrCheck } from '@repo/cell/domain/ci';
 import type {
   ForgePort,
+  ForgePrSummary,
+  ListPrsOptions,
+  PrCloseOptions,
   PrDetails,
   PrMergeOptions,
 } from '@repo/cell/ports/forge.port';
@@ -43,13 +46,33 @@ type MergeCall = {
   options?: PrMergeOptions;
 };
 
-const makeRepo = (): string => {
+type ListPrsCall = {
+  cwd: string;
+  options?: ListPrsOptions;
+};
+
+type ClosePrCall = {
+  cwd: string;
+  prNumber: number;
+  options?: PrCloseOptions;
+};
+
+type DraftPrCall = {
+  cwd: string;
+  prNumber: number;
+  isDraft: boolean;
+};
+
+const makeRepo = (baseBranch?: string): string => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genba-pr-')));
   tempDirs.push(dir);
   mkdirSync(join(dir, '.genba'), { recursive: true });
   writeFileSync(
     join(dir, '.genba/config.json'),
-    JSON.stringify({ project: 'demo' }),
+    JSON.stringify({
+      project: 'demo',
+      ...(baseBranch === undefined ? {} : { git: { baseBranch } }),
+    }),
   );
   vi.stubEnv('XDG_STATE_HOME', join(dir, '.state'));
   mkdirSync(hostStateDirOf(), { recursive: true });
@@ -89,6 +112,21 @@ const orderOf = (
   deliveredAt: null,
   mergedAt: null,
   runOptions: null,
+});
+
+const prSummaryOf = (
+  overrides: Partial<ForgePrSummary> = {},
+): ForgePrSummary => ({
+  number: 42,
+  url: 'https://github.com/org/repo/pull/42',
+  title: 'feat(cli): add pr commands',
+  state: 'open',
+  isDraft: false,
+  mergeable: 'mergeable',
+  headBranch: 'feat/pr-commands',
+  baseBranch: 'main',
+  updatedAt: '2026-12-31T10:00:00.000Z',
+  ...overrides,
 });
 
 const prDetailsOf = (overrides: Partial<PrDetails> = {}): PrDetails => ({
@@ -148,6 +186,16 @@ const startDaemon = async (
     if (path === '/api/v1/projects' && request.method === 'GET') {
       return reply(200, { code: 200, items: projects });
     }
+    if (
+      (path === '/api/v1/orders' || path.startsWith('/api/v1/orders?')) &&
+      request.method === 'GET'
+    ) {
+      return reply(200, {
+        code: 200,
+        items: orders.map((order) => ({ ...order, waitingOn: null })),
+        nextCursor: null,
+      });
+    }
     const orderMatch = /^\/api\/v1\/orders\/([^/]+)$/.exec(path);
     if (orderMatch !== null && request.method === 'GET') {
       const slug = decodeURIComponent(orderMatch[1]!);
@@ -195,8 +243,12 @@ const startDaemon = async (
 
 const forgeWith = (
   options: {
+    prs?: ForgePrSummary[];
     details?: PrDetails;
     checks?: PrCheck[] | Error;
+    listCalls?: ListPrsCall[];
+    closeCalls?: ClosePrCall[];
+    draftCalls?: DraftPrCall[];
     mergeCalls?: MergeCall[];
   } = {},
 ): ForgePort => ({
@@ -224,12 +276,15 @@ const forgeWith = (
   setIssueLabels: async () => {
     throw new Error('not used');
   },
-  listPrs: async () => [],
-  closePr: async () => {
-    throw new Error('not used');
+  listPrs: async (cwd, listOptions) => {
+    options.listCalls?.push({ cwd, options: listOptions });
+    return options.prs ?? [];
   },
-  setPrDraft: async () => {
-    throw new Error('not used');
+  closePr: async (cwd, prNumber, closeOptions) => {
+    options.closeCalls?.push({ cwd, prNumber, options: closeOptions });
+  },
+  setPrDraft: async (cwd, prNumber, isDraft) => {
+    options.draftCalls?.push({ cwd, prNumber, isDraft });
   },
   getPrStatus: async () => 'open',
   getPrInfo: async () => {
@@ -489,6 +544,295 @@ describe('genba pr view', () => {
     expect(err.join('\n')).toContain(
       'project docs uses adapter "dir"; PR commands require a git-forge project',
     );
+  });
+});
+
+describe('genba pr list', () => {
+  it('lists PRs enriched with matching order metadata using default base and state', async () => {
+    const repo = makeRepo('develop');
+    const { port } = await startDaemon(repo, {
+      orders: [orderOf('linked-pr', 'delivered', 42)],
+    });
+    const listCalls: ListPrsCall[] = [];
+    const prs = [
+      prSummaryOf({ number: 42, baseBranch: 'develop' }),
+      prSummaryOf({
+        number: 99,
+        title: 'external PR',
+        baseBranch: 'develop',
+        isDraft: true,
+      }),
+    ];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'list', '--json'],
+      depsOf(repo, port, forgeWith({ prs, listCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(err).toEqual([]);
+    expect(listCalls).toEqual([
+      { cwd: repo, options: { baseBranch: 'develop', state: 'open' } },
+    ]);
+    expect(JSON.parse(out[0]!)).toEqual([
+      {
+        ...prs[0],
+        orderSlug: 'linked-pr',
+        orderStatus: 'delivered',
+      },
+      {
+        ...prs[1],
+        orderSlug: null,
+        orderStatus: null,
+      },
+    ]);
+  });
+
+  it('forwards --base and --state filters and falls back when daemon is offline', async () => {
+    const repo = makeRepo();
+    const listCalls: ListPrsCall[] = [];
+    const prs = [
+      prSummaryOf({ number: 7, state: 'merged', baseBranch: 'rel' }),
+    ];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'list', '--base', 'rel', '--state', 'merged', '--json'],
+      depsOf(repo, 1, forgeWith({ prs, listCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(err).toEqual([]);
+    expect(listCalls).toEqual([
+      { cwd: repo, options: { baseBranch: 'rel', state: 'merged' } },
+    ]);
+    expect(JSON.parse(out[0]!)).toEqual([
+      {
+        ...prs[0],
+        orderSlug: null,
+        orderStatus: null,
+      },
+    ]);
+  });
+
+  it('prints empty message in human mode and [] in JSON mode', async () => {
+    const repo = makeRepo();
+    const outHuman: string[] = [];
+    const outJson: string[] = [];
+    const err: string[] = [];
+
+    const humanCode = await runCli(
+      ['pr', 'list'],
+      depsOf(repo, 1, forgeWith({ prs: [] }), outHuman, err),
+    );
+    const jsonCode = await runCli(
+      ['pr', 'list', '--json'],
+      depsOf(repo, 1, forgeWith({ prs: [] }), outJson, err),
+    );
+
+    expect(humanCode).toBe(EXIT.ok);
+    expect(jsonCode).toBe(EXIT.ok);
+    expect(outHuman).toEqual(['no PRs found']);
+    expect(JSON.parse(outJson[0]!)).toEqual([]);
+  });
+
+  it('rejects an invalid --state value before calling forge', async () => {
+    const repo = makeRepo();
+    const listCalls: ListPrsCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'list', '--state', 'pending'],
+      depsOf(repo, 1, forgeWith({ listCalls }), out, err),
+    );
+
+    expect(code).not.toBe(EXIT.ok);
+    expect(listCalls).toEqual([]);
+    expect(err.join('\n')).toContain('invalid --state value "pending"');
+  });
+});
+
+describe('genba pr view numeric target', () => {
+  it.each([['42'], ['#42']])(
+    'views PR %s directly without requiring the daemon',
+    async (ref) => {
+      const repo = makeRepo();
+      const out: string[] = [];
+      const err: string[] = [];
+
+      const code = await runCli(
+        ['pr', 'view', ref, '--json'],
+        depsOf(repo, 1, forgeWith(), out, err),
+      );
+
+      expect(code).toBe(EXIT.ok);
+      expect(err).toEqual([]);
+      expect(JSON.parse(out[0]!)).toEqual({
+        slug: null,
+        pr: prDetailsOf(),
+        checks: { state: 'passing', failed: [], error: null },
+        evidenceFiles: [],
+      });
+    },
+  );
+});
+
+describe('genba pr close', () => {
+  it('closes a delivered order PR with --reason and syncs Factory state', async () => {
+    const repo = makeRepo();
+    const { port, posted } = await startDaemon(repo, {
+      orders: [orderOf('done-pr', 'delivered', 42)],
+    });
+    const closeCalls: ClosePrCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'close', 'done-pr', '--reason', 'superseded', '--json'],
+      depsOf(repo, port, forgeWith({ closeCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(closeCalls).toEqual([
+      { cwd: repo, prNumber: 42, options: { comment: 'superseded' } },
+    ]);
+    expect(posted).toEqual([
+      { updates: [{ slug: 'done-pr', outcome: 'closed' }] },
+    ]);
+    expect(JSON.parse(out[0]!)).toEqual({
+      ref: 'done-pr',
+      prNumber: 42,
+      slug: 'done-pr',
+      reason: 'superseded',
+      updated: [{ slug: 'done-pr', status: 'closed' }],
+      skipped: [],
+    });
+  });
+
+  it('closes a non-delivered order PR remotely and skips syncPrs', async () => {
+    const repo = makeRepo();
+    const { port, posted } = await startDaemon(repo, {
+      orders: [orderOf('blocked-pr', 'blocked', 17)],
+    });
+    const closeCalls: ClosePrCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'close', 'blocked-pr', '--json'],
+      depsOf(repo, port, forgeWith({ closeCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(closeCalls).toEqual([
+      { cwd: repo, prNumber: 17, options: undefined },
+    ]);
+    expect(posted).toEqual([]);
+    expect(JSON.parse(out[0]!)).toEqual({
+      ref: 'blocked-pr',
+      prNumber: 17,
+      slug: 'blocked-pr',
+      reason: null,
+      updated: [],
+      skipped: ['blocked-pr'],
+    });
+  });
+
+  it('closes an external PR number without requiring the daemon', async () => {
+    const repo = makeRepo();
+    const closeCalls: ClosePrCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'close', '#88', '--json'],
+      depsOf(repo, 1, forgeWith({ closeCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(closeCalls).toEqual([
+      { cwd: repo, prNumber: 88, options: undefined },
+    ]);
+    expect(JSON.parse(out[0]!)).toEqual({
+      ref: '#88',
+      prNumber: 88,
+      slug: null,
+      reason: null,
+      updated: [],
+      skipped: [],
+    });
+  });
+
+  it('exits non-zero with gc pr sync hint when Factory sync fails after remote close', async () => {
+    const repo = makeRepo();
+    const { port } = await startDaemon(repo, {
+      orders: [orderOf('sync-fails', 'delivered', 42)],
+      syncStatus: 500,
+    });
+    const closeCalls: ClosePrCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'close', 'sync-fails'],
+      depsOf(repo, port, forgeWith({ closeCalls }), out, err),
+    );
+
+    expect(code).not.toBe(EXIT.ok);
+    expect(closeCalls).toHaveLength(1);
+    expect(err.join('\n')).toContain('PR #42 closed remotely');
+    expect(err.join('\n')).toContain('gc pr sync');
+  });
+});
+
+describe('genba pr draft', () => {
+  it('marks a PR as draft by default for an order slug', async () => {
+    const repo = makeRepo();
+    const { port } = await startDaemon(repo, {
+      orders: [orderOf('hold-pr', 'delivered', 42)],
+    });
+    const draftCalls: DraftPrCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'draft', 'hold-pr', '--json'],
+      depsOf(repo, port, forgeWith({ draftCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(draftCalls).toEqual([{ cwd: repo, prNumber: 42, isDraft: true }]);
+    expect(JSON.parse(out[0]!)).toEqual({
+      ref: 'hold-pr',
+      prNumber: 42,
+      slug: 'hold-pr',
+      isDraft: true,
+    });
+  });
+
+  it('marks a numeric PR ready when --ready is passed', async () => {
+    const repo = makeRepo();
+    const draftCalls: DraftPrCall[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+
+    const code = await runCli(
+      ['pr', 'draft', '#55', '--ready', '--json'],
+      depsOf(repo, 1, forgeWith({ draftCalls }), out, err),
+    );
+
+    expect(code).toBe(EXIT.ok);
+    expect(draftCalls).toEqual([{ cwd: repo, prNumber: 55, isDraft: false }]);
+    expect(JSON.parse(out[0]!)).toEqual({
+      ref: '#55',
+      prNumber: 55,
+      slug: null,
+      isDraft: false,
+    });
   });
 });
 
