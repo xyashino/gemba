@@ -1,11 +1,11 @@
-# Genba Agent Instructions
+# Gemba Agent Instructions
 
 This repo is a bun + turbo monorepo. Apps live in `apps/`, shared packages in `packages/`, and the rule generator in `packages/nitpick`.
 
 ## Shared standards
 
 - This file, the rules, skills and references listed below are the standards every role and interactive session follows.
-- Architecture and runtime import boundaries live in `.genba/memory/knowledge/architecture.md` and `.genba/memory/knowledge/boundaries.md` (enforced by Oxlint in `apps/genba-core/oxlint.config.ts` and `packages/factory/oxlint.config.ts`).
+- Architecture and runtime import boundaries live in `.genba/memory/knowledge/architecture.md` and `.genba/memory/knowledge/boundaries.md` (enforced by Oxlint in `apps/gemba-core/oxlint.config.ts` and `packages/factory/oxlint.config.ts`).
 - Proof of work follows {{ref:evidence}}.
 - Every completed change adds exactly one ADR entry in `.genba/memory/decisions/` ({{ref:decision-log}}).
 

@@ -10,7 +10,7 @@
 Wrap your existing AI CLIs into repeatable production lines that turn Issues into verified Pull/Merge Requests — single binary, zero server required on day 1.
 
 <p>
-  <a href="https://github.com/xyashino/genba/releases"><img src="https://img.shields.io/github/v/release/xyashino/genba?style=flat-square&color=C94130&labelColor=1C1714&label=release" alt="Latest Release" /></a>
+  <a href="https://github.com/xyashino/gemba/releases"><img src="https://img.shields.io/github/v/release/xyashino/gemba?style=flat-square&color=C94130&labelColor=1C1714&label=release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/binary-gc%20(Linux%20%7C%20macOS%20%7C%20Windows)-C9A45C?style=flat-square&labelColor=1C1714" alt="Single Binary" />
   <img src="https://img.shields.io/badge/forges-GitHub%20%7C%20GitLab-D9654B?style=flat-square&labelColor=1C1714" alt="GitHub & GitLab" />
   <img src="https://img.shields.io/badge/AI%20CLIs-6%20supported-8C9A6E?style=flat-square&labelColor=1C1714" alt="6 AI CLIs" />
@@ -78,7 +78,7 @@ flowchart LR
 | **AI CLI Runners** | `claude` · `antigravity` · `codex` · `copilot` · `cursor` · `opencode` |
 | **Git Forges** | GitHub (`gh`) · GitLab (`glab`) |
 | **Prebuilt Binaries** | Linux (`x64`, `arm64`) · macOS (`arm64`, `x64`) · Windows (`x64`) |
-| **Terminal Backend** | `herdr-core` (`hc`) + optional `genba-herdr` dashboard mod |
+| **Terminal Backend** | `herdr-core` (`hc`) + optional `gemba-herdr` dashboard mod |
 
 ---
 
@@ -91,13 +91,13 @@ flowchart LR
 **Linux & macOS:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.sh | sh
+curl -fsSL https://raw.githubusercontent.com/xyashino/gemba/main/scripts/install-release.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-release.ps1 | iex
+irm https://raw.githubusercontent.com/xyashino/gemba/main/scripts/install-release.ps1 | iex
 ```
 
 > [!NOTE]
@@ -107,7 +107,7 @@ irm https://raw.githubusercontent.com/xyashino/genba/main/scripts/install-releas
 <summary>Or build from source</summary>
 
 ```sh
-bun install && bun run build   # compiles apps/genba-core/dist/gc
+bun install && bun run build   # compiles apps/gemba-core/dist/gc
 node scripts/install.mjs       # installs to ~/.local/bin/gc
 ```
 
@@ -239,8 +239,8 @@ Gemba is a Bun + Turborepo monorepo.
 
 ### Apps
 
-- `apps/genba-core` — single compiled `gc` CLI binary (CLI, `operator` client, standalone runner, local Factory/Cell runtimes)
-- `apps/genba-herdr` — `herdr` dashboard mods and installer (`genba-herdr`)
+- `apps/gemba-core` — single compiled `gc` CLI binary (CLI, `operator` client, standalone runner, local Factory/Cell runtimes)
+- `apps/gemba-herdr` — `herdr` dashboard mods and installer (`gemba-herdr`)
 
 ### Packages
 

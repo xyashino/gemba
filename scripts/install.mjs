@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WIN = process.platform === 'win32';
 const BIN_NAME = WIN ? 'gc.exe' : 'gc';
-const DEFAULT_SOURCE = join(ROOT, 'apps/genba-core/dist');
+const DEFAULT_SOURCE = join(ROOT, 'apps/gemba-core/dist');
 
 const exists = (path) =>
   access(path).then(
@@ -19,7 +19,7 @@ const defaultBinDir = () =>
   WIN
     ? join(
         process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
-        'genba',
+        'gemba',
         'bin',
       )
     : join(homedir(), '.local', 'bin');

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$releases = 'https://github.com/xyashino/genba/releases'
+$releases = 'https://github.com/xyashino/gemba/releases'
 $asset = 'gc-windows-x64.exe'
 
 $baseUrl = if ($env:GENBA_RELEASE_BASE_URL) {
@@ -18,12 +18,12 @@ $baseUrl = if ($env:GENBA_RELEASE_BASE_URL) {
 $installDir = if ($env:GENBA_INSTALL_DIR) {
   $env:GENBA_INSTALL_DIR
 } elseif ($env:LOCALAPPDATA) {
-  Join-Path $env:LOCALAPPDATA 'genba'
+  Join-Path $env:LOCALAPPDATA 'gemba'
 } else {
   throw 'GENBA_INSTALL_DIR or LOCALAPPDATA must be set'
 }
 
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("genba-install-" + [System.Guid]::NewGuid().ToString('N'))
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("gemba-install-" + [System.Guid]::NewGuid().ToString('N'))
 $staged = $null
 
 try {

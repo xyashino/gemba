@@ -50,8 +50,8 @@ export default config({
     'plan-be': { source: './skills/plan-be' },
     'plan-db': { source: './skills/plan-db' },
     'plan-requirements': { source: './skills/plan-requirements' },
-    'release-genba': { source: './skills/release-genba' },
-    'setup-genba': { source: './skills/setup-genba' },
+    'release-gemba': { source: './skills/release-gemba' },
+    'setup-gemba': { source: './skills/setup-gemba' },
     sloth: { source: './skills/sloth' },
     'supervise-orders': { source: './skills/supervise-orders' },
     'witch-doctor': { source: './skills/witch-doctor' },
@@ -72,7 +72,7 @@ export default config({
     general: {
       'decision-log': decisionLog({
         scopes: [
-          /^(repo|genba|hub|obeya|contracts|prompt|runners|nitpick|contract-kit|os-kit|sqlite-kit|oxlint-config|typescript-config|docs|ci)(\/[a-z][a-z0-9-]*)?$/,
+          /^(repo|genba|gemba|hub|obeya|contracts|prompt|runners|nitpick|contract-kit|os-kit|sqlite-kit|oxlint-config|typescript-config|docs|ci)(\/[a-z][a-z0-9-]*)?$/,
         ],
       }),
     },

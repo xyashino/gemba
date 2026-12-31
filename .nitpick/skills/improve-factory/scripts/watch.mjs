@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints one line per change in the Genba queue, incidents and delivered PR CI. Read only.
+// Prints one line per change in the Gemba queue, incidents and delivered PR CI. Read only.
 import { execFile } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

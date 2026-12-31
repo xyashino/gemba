@@ -3,7 +3,7 @@
 # SHA256SUMS covers the release assets, not this script.
 set -eu
 
-RELEASES="https://github.com/xyashino/genba/releases"
+RELEASES="https://github.com/xyashino/gemba/releases"
 if [ -n "${GENBA_VERSION:-}" ]; then
   DEFAULT_BASE="$RELEASES/download/$GENBA_VERSION"
 else

@@ -29,7 +29,7 @@ All detailed architecture, runtime boundaries, lines/roles, delivery, and memory
 
 | Term | Meaning |
 | :--- | :--- |
-| **Gemba** | Single compiled `gc` binary (`apps/genba-core`): CLI, `operator` client, and local Factory/Cell runtimes |
+| **Gemba** | Single compiled `gc` binary (`apps/gemba-core`): CLI, `operator` client, and local Factory/Cell runtimes |
 | **Factory** | Local control plane (`packages/factory`, Hono + SQLite, `127.0.0.1:7072`): owns queue, scheduling, retries, and Cell supervision for 1 repo |
 | **Cell** | Disposable worker slot (`packages/cell`, `cell-1..N`, 1 `herdr` workspace): claims 1 Job at a time, attaches to the Order's worktree, runs 1 station |
 | **Line** | Static workflow blueprint in `.genba/lines/` (`packages/line`) declaring changeover, agents, stations, and delivery rules |

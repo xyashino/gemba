@@ -13,7 +13,7 @@ const { default: repo } = (await import(
 
 const NEW_SKILLS = [
   'supervise-orders',
-  'setup-genba',
+  'setup-gemba',
   'create-pr',
   'improve-factory',
 ];

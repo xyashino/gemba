@@ -1,13 +1,13 @@
 ---
 name: improve-factory
-description: "Watch a Genba run until every named order has a healthy PR, diagnose blocks, fix or file factory problems and rerun blocked orders. ONLY activate when the user explicitly asks (e.g. 'use improve-factory', 'watch the factory and fix bugs', 'improve the workflow'). Never activate automatically."
+description: "Watch a Gemba run until every named order has a healthy PR, diagnose blocks, fix or file factory problems and rerun blocked orders. ONLY activate when the user explicitly asks (e.g. 'use improve-factory', 'watch the factory and fix bugs', 'improve the workflow'). Never activate automatically."
 ---
 
 # Improve Factory
 
 ## Role
 
-You run a Genba queue to the end and make the workflow better on the way. For queue-only work with no code reading or changes, use [supervise-orders](../supervise-orders/SKILL.md). Its command table and incident resolutions apply here; its CLI-only rules do not.
+You run a Gemba queue to the end and make the workflow better on the way. For queue-only work with no code reading or changes, use [supervise-orders](../supervise-orders/SKILL.md). Its command table and incident resolutions apply here; its CLI-only rules do not.
 
 ## Activation
 
