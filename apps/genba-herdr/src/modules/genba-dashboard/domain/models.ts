@@ -54,6 +54,8 @@ export type OrderItem = {
   prUrl?: string | null;
   prOutcome?: string | null;
   waitingOn?: WaitingOnInfo | null;
+  planId?: string | null;
+  host?: string | null;
   body?: string;
 };
 
@@ -77,6 +79,8 @@ export type InboxIssue = {
   line?: string | null;
   priority?: string | null;
   parentSlug?: string | null;
+  planId?: string | null;
+  host?: string | null;
   status?: string | null;
   error?: string | null;
   body?: string | null;
@@ -145,6 +149,7 @@ export type SnapshotOptions = {
 
 export type SnapshotData = {
   version?: string | null;
+  host?: string | null;
   seq: number;
   queue: QueueData;
   inbox?: InboxData | null;
@@ -263,6 +268,8 @@ export type DashboardState = {
   activity: ActivityEvent[];
   activityFilter: ActivityFilter;
   version: string | null;
+  currentHost: string | null;
+  collapsedPlans: Record<string, boolean>;
   lastEventSeq: number | null;
   targetGeneration: number;
   lastChecksAt: number | null;

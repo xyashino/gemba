@@ -11,7 +11,16 @@ import {
   summarizeImport,
 } from '../../domain/format.ts';
 import type { InboxIssue } from '../../domain/models.ts';
-import { button, runAsync } from '../primitives.ts';
+import {
+  computePlanSummary,
+  formatPlanImportNotice,
+  formatPlanUnlockNotice,
+  groupByPlan,
+  isClaimedByOtherHost,
+  normalizeHost,
+} from '../../domain/plans.ts';
+import { button, confirmButton, runAsync } from '../primitives.ts';
+import { renderHostBadge, renderPlanGroup } from './plan-group.ts';
 
 const renderAwaitingCard = (
   facade: DashboardFacade,
@@ -25,6 +34,10 @@ const renderAwaitingCard = (
   const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
   const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
   const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
+  const issueHost = normalizeHost(issue.host);
+  const claimedByOther = isClaimedByOtherHost(issueHost, state.currentHost);
+  const importLabel = claimedByOther ? `Claimed by ${issueHost}` : actionLabel;
+  const hostBadge = renderHostBadge(issueHost, p, { claimedByOther });
 
   return v_flex()
     .id(`awaiting-${issue.issueNumber}`)
@@ -117,12 +130,13 @@ const renderAwaitingCard = (
               .child(issue.line ?? ''),
           ),
         )
+        .when(hostBadge !== null, (el) => el.child(hostBadge!))
         .child(div().flex_1())
         .when(canImport, (el) =>
           el.child(
             button(
               `awaiting-add-${issue.issueNumber}`,
-              actionLabel,
+              importLabel,
               p,
               (e, cx) => {
                 e?.stop_propagation?.();
@@ -136,7 +150,10 @@ const renderAwaitingCard = (
                   ),
                 );
               },
-              { active: true, disabled: Boolean(state.busy) },
+              {
+                active: !claimedByOther,
+                disabled: Boolean(state.busy) || claimedByOther,
+              },
             ),
           ),
         ),
@@ -150,6 +167,11 @@ export const renderAwaitingColumn = (
   p: Palette,
 ): ElementBuilder => {
   const { state } = facade;
+  const allInboxIssues = state.inbox?.issues ?? awaitingIssues;
+  const importableForHost = importableAwaitingIssues.filter(
+    (issue) => !isClaimedByOtherHost(issue.host, state.currentHost),
+  );
+  const grouped = groupByPlan(awaitingIssues);
   return v_flex()
     .id('column-awaiting')
     .flex_1()
@@ -180,7 +202,7 @@ export const renderAwaitingColumn = (
             .child('Awaiting'),
         )
         .child(div().flex_1())
-        .when(importableAwaitingIssues.length > 0, (el) =>
+        .when(importableForHost.length > 0, (el) =>
           el.child(
             button(
               'awaiting-add-all',
@@ -193,7 +215,7 @@ export const renderAwaitingColumn = (
                     [
                       'order',
                       'import',
-                      ...importableAwaitingIssues.map(
+                      ...importableForHost.map(
                         (issue) => `#${issue.issueNumber}`,
                       ),
                       '--json',
@@ -235,7 +257,82 @@ export const renderAwaitingColumn = (
           ),
         )
         .children(
-          awaitingIssues.map((issue) => renderAwaitingCard(facade, issue, p)),
+          grouped.plans.map((plan) => {
+            const summary = computePlanSummary(plan.planId, allInboxIssues);
+            const ownerHost = summary.ownerHost ?? plan.ownerHost;
+            const claimedByOther = isClaimedByOtherHost(
+              ownerHost,
+              state.currentHost,
+            );
+            const importLabel = claimedByOther
+              ? `Claimed by ${ownerHost}`
+              : 'Import plan';
+            const actions: ElementBuilder[] = [
+              button(
+                `awaiting-plan-import-${plan.planId}`,
+                importLabel,
+                p,
+                (e, cx) => {
+                  e?.stop_propagation?.();
+                  cx.stop_propagation();
+                  runAsync(cx, (notify) =>
+                    facade.act(
+                      `Import plan ${plan.planId}`,
+                      ['plan', 'import', plan.planId, '--json'],
+                      notify,
+                      { formatNotice: formatPlanImportNotice },
+                    ),
+                  );
+                },
+                {
+                  active: !claimedByOther,
+                  disabled: Boolean(state.busy) || claimedByOther,
+                },
+              ),
+            ];
+            if (ownerHost !== null) {
+              actions.push(
+                confirmButton(
+                  facade,
+                  `awaiting-plan-unlock-${plan.planId}`,
+                  `unlock-plan:${plan.planId}`,
+                  'Unlock plan',
+                  'Confirm unlock?',
+                  p,
+                  (cx) =>
+                    runAsync(cx, (notify) =>
+                      facade.act(
+                        `Unlock plan ${plan.planId}`,
+                        ['plan', 'unlock', plan.planId, '--json'],
+                        notify,
+                        { formatNotice: formatPlanUnlockNotice },
+                      ),
+                    ),
+                  { danger: true, disabled: Boolean(state.busy) },
+                ),
+              );
+            }
+            return renderPlanGroup(
+              facade,
+              {
+                id: `awaiting-${plan.planId}`,
+                collapseKey: `awaiting:${plan.planId}`,
+                planId: plan.planId,
+                counts: summary.counts,
+                ownerHost,
+                showUnclaimed: true,
+                actions,
+              },
+              p,
+              plan.items.map((issue) => renderAwaitingCard(facade, issue, p)),
+              claimedByOther,
+            );
+          }),
+        )
+        .children(
+          grouped.standalone.map((issue) =>
+            renderAwaitingCard(facade, issue, p),
+          ),
         ),
     );
 };

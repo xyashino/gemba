@@ -7,7 +7,9 @@ import type { DashboardFacade } from '../../core/facade.ts';
 import { queuedAwaitingLabel } from '../../domain/board.ts';
 import { formatIssueRef, isSafeHttpUrl } from '../../domain/format.ts';
 import type { CellSummary, OrderItem } from '../../domain/models.ts';
+import { resolveOrderHost } from '../../domain/plans.ts';
 import { button, runAsync } from '../primitives.ts';
+import { renderHostBadge } from './plan-group.ts';
 
 export const renderKanbanCard = (
   facade: DashboardFacade,
@@ -29,6 +31,10 @@ export const renderKanbanCard = (
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
   const prUrl = isSafeHttpUrl(order.prUrl) ? order.prUrl : null;
+  const hostBadge = renderHostBadge(
+    resolveOrderHost(order, state.inbox?.issues, state.currentHost),
+    p,
+  );
   return v_flex()
     .id(`order-${order.slug}`)
     .w_full()
@@ -133,6 +139,7 @@ export const renderKanbanCard = (
               .child(order.line ?? ''),
           ),
         )
+        .when(hostBadge !== null, (el) => el.child(hostBadge!))
         .when(Boolean(awaitingText), (el) =>
           el.child(
             div()

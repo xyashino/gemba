@@ -85,6 +85,7 @@ export type DashboardFacade = {
   selectHistoryPage: (page: number) => void;
   selectStatsRange: (range: StatsRange, notify: () => void) => Promise<void>;
   toggleOrder: (slug: string, notify: () => void) => Promise<void>;
+  togglePlanCollapsed: (key: string) => void;
   selectInboxIssue: (issueNumber: number) => void;
   armConfirm: (key: string | null) => void;
   openNewOrder: () => void;
@@ -183,6 +184,8 @@ export const createDashboardFacade = (
       store.state.stats = null;
       store.state.activity = [];
       store.state.version = null;
+      store.state.currentHost = null;
+      store.state.collapsedPlans = {};
       store.state.lastEventSeq = null;
       store.state.lastChecksAt = null;
       store.state.lastSyncAt = null;
@@ -247,6 +250,9 @@ export const createDashboardFacade = (
       } else {
         notify();
       }
+    },
+    togglePlanCollapsed: (key) => {
+      store.state.collapsedPlans[key] = !store.state.collapsedPlans[key];
     },
     selectInboxIssue: (issueNumber) => {
       store.state.selectedInboxIssue =

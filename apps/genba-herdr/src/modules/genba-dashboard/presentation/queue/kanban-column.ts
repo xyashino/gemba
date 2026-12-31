@@ -9,7 +9,13 @@ import type {
   KanbanColumnId,
   OrderItem,
 } from '../../domain/models.ts';
+import {
+  computePlanSummary,
+  groupByPlan,
+  resolveOrderHost,
+} from '../../domain/plans.ts';
 import { renderKanbanCard } from './order-card.ts';
+import { renderPlanGroup } from './plan-group.ts';
 
 export type KanbanColumnSpec = {
   id: KanbanColumnId;
@@ -25,6 +31,9 @@ export const renderKanbanColumn = (
   onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const tone = statusTone(p, col.id);
+  const allOrders = facade.state.queue?.orders ?? items;
+  const inboxIssues = facade.state.inbox?.issues;
+  const grouped = groupByPlan(items);
   return v_flex()
     .id(`column-${col.id}`)
     .flex_1()
@@ -80,7 +89,37 @@ export const renderKanbanColumn = (
           ),
         )
         .children(
-          items.map((order) =>
+          grouped.plans.map((plan) => {
+            const summary = computePlanSummary(plan.planId, allOrders);
+            const sampleOrder = plan.items[0];
+            const ownerHost =
+              summary.ownerHost ??
+              plan.ownerHost ??
+              (sampleOrder
+                ? resolveOrderHost(
+                    sampleOrder,
+                    inboxIssues,
+                    facade.state.currentHost,
+                  )
+                : facade.state.currentHost);
+            return renderPlanGroup(
+              facade,
+              {
+                id: `${col.id}-${plan.planId}`,
+                collapseKey: `${col.id}:${plan.planId}`,
+                planId: plan.planId,
+                counts: summary.counts,
+                ownerHost,
+              },
+              p,
+              plan.items.map((order) =>
+                renderKanbanCard(facade, order, cells, p, onOpenPrPreview),
+              ),
+            );
+          }),
+        )
+        .children(
+          grouped.standalone.map((order) =>
             renderKanbanCard(facade, order, cells, p, onOpenPrPreview),
           ),
         ),

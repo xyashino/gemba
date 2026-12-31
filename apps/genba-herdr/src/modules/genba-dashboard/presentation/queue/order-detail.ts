@@ -11,6 +11,7 @@ import {
   summarizeRebase,
 } from '../../domain/format.ts';
 import type { OrderItem } from '../../domain/models.ts';
+import { resolveOrderHost } from '../../domain/plans.ts';
 import { button, confirmButton, runAsync } from '../primitives.ts';
 
 export const renderSelectedDetail = (
@@ -34,6 +35,11 @@ export const renderSelectedDetail = (
     (order.status === 'delivered' || order.status === 'blocked');
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
+  const orderHost = resolveOrderHost(
+    order,
+    state.inbox?.issues,
+    state.currentHost,
+  );
 
   return v_flex()
     .w_full()
@@ -92,6 +98,19 @@ export const renderSelectedDetail = (
             .text_size(11)
             .text_color(p.dim)
             .child(`Priority: ${order.priority ?? 'medium'}`),
+        )
+        .when(Boolean(order.planId), (row) =>
+          row.child(
+            div()
+              .text_size(11)
+              .text_color(p.dim)
+              .child(`Plan: ${order.planId}`),
+          ),
+        )
+        .when(orderHost !== null, (row) =>
+          row.child(
+            div().text_size(11).text_color(p.dim).child(`Host: ${orderHost}`),
+          ),
         )
         .when(Boolean(waitingOn), (row) =>
           row.child(
