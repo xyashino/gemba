@@ -11,7 +11,7 @@ import { parseJson } from './mappers.ts';
 
 const RECOVERABLE_ERROR_RE = /401|unauthori|econnrefused|connection refused/i;
 const UNKNOWN_CMD_RE =
-  /unknown command|unrecognized command|no such command|usage:\s*genba/i;
+  /unknown command|unrecognized command|no such command|usage:\s*(genba|gc)/i;
 
 export type LocalExecFn = (
   cmd: string,
@@ -108,7 +108,6 @@ const buildTunnelArgs = (
   if (target.machine) {
     args.push('--ssh', resolveSshTarget(target.machine, getMachines));
   }
-  if (target.cwd) args.push('--cwd', target.cwd);
   args.push('--json');
   return args;
 };
@@ -171,7 +170,7 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
     }
     try {
       const res = await deps.execLocal(
-        'genba',
+        'gc',
         buildTunnelArgs('connect', target, deps.getMachines),
         { timeout: timeoutMs },
       );
@@ -182,14 +181,14 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
         }
         const message =
           `${res.stderr}${res.stdout}`.trim() ||
-          `genba tunnel connect exited ${res.code}`;
+          `gc tunnel connect exited ${res.code}`;
         return { status: 'error', message };
       }
       const parsed = parseJson<RawTunnelResponse>(res.stdout);
       if (!parsed || typeof parsed !== 'object') {
         return {
           status: 'error',
-          message: 'Failed to parse genba tunnel connect --json output',
+          message: 'Failed to parse gc tunnel connect --json output',
         };
       }
       if (parsed.state === 'no_daemon') {
@@ -219,7 +218,7 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
       }
       return {
         status: 'error',
-        message: 'Unexpected genba tunnel connect response',
+        message: 'Unexpected gc tunnel connect response',
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -235,7 +234,7 @@ export const createGenbaClient = (deps: GenbaClientDeps): GenbaClient => {
     if (!shouldCloseTunnel || !targetToClose) return;
     try {
       await deps.execLocal(
-        'genba',
+        'gc',
         buildTunnelArgs('disconnect', targetToClose, deps.getMachines),
         {
           timeout: timeoutMs,

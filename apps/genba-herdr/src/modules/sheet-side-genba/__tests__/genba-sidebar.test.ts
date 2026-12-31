@@ -67,7 +67,7 @@ describe('sheet-side-genba and sheet-tabs-genba domain & probe', () => {
     expect(notify).toHaveBeenCalledTimes(2);
   });
 
-  it('falls back to ~/.local/bin/genba when genba is missing from PATH', async () => {
+  it('falls back to ~/.local/bin/gc when gc is missing from PATH', async () => {
     const execFn = vi
       .fn()
       .mockResolvedValueOnce({ code: 127, stdout: '', stderr: 'not found' })
@@ -78,20 +78,20 @@ describe('sheet-side-genba and sheet-tabs-genba domain & probe', () => {
     await probe.probe('vps-1', notify);
 
     expect(probe.hasGenba('vps-1', [])).toBe(true);
-    expect(execFn).toHaveBeenNthCalledWith(1, 'genba', ['--version'], {
+    expect(execFn).toHaveBeenNthCalledWith(1, 'gc', ['--version'], {
       on: 'vps-1',
       timeout: 5000,
     });
     expect(execFn).toHaveBeenNthCalledWith(
       2,
       'sh',
-      ['-c', '"$HOME/.local/bin/genba" --version'],
+      ['-c', '"$HOME/.local/bin/gc" --version'],
       { on: 'vps-1', timeout: 5000 },
     );
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to ~/.local/bin/genba when PATH exec throws', async () => {
+  it('falls back to ~/.local/bin/gc when PATH exec throws', async () => {
     const execFn = vi
       .fn()
       .mockRejectedValueOnce(new Error('ENOENT'))
@@ -105,7 +105,7 @@ describe('sheet-side-genba and sheet-tabs-genba domain & probe', () => {
     expect(execFn).toHaveBeenNthCalledWith(
       2,
       'sh',
-      ['-c', '"$HOME/.local/bin/genba" --version'],
+      ['-c', '"$HOME/.local/bin/gc" --version'],
       { timeout: 5000 },
     );
   });

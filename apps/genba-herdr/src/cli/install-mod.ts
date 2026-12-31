@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { writeTextFile } from '@repo/os-kit/fs/write-text';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import {
@@ -15,6 +15,7 @@ import {
   TABS_MOD_FILES,
   TABS_MOD_NAME,
 } from '../mods.ts';
+import type { ModFileContent } from '../mods.ts';
 
 export const EXIT = { ok: 0, refused: 1, argument: 2 } as const;
 
@@ -165,18 +166,33 @@ const replaceSidebarMod = (
 const readTextIfExists = (path: string): string | null =>
   existsSync(path) ? readFileSync(path, 'utf8') : null;
 
+const readBytesIfExists = (path: string): Buffer | null =>
+  existsSync(path) ? readFileSync(path) : null;
+
 const syncModFiles = async (
   modDir: string,
-  files: Record<string, string>,
+  files: Record<string, ModFileContent>,
   dryRun: boolean,
 ): Promise<boolean> => {
   let changed = false;
   for (const [fileName, content] of Object.entries(files)) {
     const filePath = join(modDir, fileName);
-    if (readTextIfExists(filePath) !== content) {
+    if (typeof content === 'string') {
+      if (readTextIfExists(filePath) !== content) {
+        changed = true;
+        if (!dryRun) {
+          await writeTextFile(filePath, content);
+        }
+      }
+      continue;
+    }
+    const existing = readBytesIfExists(filePath);
+    const nextBytes = Buffer.from(content);
+    if (existing === null || !existing.equals(nextBytes)) {
       changed = true;
       if (!dryRun) {
-        await writeTextFile(filePath, content);
+        mkdirSync(dirname(filePath), { recursive: true });
+        writeFileSync(filePath, nextBytes);
       }
     }
   }

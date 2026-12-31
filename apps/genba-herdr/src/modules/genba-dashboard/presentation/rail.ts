@@ -33,18 +33,18 @@ export const renderRail = (
     .child(
       v_flex()
         .size(30)
-        .rounded(3)
         .bg(p.shu)
         .border_1()
+        .border_b(2)
+        .border_r(2)
         .border_color(p.shuBorder)
         .items_center()
         .justify_center()
         .child(
           v_flex()
-            .size(24)
-            .rounded(2)
+            .size(22)
             .border_1()
-            .border_color('#FAF3E666')
+            .border_color('#FAF3E688')
             .items_center()
             .justify_center()
             .text_size(10)
@@ -74,13 +74,22 @@ export const renderRail = (
               ? 'Active production'
               : 'Floor ready',
         )
-        .child(div().size(8).rounded(4).bg(lanternColor))
+        .child(
+          v_flex()
+            .size(12)
+            .border_1()
+            .border_color(p.borderStrong)
+            .bg(p.inset)
+            .items_center()
+            .justify_center()
+            .child(div().size(6).bg(lanternColor)),
+        )
         .child(div().text_size(9).text_color(p.dim).child('andon')),
     )
     .child(div().w(16).h(1).bg(p.border))
     .child(
       svg('mods/genba-dashboard/art/torii-mon.svg')
-        .size(22)
+        .size(24)
         .text_color(p.kinMuted),
     );
 };

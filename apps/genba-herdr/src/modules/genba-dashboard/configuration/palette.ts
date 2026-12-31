@@ -3,7 +3,7 @@ const ACTIVITY_GOOD_RE = /passed|delivered|pr$|complete|done/;
 const ACTIVITY_START_RE = /claim|start|running|dispatch/;
 
 export const DARK_PALETTE = {
-  backdrop: 'mods/genba-dashboard/art/backdrop-dark.svg',
+  backdrop: 'mods/genba-dashboard/art/backdrop-dark.jpg',
   canvas: '#12100E',
   rail: '#171411E8',
   header: '#181411E0',
@@ -32,7 +32,7 @@ export const DARK_PALETTE = {
 } as const;
 
 export const LIGHT_PALETTE = {
-  backdrop: 'mods/genba-dashboard/art/backdrop-light.svg',
+  backdrop: 'mods/genba-dashboard/art/backdrop-light.jpg',
   canvas: '#F5F0E6',
   rail: '#EFE8DBEC',
   header: '#F5EFE3E6',

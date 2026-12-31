@@ -74,7 +74,6 @@ export const renderQueue = (
                 .py(5)
                 .gap(7)
                 .items_center()
-                .rounded(3)
                 .border_1()
                 .border_color(p.border)
                 .bg(p.panel)
@@ -89,7 +88,6 @@ export const renderQueue = (
                 .child(
                   div()
                     .size(6)
-                    .rounded(3)
                     .bg(
                       cell.state === 'draining'
                         ? p.kin

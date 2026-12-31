@@ -514,9 +514,13 @@ describe('genba-herdr install-mod', () => {
     expect(existsSync(join(tabsDir, 'main.js'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'mod.json'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'main.js'))).toBe(true);
-    expect(existsSync(join(dashboardDir, 'art', 'backdrop-dark.svg'))).toBe(
+    expect(existsSync(join(dashboardDir, 'art', 'backdrop-dark.jpg'))).toBe(
       true,
     );
+    expect(existsSync(join(dashboardDir, 'art', 'backdrop-light.jpg'))).toBe(
+      true,
+    );
+    expect(existsSync(join(dashboardDir, 'art', 'genba-logo.svg'))).toBe(true);
     expect(existsSync(join(dashboardDir, 'art', 'torii-mon.svg'))).toBe(true);
     expect(readFileSync(join(sidebarDir, 'main.js'), 'utf8')).toContain('現場');
     expect(layout.children[0]).toEqual({
