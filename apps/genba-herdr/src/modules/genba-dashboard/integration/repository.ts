@@ -18,6 +18,7 @@ import { parseJson, parseServerHost } from './mappers.ts';
 export type DashboardRepository = {
   runGenba: (args: readonly string[], timeout?: number) => Promise<ExecResult>;
   getChecks: () => Promise<ExecResult | null>;
+  getInbox: () => Promise<ExecResult | null>;
   syncPrs: () => Promise<ExecResult | null>;
   getSnapshot: (opts: SnapshotOptions) => Promise<ExecResult>;
   getOrderDetail: (slug: string) => Promise<ExecResult>;
@@ -53,6 +54,7 @@ export const createDashboardRepository = (
     runGenba,
     getChecks: () =>
       runGenba(['pr', 'checks', '--json'], CHECKS_TIMEOUT_MS).catch(() => null),
+    getInbox: () => runGenba(['order', 'inbox', '--json']).catch(() => null),
     syncPrs: () =>
       runGenba(['pr', 'sync', '--json'], PR_SYNC_TIMEOUT_MS).catch(() => null),
     getSnapshot: async (opts) => {

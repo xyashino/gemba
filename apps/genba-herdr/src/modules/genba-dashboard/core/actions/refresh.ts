@@ -1,6 +1,7 @@
 import {
   ACTIVITY_LIMIT,
   CHECKS_REFRESH_MS,
+  INBOX_REFRESH_MS,
   PR_SYNC_REFRESH_MS,
 } from '../../configuration/constraints.ts';
 import { hasOpenPr } from '../../domain/board.ts';
@@ -11,6 +12,7 @@ import {
 import {
   errorOutputOf,
   parseChecksMap,
+  parseInbox,
   parseOrderDetail,
   parseSnapshot,
   parseSyncUpdatedCount,
@@ -63,6 +65,33 @@ const scheduleChecksRefresh = (
     const checksMap = parseChecksMap(checksRes.stdout);
     if (!checksMap) return;
     store.state.checksBySlug = checksMap;
+    notify();
+  });
+};
+
+const scheduleInboxRefresh = (
+  store: DashboardStore,
+  repo: DashboardRepository,
+  notify: () => void,
+  generation: number,
+  forceInbox: boolean,
+): void => {
+  const now = Date.now();
+  if (
+    !forceInbox &&
+    store.state.lastInboxAt !== null &&
+    now - store.state.lastInboxAt < INBOX_REFRESH_MS
+  ) {
+    return;
+  }
+  store.state.lastInboxAt = now;
+  void repo.getInbox().then((inboxRes) => {
+    if (store.state.targetGeneration !== generation) return;
+    if (!inboxRes || inboxRes.code !== 0) return;
+    const inbox = parseInbox(inboxRes.stdout);
+    if (!inbox) return;
+    store.state.inbox = inbox;
+    pruneSelectedInboxIssue(store);
     notify();
   });
 };
@@ -180,11 +209,16 @@ export const refreshDashboard = async (
     }
     const nextSeq = Math.max(store.state.lastEventSeq ?? 0, parsed.seq);
     store.state.lastEventSeq = nextSeq;
+    const snapshotHasInbox =
+      !parsed.unchanged && parsed.inbox !== null && parsed.inbox !== undefined;
     if (!parsed.unchanged) {
       store.state.version = parsed.version ?? null;
       store.state.currentHost = parsed.host ?? null;
       store.state.queue = parsed.queue;
       store.state.inbox = parsed.inbox ?? null;
+      if (snapshotHasInbox) {
+        store.state.lastInboxAt = Date.now();
+      }
       pruneSelectedInboxIssue(store);
       store.state.incidents = parsed.incidents ?? [];
       store.state.stats = parsed.stats ?? null;
@@ -202,6 +236,15 @@ export const refreshDashboard = async (
       generation,
       Boolean(opts.forceChecks),
     );
+    if (!snapshotHasInbox) {
+      scheduleInboxRefresh(
+        store,
+        repo,
+        notify,
+        generation,
+        Boolean(opts.forceChecks || opts.forceSnapshot),
+      );
+    }
     schedulePrSync(
       store,
       repo,

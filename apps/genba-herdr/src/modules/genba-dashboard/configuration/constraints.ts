@@ -1,6 +1,7 @@
 export const REFRESH_MS = 10000;
 export const FALLBACK_REFRESH_MS = 30000;
 export const CHECKS_REFRESH_MS = 30000;
+export const INBOX_REFRESH_MS = 30000;
 export const PR_SYNC_REFRESH_MS = 30000;
 export const VISIBILITY_PAUSE_MS = 5000;
 export const RECONNECT_BACKOFF_MS = 2000;

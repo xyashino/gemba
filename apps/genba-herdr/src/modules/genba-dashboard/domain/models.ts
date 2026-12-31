@@ -273,6 +273,7 @@ export type DashboardState = {
   lastEventSeq: number | null;
   targetGeneration: number;
   lastChecksAt: number | null;
+  lastInboxAt: number | null;
   lastSyncAt: number | null;
   prPreview: PrPreviewState | null;
   newOrderOpen: boolean;
