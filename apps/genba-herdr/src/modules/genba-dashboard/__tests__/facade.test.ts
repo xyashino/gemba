@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult } from 'herdr';
-import { RECONNECT_BACKOFF_MS } from '../configuration/constraints.ts';
+import {
+  INBOX_REFRESH_MS,
+  RECONNECT_BACKOFF_MS,
+} from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
@@ -71,6 +74,9 @@ const createMockRepo = (
 ): DashboardRepository => ({
   runGenba: vi.fn(async () => ok()),
   getChecks: vi.fn(async () => ok([{ slug: 'add-feature', state: 'passing' }])),
+  getInbox: vi.fn(async () =>
+    ok({ lines: ['standard', 'fast'], label: 'genba:order', issues: [] }),
+  ),
   syncPrs: vi.fn(async () =>
     ok({ updated: [], open: [], stacked: [], skipped: [] }),
   ),
@@ -942,5 +948,182 @@ describe('dashboard facade', () => {
 
     await facade.refresh(() => {}, { forceSnapshot: true });
     expect(facade.state.selectedInboxIssue).toBeNull();
+  });
+
+  it('refreshes inbox on unchanged snapshot once INBOX_REFRESH_MS elapses', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const store = createDashboardStore();
+      const getSnapshot = vi
+        .fn<DashboardRepository['getSnapshot']>()
+        .mockResolvedValueOnce(ok(snapshotPayload({ seq: 5 })))
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 5 }))
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 5 }));
+      const getInbox = vi.fn<DashboardRepository['getInbox']>(async () =>
+        ok({
+          lines: ['standard', 'fast'],
+          label: 'genba:order',
+          issues: [
+            {
+              issueNumber: 99,
+              issueUrl: 'https://github.com/xyashino/genba/issues/99',
+              slug: 'brand-new-issue',
+              state: 'ready',
+            },
+          ],
+        }),
+      );
+      const repo = createMockRepo({ getSnapshot, getInbox });
+      const notify = vi.fn();
+      const facade = createDashboardFacade(store, repo, () => ({
+        machine: null,
+        cwd: '/repo',
+      }));
+
+      await facade.refresh(notify);
+      await flushMicrotasks();
+      expect(getInbox).not.toHaveBeenCalled();
+      expect(facade.state.inbox?.issues?.map((i) => i.issueNumber)).toEqual([
+        12,
+      ]);
+
+      facade.selectInboxIssue(12);
+      nowSpy.mockReturnValue(1_000_000 + INBOX_REFRESH_MS - 1);
+      await facade.refresh(notify);
+      await flushMicrotasks();
+      expect(getInbox).not.toHaveBeenCalled();
+      expect(facade.state.selectedInboxIssue).toBe(12);
+
+      nowSpy.mockReturnValue(1_000_000 + INBOX_REFRESH_MS);
+      await facade.refresh(notify);
+      await flushMicrotasks();
+      expect(getInbox).toHaveBeenCalledTimes(1);
+      expect(facade.state.inbox?.issues?.map((i) => i.issueNumber)).toEqual([
+        99,
+      ]);
+      expect(facade.state.selectedInboxIssue).toBeNull();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('bypasses inbox throttle on forced refresh when snapshot is unchanged', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(2_000_000);
+    try {
+      const store = createDashboardStore();
+      const getSnapshot = vi
+        .fn<DashboardRepository['getSnapshot']>()
+        .mockResolvedValueOnce(ok(snapshotPayload({ seq: 8 })))
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 8 }))
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 8 }));
+      const getInbox = vi.fn<DashboardRepository['getInbox']>(async () =>
+        ok({
+          lines: ['standard'],
+          label: 'genba:order',
+          issues: [
+            {
+              issueNumber: 105,
+              issueUrl: 'https://github.com/xyashino/genba/issues/105',
+              slug: 'forced-issue',
+              state: 'ready',
+            },
+          ],
+        }),
+      );
+      const repo = createMockRepo({ getSnapshot, getInbox });
+      const facade = createDashboardFacade(store, repo, () => ({
+        machine: null,
+        cwd: '/repo',
+      }));
+
+      await facade.refresh(() => {});
+      await flushMicrotasks();
+      expect(getInbox).not.toHaveBeenCalled();
+
+      await facade.refresh(() => {});
+      await flushMicrotasks();
+      expect(getInbox).not.toHaveBeenCalled();
+
+      await facade.refresh(() => {}, { forceChecks: true });
+      await flushMicrotasks();
+      expect(getInbox).toHaveBeenCalledTimes(1);
+      expect(facade.state.inbox?.issues?.map((i) => i.issueNumber)).toEqual([
+        105,
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('ignores stale in-flight getInbox responses after target switch', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(3_000_000);
+    try {
+      const store = createDashboardStore();
+      let resolveOldInbox: (res: ExecResult | null) => void = () => {};
+      const getSnapshot = vi
+        .fn<DashboardRepository['getSnapshot']>()
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 1 }))
+        .mockResolvedValueOnce(
+          ok(
+            snapshotPayload({
+              seq: 2,
+              inbox: {
+                lines: ['standard'],
+                label: 'genba:order',
+                issues: [
+                  {
+                    issueNumber: 50,
+                    issueUrl: 'https://github.com/xyashino/genba/issues/50',
+                    slug: 'new-target-issue',
+                    state: 'ready',
+                  },
+                ],
+              },
+            }),
+          ),
+        );
+      const getInbox = vi
+        .fn<DashboardRepository['getInbox']>()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveOldInbox = resolve;
+            }),
+        );
+      const repo = createMockRepo({ getSnapshot, getInbox });
+      const facade = createDashboardFacade(store, repo, () => ({
+        machine: null,
+        cwd: '/old-repo',
+      }));
+
+      await facade.refresh(() => {});
+      expect(getInbox).toHaveBeenCalledTimes(1);
+
+      await facade.selectTarget(
+        { machine: 'remote-x', cwd: '/new-repo' },
+        () => {},
+      );
+      resolveOldInbox(
+        ok({
+          lines: ['standard'],
+          label: 'genba:order',
+          issues: [
+            {
+              issueNumber: 1,
+              issueUrl: 'https://github.com/xyashino/genba/issues/1',
+              slug: 'stale-target-issue',
+              state: 'ready',
+            },
+          ],
+        }),
+      );
+      await flushMicrotasks();
+
+      expect(facade.state.inbox?.issues?.map((i) => i.issueNumber)).toEqual([
+        50,
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

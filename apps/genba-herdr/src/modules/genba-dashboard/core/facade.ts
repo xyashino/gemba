@@ -188,6 +188,7 @@ export const createDashboardFacade = (
       store.state.collapsedPlans = {};
       store.state.lastEventSeq = null;
       store.state.lastChecksAt = null;
+      store.state.lastInboxAt = null;
       store.state.lastSyncAt = null;
       store.state.prPreview = null;
       store.state.connection = transitionConnection(store.state.connection, {

@@ -190,6 +190,9 @@ export const parseSyncUpdatedCount = (stdout: string): number => {
   return Array.isArray(parsed?.updated) ? parsed.updated.length : 0;
 };
 
+export const parseInbox = (stdout: string): InboxData | null =>
+  normalizeInboxData(parseJson<unknown>(stdout));
+
 export const parseServerHost = (stdout: string): string | null => {
   const parsed = parseJson<{ host?: unknown }>(stdout);
   if (!parsed || typeof parsed !== 'object') return null;
