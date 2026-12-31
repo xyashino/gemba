@@ -80,6 +80,9 @@ const depsOf = (repo: string, installed: string[], hasHc = false): CliDeps => {
       createIssue: async () => {
         throw new Error('not used by init');
       },
+      closeIssue: async () => {
+        throw new Error('not used by init');
+      },
       commentIssue: async () => {
         throw new Error('not used by init');
       },

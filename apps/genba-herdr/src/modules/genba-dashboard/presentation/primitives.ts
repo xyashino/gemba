@@ -70,7 +70,9 @@ export const confirmButton = (
     id,
     armed ? confirmLabel : label,
     p,
-    (_e, cx) => {
+    (e, cx) => {
+      e?.stop_propagation?.();
+      cx.stop_propagation();
       if (armed) {
         facade.armConfirm(null);
         onConfirm(cx);

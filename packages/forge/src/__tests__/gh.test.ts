@@ -787,6 +787,30 @@ describe('gh client', () => {
       expect(labelCall.args).toContain('--force');
     });
 
+    it('closes an issue and ignores already closed errors', async () => {
+      const { port, calls } = scriptedProcess(
+        repliesFor({ 'issue close': ok() }),
+      );
+      await createGhClient(port).closeIssue('/work/a', 12);
+      expect(calls[0]!.args).toEqual(['issue', 'close', '12']);
+
+      const alreadyClosed = scriptedProcess(
+        repliesFor({ 'issue close': failed('Issue #12 is already closed') }),
+      );
+      await expect(
+        createGhClient(alreadyClosed.port).closeIssue('/work/a', 12),
+      ).resolves.toBeUndefined();
+
+      const failing = scriptedProcess(
+        repliesFor({ 'issue close': failed('secret abc leaked') }),
+      );
+      await expect(
+        createGhClient(failing.port, {
+          redact: (text) => text.replace('abc', '[redacted]'),
+        }).closeIssue('/work/a', 12),
+      ).rejects.toThrow('secret [redacted] leaked');
+    });
+
     it('comments on an issue and redacts CLI errors', async () => {
       const { port, calls } = scriptedProcess(
         repliesFor({ 'issue comment': ok() }),

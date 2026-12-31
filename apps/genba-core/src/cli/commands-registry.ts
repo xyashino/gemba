@@ -14,6 +14,7 @@ import {
   runImport,
   runInbox,
   runOrder,
+  runOrderClose,
   runOrderUnlock,
   runPublish,
   runQueue,
@@ -95,6 +96,7 @@ Orders:
   order run <#issue|issue> [--no-deliver]
                                queue one order issue on the daemon and follow it to the end
   order cancel <slug>          cancel an order
+  order close <issue> [--json] close an open forge order issue
   order unlock <issue> [--project <id>] [--json]
                                release an order lock ref and clear active host/status labels
   plan import <plan> [--project <id>] [--json]
@@ -528,6 +530,16 @@ const commandsList = (): readonly CommandEntry[] => [
       ? runCancel(deps, slug)
       : null;
   }),
+  defineCommand(
+    ['order', 'close'],
+    { json: { type: 'boolean', default: false } },
+    (deps, { values, positionals }) => {
+      const [issue] = positionals;
+      return positionals.length === 1 && issue !== undefined
+        ? runOrderClose(deps, issue, { json: Boolean(values.json) })
+        : null;
+    },
+  ),
   defineCommand(
     ['order', 'unlock'],
     {

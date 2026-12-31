@@ -517,6 +517,19 @@ export const createGlabClient = (
       const created = createdRefOf(stdout, ISSUE_URL, 'glab issue create');
       return { ...created, warnings };
     },
+    closeIssue: async (cwd, issueNumber): Promise<void> => {
+      try {
+        await glab(['issue', 'close', String(issueNumber)], cwd);
+      } catch (error) {
+        if (
+          error instanceof ForgeError &&
+          /already\s+(?:been\s+)?closed/i.test(error.message)
+        ) {
+          return;
+        }
+        throw error;
+      }
+    },
     commentIssue: async (cwd, issueNumber, body): Promise<void> => {
       await glab(
         ['issue', 'note', String(issueNumber), '--message', body],

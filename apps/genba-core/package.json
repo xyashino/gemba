@@ -7,7 +7,7 @@
     "#*": "./src/*"
   },
   "scripts": {
-    "build": "bun compile --define GENBA_VERSION=\"\\\"$(bun -e 'console.log(JSON.parse(require(\"fs\").readFileSync(\"package.json\",\"utf8\")).version)')\\\"\" --define GENBA_BUILD_COMMIT=\\\"$(git rev-parse HEAD)\\\" --define GENBA_SOURCE_DIR=\"\\\"$(git rev-parse --show-toplevel)\\\"\" src/bin.ts --outfile dist/gc",
+    "build": "bun build --compile --define GENBA_VERSION=\"\\\"$(bun -e 'console.log(JSON.parse(require(\"fs\").readFileSync(\"package.json\",\"utf8\")).version)')\\\"\" --define GENBA_BUILD_COMMIT=\\\"$(git rev-parse HEAD)\\\" --define GENBA_SOURCE_DIR=\"\\\"$(git rev-parse --show-toplevel)\\\"\" src/bin.ts --outfile dist/gc",
     "check-types": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
     "test": "bun --bun vitest run",

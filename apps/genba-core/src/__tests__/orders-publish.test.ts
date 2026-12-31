@@ -158,6 +158,7 @@ const makeForge = (
     listIssues,
     getIssue,
     createIssue,
+    closeIssue: vi.fn(async () => undefined),
     commentIssue: vi.fn(async () => undefined),
     setIssueLabels: vi.fn(async () => []),
     getPrStatus: vi.fn(),

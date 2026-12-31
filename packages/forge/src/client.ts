@@ -75,6 +75,8 @@ export const createForge = ({
       await config.beforePublish?.(spec);
       return (await remoteAt(spec.cwd)).createIssue(spec);
     },
+    closeIssue: async (cwd, issueNumber) =>
+      (await remoteAt(cwd)).closeIssue(cwd, issueNumber),
     commentIssue: async (cwd, issueNumber, body) => {
       await config.beforePublish?.({ cwd, issueNumber, body });
       return (await remoteAt(cwd)).commentIssue(cwd, issueNumber, body);

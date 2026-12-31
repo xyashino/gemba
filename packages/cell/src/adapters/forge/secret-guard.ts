@@ -35,6 +35,7 @@ export const guardedForge = (forge: ForgePort): ForgePort => ({
     ]);
     return forge.createIssue(spec);
   },
+  closeIssue: (cwd, issueNumber) => forge.closeIssue(cwd, issueNumber),
   commentIssue: async (cwd, issueNumber, body) => {
     refuse(findSecrets('issue comment', body));
     return forge.commentIssue(cwd, issueNumber, body);

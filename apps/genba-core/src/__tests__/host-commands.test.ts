@@ -254,6 +254,9 @@ const depsOf = (
       createIssue: async () => {
         throw new Error('unused');
       },
+      closeIssue: async () => {
+        throw new Error('unused');
+      },
       commentIssue: async () => {
         throw new Error('unused');
       },

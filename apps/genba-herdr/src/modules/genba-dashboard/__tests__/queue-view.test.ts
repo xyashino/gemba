@@ -545,5 +545,108 @@ describe('queue presentation helpers', () => {
     findById(col, 'awaiting-add-21')?.onClick?.(undefined, createCx());
     expect(act).not.toHaveBeenCalled();
     expect(findById(col, 'awaiting-add-all')).toBeUndefined();
+    findById(col, 'awaiting-close-21')?.onClick?.(undefined, createCx());
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('requires two clicks to close an awaiting issue from card or detail panel and clears selection on success', () => {
+    const issue: InboxIssue = {
+      issueNumber: 33,
+      issueUrl: 'https://github.com/xyashino/genba/issues/33',
+      slug: 'obsolete-order',
+      state: 'ready',
+      line: 'standard',
+    };
+    const { facade, act, selectInboxIssue } = createFacade({
+      selectedInboxIssue: 33,
+    });
+    const cx = createCx();
+
+    const col = asMock(
+      renderAwaitingColumn(facade, [issue], [issue], DARK_PALETTE),
+    );
+    expect(collectText(col)).toContain('Close issue');
+    findById(col, 'awaiting-close-33')?.onClick?.(undefined, cx);
+    expect(act).not.toHaveBeenCalled();
+    expect(selectInboxIssue).not.toHaveBeenCalled();
+
+    const armedCol = asMock(
+      renderAwaitingColumn(facade, [issue], [issue], DARK_PALETTE),
+    );
+    expect(collectText(armedCol)).toContain('Confirm close?');
+    findById(armedCol, 'awaiting-close-33')?.onClick?.(undefined, cx);
+    expect(act).toHaveBeenCalledWith(
+      'Close #33',
+      ['order', 'close', '#33', '--json'],
+      expect.any(Function),
+      expect.objectContaining({
+        formatNotice: expect.any(Function),
+        onSuccess: expect.any(Function),
+      }),
+    );
+
+    const onSuccess = act.mock.calls[0]?.[3]?.onSuccess;
+    onSuccess?.('{"issueNumber":33,"closed":true}');
+    expect(selectInboxIssue).toHaveBeenCalledWith(33);
+
+    act.mockClear();
+    selectInboxIssue.mockClear();
+    const detail = asMock(
+      renderSelectedInboxDetail(facade, issue, DARK_PALETTE),
+    );
+    expect(collectText(detail)).toContain('Close issue');
+    expect(collectText(detail)).toContain('Close');
+    findById(detail, 'awaiting-detail-close-issue-33')?.onClick?.(
+      undefined,
+      cx,
+    );
+    expect(act).not.toHaveBeenCalled();
+
+    const armedDetail = asMock(
+      renderSelectedInboxDetail(facade, issue, DARK_PALETTE),
+    );
+    expect(collectText(armedDetail)).toContain('Confirm close?');
+    findById(armedDetail, 'awaiting-detail-close-issue-33')?.onClick?.(
+      undefined,
+      cx,
+    );
+    expect(act).toHaveBeenCalledWith(
+      'Close #33',
+      ['order', 'close', '#33', '--json'],
+      expect.any(Function),
+      expect.objectContaining({
+        formatNotice: expect.any(Function),
+        onSuccess: expect.any(Function),
+      }),
+    );
+
+    act.mockClear();
+    findById(armedDetail, 'awaiting-detail-close-33')?.onClick?.(undefined, cx);
+    expect(act).not.toHaveBeenCalled();
+    expect(selectInboxIssue).toHaveBeenCalledWith(33);
+  });
+
+  it('disables close issue button while busy', () => {
+    const issue: InboxIssue = {
+      issueNumber: 34,
+      issueUrl: null,
+      slug: 'busy-order',
+      state: 'ready',
+    };
+    const { facade, act } = createFacade({ busy: 'Working' });
+    const col = asMock(
+      renderAwaitingColumn(facade, [issue], [issue], DARK_PALETTE),
+    );
+    findById(col, 'awaiting-close-34')?.onClick?.(undefined, createCx());
+    expect(act).not.toHaveBeenCalled();
+
+    const detail = asMock(
+      renderSelectedInboxDetail(facade, issue, DARK_PALETTE),
+    );
+    findById(detail, 'awaiting-detail-close-issue-34')?.onClick?.(
+      undefined,
+      createCx(),
+    );
+    expect(act).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ import type { Palette } from '../../configuration/palette.ts';
 import { inboxTone } from '../../configuration/palette.ts';
 import type { DashboardFacade } from '../../core/facade.ts';
 import {
+  formatCloseIssueNotice,
   formatIssueRef,
   isImportableInboxIssue,
   isSafeHttpUrl,
@@ -12,7 +13,7 @@ import {
 } from '../../domain/format.ts';
 import type { InboxIssue } from '../../domain/models.ts';
 import { isClaimedByOtherHost, normalizeHost } from '../../domain/plans.ts';
-import { button, runAsync } from '../primitives.ts';
+import { button, confirmButton, runAsync } from '../primitives.ts';
 
 export const renderSelectedInboxDetail = (
   facade: DashboardFacade,
@@ -90,6 +91,38 @@ export const renderSelectedInboxDetail = (
                 disabled: Boolean(facade.state.busy) || claimedByOther,
               },
             ),
+          ),
+        )
+        .child(
+          confirmButton(
+            facade,
+            `awaiting-detail-close-issue-${issue.issueNumber}`,
+            `close-issue:${issue.issueNumber}`,
+            'Close issue',
+            'Confirm close?',
+            p,
+            (cx) =>
+              runAsync(cx, (notify) =>
+                facade.act(
+                  `Close #${issue.issueNumber}`,
+                  ['order', 'close', `#${issue.issueNumber}`, '--json'],
+                  notify,
+                  {
+                    formatNotice: formatCloseIssueNotice,
+                    onSuccess: () => {
+                      if (
+                        facade.state.selectedInboxIssue === issue.issueNumber
+                      ) {
+                        facade.selectInboxIssue(issue.issueNumber);
+                      }
+                    },
+                  },
+                ),
+              ),
+            {
+              danger: true,
+              disabled: Boolean(facade.state.busy) || claimedByOther,
+            },
           ),
         )
         .child(

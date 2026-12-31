@@ -164,6 +164,9 @@ const depsOf = (
       createIssue: async () => {
         throw new Error('not used by clean');
       },
+      closeIssue: async () => {
+        throw new Error('not used by clean');
+      },
       commentIssue: async () => {
         throw new Error('not used by clean');
       },

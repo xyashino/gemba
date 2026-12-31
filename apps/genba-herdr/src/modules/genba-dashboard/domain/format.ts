@@ -87,6 +87,19 @@ export const formatCreatedOrderNotice = (
     ? `Created #${created.issueNumber} (${created.slug})`
     : `Created ${created.slug}`;
 
+export const formatCloseIssueNotice = (stdout: string): string => {
+  const report = parseJsonSafe(stdout) as {
+    issueNumber?: number;
+    alreadyClosed?: boolean;
+  } | null;
+  if (!report || typeof report !== 'object') return 'Close issue ok';
+  const issueRef = formatIssueRef(report.issueNumber);
+  if (report.alreadyClosed) {
+    return issueRef ? `Already closed ${issueRef}` : 'Issue already closed';
+  }
+  return issueRef ? `Closed ${issueRef}` : 'Close issue ok';
+};
+
 export const summarizeImport = (stdout: string): string => {
   const report = parseJsonSafe(stdout) as {
     imported?: number;

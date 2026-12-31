@@ -5,6 +5,7 @@ import type { Palette } from '../../configuration/palette.ts';
 import { inboxTone } from '../../configuration/palette.ts';
 import type { DashboardFacade } from '../../core/facade.ts';
 import {
+  formatCloseIssueNotice,
   formatIssueRef,
   isImportableInboxIssue,
   isSafeHttpUrl,
@@ -154,6 +155,36 @@ const renderAwaitingCard = (
                 disabled: Boolean(state.busy) || claimedByOther,
               },
             ),
+          ),
+        )
+        .child(
+          confirmButton(
+            facade,
+            `awaiting-close-${issue.issueNumber}`,
+            `close-issue:${issue.issueNumber}`,
+            'Close issue',
+            'Confirm close?',
+            p,
+            (cx) =>
+              runAsync(cx, (notify) =>
+                facade.act(
+                  `Close #${issue.issueNumber}`,
+                  ['order', 'close', `#${issue.issueNumber}`, '--json'],
+                  notify,
+                  {
+                    formatNotice: formatCloseIssueNotice,
+                    onSuccess: () => {
+                      if (state.selectedInboxIssue === issue.issueNumber) {
+                        facade.selectInboxIssue(issue.issueNumber);
+                      }
+                    },
+                  },
+                ),
+              ),
+            {
+              danger: true,
+              disabled: Boolean(state.busy) || claimedByOther,
+            },
           ),
         ),
     );

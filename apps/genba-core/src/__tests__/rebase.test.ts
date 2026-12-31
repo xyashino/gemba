@@ -286,6 +286,9 @@ const stubForge = (prs: Record<number, PrInfo>): ForgePort => ({
   createIssue: async () => {
     throw new Error('unused');
   },
+  closeIssue: async () => {
+    throw new Error('unused');
+  },
   commentIssue: async () => {
     throw new Error('unused');
   },
