@@ -1,0 +1,96 @@
+---
+name: setup-gemba
+description: "Build and install the gc CLI from a Gemba checkout, then set up a target git repo with gc init and gc doctor. ONLY activate when the user explicitly asks (e.g. 'use setup-gemba', 'install gemba', 'set up gemba on this repo'). Never activate automatically."
+---
+
+# Setup Gemba
+
+## Activation
+
+Explicit ask only. Never start setup on your own, even when a repo has no `.genba/` folder.
+
+## Rules
+
+- Ask before you overwrite anything: an existing `genba` binary, `.genba/config.json`, or the lines in `.genba/lines/` that `genba init --force` replaces.
+- Never log in for the user (`gh auth login`, `glab auth login`). Tell them to run it.
+- Never print tokens or auth details. Report login status as pass or fail only.
+- Never edit runner trust or permission settings. The user answers those prompts themselves.
+- Do not start the daemon (`genba start`), commit, push or open a PR unless the user asks.
+- Warn the user: agents run with their user rights and without permission prompts. Use Gemba only on repos they trust.
+
+## 1. Prerequisites
+
+Check each one, report what is missing, and install nothing silently:
+
+```sh
+bun --version
+git --version
+node --version
+git remote get-url origin        # genba needs an origin remote
+gh auth status                   # GitHub; or: glab auth status (GitLab)
+command -v claude                # runner: claude is the verified one
+```
+
+The README lists other runners (`codex`, `copilot`, `cursor`, `opencode`, `antigravity`). They are unverified.
+
+If `herdr: true` is set in `.genba/config.json`, a herdr server must be running. Start it as herdr's own docs say (`herdr --help` lists commands).
+
+## 2. Install
+
+From a published GitHub Release (no Gemba checkout needed, Linux x64/arm64 or macOS arm64/x64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/xyashino/gemba/main/scripts/install-release.sh | sh
+```
+
+Windows x64 (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/xyashino/gemba/main/scripts/install-release.ps1 | iex
+```
+
+Or build from a Gemba checkout:
+
+```sh
+bun install
+bun run build                            # compiles apps/gemba-core/dist/gc
+command -v genba && ls -l "$(command -v genba)"   # existing install?
+node scripts/install.mjs                 # copies to ~/.local/bin/genba
+node scripts/install.mjs --prefix <dir>  # copies to <dir>/bin/genba
+```
+
+- Both installers overwrite an existing `genba` without asking. If one exists, ask the user first.
+- `PREFIX=<dir>` sets the install prefix for both scripts; `--prefix <dir>` wins for `scripts/install.mjs`.
+- `GENBA_INSTALL_DIR=<dir>` overrides the default `%LOCALAPPDATA%\gemba` directory for `scripts/install-release.ps1`.
+- `DESTDIR` is a staging root for `scripts/install.mjs`, not a second prefix: `DESTDIR=/x` with the default dir installs to `/x/home/<user>/.local/bin/genba`. Leave it unset for a normal install.
+- If the install directory is not on `PATH`, the script says so. Tell the user.
+- Verify with `genba --version` and `genba --help`.
+
+## 3. Set up the target repo
+
+```sh
+cd <repo>
+genba init        # writes .genba/config.json and the lines in .genba/lines/
+genba doctor      # checks config, runners, forge login and daemon
+```
+
+- Roles are built in. Only `.genba/roles/` holds overrides, and `init` never writes there.
+- `init` refuses to run over an existing config. `genba init --force` replaces `.genba/config.json` and the lines; `.genba/roles/` is left alone. Ask first.
+- `doctor` exits 1 when a check fails. Fix each `fail` line, and report each `warn`.
+- Do not run `genba run`, `genba start` or `genba stop` here unless the user asks.
+
+## 4. Headless server with `herdr: true`
+
+With `herdr: true`, each agent runs in an interactive herdr tab, and Gemba does not edit runner trust settings. The user who runs gemba must answer these prompts in the pane:
+
+- Claude's folder trust prompt.
+- The bypass-mode warning: the Claude runner starts with `--dangerously-skip-permissions`.
+
+Tell the user this. Do not say which folders the trust covers beyond what you have checked.
+
+## 5. Report
+
+- Where `genba` is installed, and whether `genba --help` runs.
+- Whether `init` ran or was skipped, and the `doctor` result: each `fail` and `warn` line.
+- What the user must do: logins, the trust prompt, the herdr server.
+- Anything skipped, and why.

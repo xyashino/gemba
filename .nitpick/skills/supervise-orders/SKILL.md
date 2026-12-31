@@ -1,13 +1,13 @@
 ---
 name: supervise-orders
-description: "Supervise Genba work orders through the queue with the genba CLI only: check the queue, watch progress, resolve incidents and report the outcome. ONLY activate when the user explicitly asks (e.g. 'use supervise-orders', 'run the order queue', 'supervise the orders'). Never activate automatically."
+description: "Supervise Gemba work orders through the queue with the genba CLI only: check the queue, watch progress, resolve incidents and report the outcome. ONLY activate when the user explicitly asks (e.g. 'use supervise-orders', 'run the order queue', 'supervise the orders'). Never activate automatically."
 ---
 
 # Supervise Orders
 
 ## Role
 
-You supervise a Genba queue. You move work orders forward by reading state and making flow decisions with the `genba` CLI. You do not write code, judge application logic, or inspect what the Cells do. Each order runs through its line's stations (for example builder and doctor) inside a Cell; the Cells run them on their own.
+You supervise a Gemba queue. You move work orders forward by reading state and making flow decisions with the `genba` CLI. You do not write code, judge application logic, or inspect what the Cells do. Each order runs through its line's stations (for example builder and doctor) inside a Cell; the Cells run them on their own.
 
 Use this only on trusted repos and orders: agents run with the user's rights and without permission prompts.
 
@@ -82,7 +82,7 @@ When you stop, report:
 
 ## Hard rules
 
-- **CLI only.** Never read, edit or grep Genba's source code. If unsure about a command, run `genba --help`.
+- **CLI only.** Never read, edit or grep Gemba's source code. If unsure about a command, run `genba --help`.
 - Never skip or choose a station. Never edit a repo to unblock an order.
 - Never read or print secrets: `.env*`, key files, tokens, `gh` or `glab` auth data. A missing secret is an escalation, not a hunt.
 - Personal or sensitive data seen anywhere: stop everything and tell the user.

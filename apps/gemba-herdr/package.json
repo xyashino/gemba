@@ -1,0 +1,32 @@
+{
+  "name": "@repo/gemba-herdr",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    "./mods": "./src/mods.ts"
+  },
+  "bin": {
+    "gemba-herdr": "./src/bin.ts"
+  },
+  "dependencies": {
+    "@repo/factory-client": "workspace:*",
+    "@repo/os-kit": "workspace:*"
+  },
+  "scripts": {
+    "build": "bun run scripts/build-mods.ts",
+    "check-types": "tsc --noEmit",
+    "install-mod": "bun run src/bin.ts install-mod",
+    "lint": "oxlint --deny-warnings",
+    "test": "bun --bun vitest run"
+  },
+  "devDependencies": {
+    "@repo/oxlint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

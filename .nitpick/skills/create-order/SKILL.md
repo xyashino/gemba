@@ -11,7 +11,7 @@ Explicit only. Run when the user asks to create a work order or names this skill
 
 ## What an order is
 
-One GitHub or GitLab Issue labeled `genba:order` (configurable via `orders.label` in `.genba/config.json`). Create it with `genba order create` (add `--import` to queue immediately) or import existing labeled issues with `genba order import`. Genba queues it and a builder agent runs the body on a line. The builder sees the body only, not this chat. So the issue body stands alone: no "as discussed", no "see above", no chat references.
+One GitHub or GitLab Issue labeled `genba:order` (configurable via `orders.label` in `.genba/config.json`). Create it with `genba order create` (add `--import` to queue immediately) or import existing labeled issues with `genba order import`. Gemba queues it and a builder agent runs the body on a line. The builder sees the body only, not this chat. So the issue body stands alone: no "as discussed", no "see above", no chat references.
 
 ## Format
 

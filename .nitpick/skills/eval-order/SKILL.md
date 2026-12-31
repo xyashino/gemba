@@ -1,6 +1,6 @@
 ---
 name: eval-order
-description: "Run two variants of a Genba order with genba order run --no-deliver, collect metrics, blind-judge diffs, and print A/B comparison report. ONLY activate when user explicitly asks (e.g. 'use eval-order', 'compare lines', 'eval this order'). Never activate automatically."
+description: "Run two variants of a Gemba order with genba order run --no-deliver, collect metrics, blind-judge diffs, and print A/B comparison report. ONLY activate when user explicitly asks (e.g. 'use eval-order', 'compare lines', 'eval this order'). Never activate automatically."
 ---
 
 # Eval Order

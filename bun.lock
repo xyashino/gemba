@@ -15,9 +15,9 @@
         "typescript": "catalog:",
       },
     },
-    "apps/genba-core": {
-      "name": "@repo/genba-core",
-      "version": "0.2.2",
+    "apps/gemba-core": {
+      "name": "@repo/gemba-core",
+      "version": "0.3.2",
       "bin": {
         "gc": "./src/bin.ts",
       },
@@ -42,11 +42,11 @@
         "vitest": "catalog:",
       },
     },
-    "apps/genba-herdr": {
-      "name": "@repo/genba-herdr",
+    "apps/gemba-herdr": {
+      "name": "@repo/gemba-herdr",
       "version": "0.1.0",
       "bin": {
-        "genba-herdr": "./src/bin.ts",
+        "gemba-herdr": "./src/bin.ts",
       },
       "dependencies": {
         "@repo/factory-client": "workspace:*",
@@ -398,9 +398,9 @@
 
     "@repo/forge": ["@repo/forge@workspace:packages/forge"],
 
-    "@repo/genba-core": ["@repo/genba-core@workspace:apps/genba-core"],
+    "@repo/gemba-core": ["@repo/gemba-core@workspace:apps/gemba-core"],
 
-    "@repo/genba-herdr": ["@repo/genba-herdr@workspace:apps/genba-herdr"],
+    "@repo/gemba-herdr": ["@repo/gemba-herdr@workspace:apps/gemba-herdr"],
 
     "@repo/line": ["@repo/line@workspace:packages/line"],
 

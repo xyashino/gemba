@@ -13,11 +13,11 @@ describe('Compiled entry detection', () => {
   });
 
   it('treats source entries as not compiled', () => {
-    expect(isCompiledEntry('/home/dev/genba/apps/genba-core/src/bin.ts')).toBe(
+    expect(isCompiledEntry('/home/dev/gemba/apps/gemba-core/src/bin.ts')).toBe(
       false,
     );
-    expect(isCompiledEntry('C:\\dev\\genba\\apps\\genba\\src\\bin.ts')).toBe(
-      false,
-    );
+    expect(
+      isCompiledEntry('C:\\dev\\gemba\\apps\\gemba-core\\src\\bin.ts'),
+    ).toBe(false);
   });
 });
