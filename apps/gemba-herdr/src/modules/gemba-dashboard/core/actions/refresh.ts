@@ -2,6 +2,7 @@ import {
   ACTIVITY_LIMIT,
   CHECKS_REFRESH_MS,
   INBOX_REFRESH_MS,
+  OPEN_PRS_REFRESH_MS,
   PR_SYNC_REFRESH_MS,
 } from '../../configuration/constraints.ts';
 import { hasOpenPr } from '../../domain/board.ts';
@@ -13,6 +14,7 @@ import {
   errorOutputOf,
   parseChecksMap,
   parseInbox,
+  parseOpenPrs,
   parseOrderDetail,
   parseSnapshot,
   parseSyncUpdatedCount,
@@ -92,6 +94,32 @@ const scheduleInboxRefresh = (
     if (!inbox) return;
     store.state.inbox = inbox;
     pruneSelectedInboxIssue(store);
+    notify();
+  });
+};
+
+const scheduleOpenPrsRefresh = (
+  store: DashboardStore,
+  repo: DashboardRepository,
+  notify: () => void,
+  generation: number,
+  forceOpenPrs: boolean,
+): void => {
+  const now = Date.now();
+  if (
+    !forceOpenPrs &&
+    store.state.lastOpenPrsAt !== null &&
+    now - store.state.lastOpenPrsAt < OPEN_PRS_REFRESH_MS
+  ) {
+    return;
+  }
+  store.state.lastOpenPrsAt = now;
+  void repo.getOpenPrs().then((prsRes) => {
+    if (store.state.targetGeneration !== generation) return;
+    if (!prsRes || prsRes.code !== 0) return;
+    const openPrs = parseOpenPrs(prsRes.stdout);
+    if (!openPrs) return;
+    store.state.openPrs = openPrs;
     notify();
   });
 };
@@ -245,6 +273,13 @@ export const refreshDashboard = async (
         Boolean(opts.forceChecks || opts.forceSnapshot),
       );
     }
+    scheduleOpenPrsRefresh(
+      store,
+      repo,
+      notify,
+      generation,
+      Boolean(opts.forceChecks || opts.forceSnapshot),
+    );
     schedulePrSync(
       store,
       repo,

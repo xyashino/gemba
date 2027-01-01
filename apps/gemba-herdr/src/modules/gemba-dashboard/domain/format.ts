@@ -100,6 +100,20 @@ export const formatCloseIssueNotice = (stdout: string): string => {
   return issueRef ? `Closed ${issueRef}` : 'Close issue ok';
 };
 
+export const formatOrderUnlockNotice = (stdout: string): string => {
+  const report = parseJsonSafe(stdout) as {
+    issueNumber?: number;
+    removedLabels?: string[];
+  } | null;
+  if (!report || typeof report !== 'object') return 'Order unlocked';
+  const issueRef = formatIssueRef(report.issueNumber);
+  const removed = Array.isArray(report.removedLabels)
+    ? report.removedLabels.length
+    : 0;
+  const prefix = issueRef ? `Unlocked ${issueRef}` : 'Order unlocked';
+  return removed > 0 ? `${prefix} (removed ${removed} label(s))` : prefix;
+};
+
 export const summarizeImport = (stdout: string): string => {
   const report = parseJsonSafe(stdout) as {
     imported?: number;

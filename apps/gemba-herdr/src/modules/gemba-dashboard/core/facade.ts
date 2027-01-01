@@ -180,6 +180,7 @@ export const createDashboardFacade = (
       store.state.orderDetails = {};
       store.state.loadingDetailSlug = null;
       store.state.inbox = null;
+      store.state.openPrs = [];
       store.state.incidents = [];
       store.state.stats = null;
       store.state.activity = [];
@@ -189,6 +190,7 @@ export const createDashboardFacade = (
       store.state.lastEventSeq = null;
       store.state.lastChecksAt = null;
       store.state.lastInboxAt = null;
+      store.state.lastOpenPrsAt = null;
       store.state.lastSyncAt = null;
       store.state.prPreview = null;
       store.state.connection = transitionConnection(store.state.connection, {
@@ -246,7 +248,12 @@ export const createDashboardFacade = (
       store.state.selectedSlug = next;
       store.state.selectedInboxIssue = null;
       store.state.confirmKey = null;
-      if (next) {
+      const isExternalPr =
+        next !== null &&
+        store.state.openPrs.some(
+          (pr) => !pr.orderSlug && `pr-${pr.number}` === next,
+        );
+      if (next && !isExternalPr) {
         await loadOrderDetail(store, repo, next, notify);
       } else {
         notify();

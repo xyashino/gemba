@@ -4,10 +4,7 @@ import { h_flex } from 'gpui-base';
 import { TABS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
-import {
-  awaitingInboxIssues,
-  partitionOrdersForBoard,
-} from '../domain/board.ts';
+import { awaitingInboxIssues, buildBoardColumns } from '../domain/board.ts';
 import { isSafeHttpUrl } from '../domain/format.ts';
 import { runAsync } from './primitives.ts';
 
@@ -16,9 +13,12 @@ export const renderTabs = (
   p: Palette,
 ): ElementBuilder => {
   const { state } = facade;
-  const { activeCount, history } = partitionOrdersForBoard(
-    state.queue?.orders ?? [],
-  );
+  const { activeCount, history } = buildBoardColumns({
+    inboxIssues: state.inbox?.issues,
+    localOrders: state.queue?.orders ?? [],
+    openPrs: state.openPrs,
+    currentHost: state.currentHost,
+  });
   const awaitingCount = awaitingInboxIssues(state.inbox?.issues).length;
   const incCount = state.incidents.length;
 

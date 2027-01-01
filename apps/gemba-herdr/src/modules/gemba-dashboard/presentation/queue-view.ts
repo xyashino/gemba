@@ -6,10 +6,7 @@ import type { HerdrSpace } from 'herdr';
 import { KANBAN_COLUMNS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
-import {
-  awaitingInboxIssues,
-  partitionOrdersForBoard,
-} from '../domain/board.ts';
+import { awaitingInboxIssues, buildBoardColumns } from '../domain/board.ts';
 import { isImportableInboxIssue } from '../domain/format.ts';
 import type { OrderItem } from '../domain/models.ts';
 import { renderAwaitingColumn } from './queue/awaiting-column.ts';
@@ -37,15 +34,19 @@ export const renderQueue = (
   const { machine } = facade.target();
   const orders = state.queue?.orders ?? [];
   const cells = state.queue?.cells ?? [];
-  const { columns } = partitionOrdersForBoard(orders);
+  const { columns } = buildBoardColumns({
+    inboxIssues: state.inbox?.issues,
+    localOrders: orders,
+    openPrs: state.openPrs,
+    currentHost: state.currentHost,
+  });
+  const allBoardItems = KANBAN_COLUMNS.flatMap((col) => columns[col.id]);
   const awaitingIssues = awaitingInboxIssues(state.inbox?.issues);
   const importableAwaitingIssues = awaitingIssues.filter(
     isImportableInboxIssue,
   );
   const selectedOrder = state.selectedSlug
-    ? (KANBAN_COLUMNS.flatMap((col) => columns[col.id]).find(
-        (o) => o.slug === state.selectedSlug,
-      ) ?? null)
+    ? (allBoardItems.find((o) => o.slug === state.selectedSlug) ?? null)
     : null;
   const selectedInboxIssue =
     !selectedOrder && state.selectedInboxIssue !== null
@@ -129,6 +130,7 @@ export const renderQueue = (
               cells,
               p,
               onOpenPrPreview,
+              allBoardItems,
             ),
           ),
         ),

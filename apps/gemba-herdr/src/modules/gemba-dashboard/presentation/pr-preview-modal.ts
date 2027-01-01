@@ -245,10 +245,12 @@ export const renderPrPreview = (
   const canOpenUrl = isSafeHttpUrl(prUrl);
   const canMerge =
     Boolean(pr) &&
+    !preview.isExternalPr &&
     preview.status === 'delivered' &&
     pr!.state === 'open' &&
     !state.busy;
-  const canRebase = Boolean(pr) && pr!.state === 'open' && !state.busy;
+  const canRebase =
+    Boolean(pr) && !preview.isExternalPr && pr!.state === 'open' && !state.busy;
   const evidenceCard = data
     ? renderEvidences(data.evidenceFiles, preview.slug, facade.target(), p)
     : null;

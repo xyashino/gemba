@@ -43,6 +43,7 @@ const createMockRepo = (
   runGemba: vi.fn(async () => ok()),
   getChecks: vi.fn(async () => ok([])),
   getInbox: vi.fn(async () => ok({ lines: ['standard'], issues: [] })),
+  getOpenPrs: vi.fn(async () => ok([])),
   syncPrs: vi.fn(async () => ok({ updated: [] })),
   getSnapshot: vi.fn(async () => snapshotJson(1)),
   getOrderDetail: vi.fn(async () => ok({ steps: [] })),

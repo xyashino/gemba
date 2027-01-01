@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult } from 'herdr';
 import {
   INBOX_REFRESH_MS,
+  OPEN_PRS_REFRESH_MS,
   RECONNECT_BACKOFF_MS,
 } from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
@@ -77,6 +78,7 @@ const createMockRepo = (
   getInbox: vi.fn(async () =>
     ok({ lines: ['standard', 'fast'], label: 'genba:order', issues: [] }),
   ),
+  getOpenPrs: vi.fn(async () => ok([])),
   syncPrs: vi.fn(async () =>
     ok({ updated: [], open: [], stacked: [], skipped: [] }),
   ),
@@ -1125,5 +1127,161 @@ describe('dashboard facade', () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  it('refreshes open PRs on unchanged snapshot cadence and ignores stale responses after target switch', async () => {
+    let now = 100_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const store = createDashboardStore();
+      let resolveOldPrs: (res: ExecResult | null) => void = () => {};
+      const getSnapshot = vi
+        .fn<DashboardRepository['getSnapshot']>()
+        .mockResolvedValueOnce(ok(snapshotPayload({ seq: 1 })))
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 1 }))
+        .mockResolvedValueOnce(ok({ unchanged: true, seq: 1 }))
+        .mockResolvedValueOnce(ok(snapshotPayload({ seq: 2 })));
+      const getOpenPrs = vi
+        .fn<DashboardRepository['getOpenPrs']>()
+        .mockResolvedValueOnce(
+          ok([
+            {
+              number: 101,
+              url: 'https://github.com/xyashino/gemba/pull/101',
+              title: 'Initial PR',
+              state: 'open',
+              isDraft: false,
+              mergeable: 'mergeable',
+              headBranch: 'feat/a',
+              baseBranch: 'main',
+              updatedAt: '2026-12-31T00:00:00Z',
+              orderSlug: null,
+              orderStatus: null,
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveOldPrs = resolve;
+            }),
+        )
+        .mockResolvedValueOnce(
+          ok([
+            {
+              number: 202,
+              url: 'https://github.com/xyashino/gemba/pull/202',
+              title: 'New target PR',
+              state: 'open',
+              isDraft: false,
+              mergeable: 'mergeable',
+              headBranch: 'feat/b',
+              baseBranch: 'main',
+              updatedAt: '2026-12-31T00:00:00Z',
+              orderSlug: null,
+              orderStatus: null,
+            },
+          ]),
+        );
+      const repo = createMockRepo({ getSnapshot, getOpenPrs });
+      const facade = createDashboardFacade(store, repo, () => ({
+        machine: null,
+        cwd: '/repo',
+      }));
+
+      await facade.refresh(() => {});
+      await flushMicrotasks();
+      expect(getOpenPrs).toHaveBeenCalledTimes(1);
+      expect(facade.state.openPrs.map((pr) => pr.number)).toEqual([101]);
+
+      now += OPEN_PRS_REFRESH_MS - 1;
+      await facade.refresh(() => {});
+      expect(getOpenPrs).toHaveBeenCalledTimes(1);
+
+      now += 1;
+      await facade.refresh(() => {});
+      expect(getOpenPrs).toHaveBeenCalledTimes(2);
+
+      await facade.selectTarget({ machine: 'vps-2', cwd: '/repo-2' }, () => {});
+      resolveOldPrs(
+        ok([
+          {
+            number: 999,
+            url: 'https://github.com/xyashino/gemba/pull/999',
+            title: 'Stale PR',
+            state: 'open',
+            isDraft: false,
+            mergeable: 'mergeable',
+            headBranch: 'feat/stale',
+            baseBranch: 'main',
+            updatedAt: '2026-12-31T00:00:00Z',
+            orderSlug: null,
+            orderStatus: null,
+          },
+        ]),
+      );
+      await flushMicrotasks();
+
+      expect(facade.state.openPrs.map((pr) => pr.number)).toEqual([202]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('opens external PR preview using numeric prNumber and skips local order detail load', async () => {
+    const store = createDashboardStore();
+    const getPrView = vi.fn<DashboardRepository['getPrView']>(async () =>
+      ok({
+        pr: {
+          number: 77,
+          title: 'Human PR',
+          state: 'open',
+          isDraft: false,
+          mergeable: 'mergeable',
+          url: 'https://github.com/xyashino/gemba/pull/77',
+          files: [],
+        },
+      }),
+    );
+    const getOrderDetail = vi.fn<DashboardRepository['getOrderDetail']>(
+      async () => ok({ steps: [] }),
+    );
+    const repo = createMockRepo({ getPrView, getOrderDetail });
+    const facade = createDashboardFacade(store, repo, () => ({
+      machine: null,
+      cwd: '/repo',
+    }));
+    store.state.openPrs = [
+      {
+        number: 77,
+        url: 'https://github.com/xyashino/gemba/pull/77',
+        title: 'Human PR',
+        state: 'open',
+        isDraft: false,
+        mergeable: 'mergeable',
+        headBranch: 'patch-1',
+        baseBranch: 'main',
+        updatedAt: '2026-12-31T00:00:00Z',
+        orderSlug: null,
+        orderStatus: null,
+      },
+    ];
+
+    await facade.toggleOrder('pr-77', () => {});
+    expect(getOrderDetail).not.toHaveBeenCalled();
+
+    await facade.openPrPreview(
+      {
+        slug: 'pr-77',
+        status: 'delivered',
+        prNumber: 77,
+        prUrl: 'https://github.com/xyashino/gemba/pull/77',
+        isExternalPr: true,
+      },
+      () => {},
+    );
+    expect(getPrView).toHaveBeenCalledWith('77');
+    expect(facade.state.prPreview?.isExternalPr).toBe(true);
+    expect(facade.state.prPreview?.prNumber).toBe(77);
   });
 });

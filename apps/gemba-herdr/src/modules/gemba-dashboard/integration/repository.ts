@@ -19,6 +19,7 @@ export type DashboardRepository = {
   runGemba: (args: readonly string[], timeout?: number) => Promise<ExecResult>;
   getChecks: () => Promise<ExecResult | null>;
   getInbox: () => Promise<ExecResult | null>;
+  getOpenPrs: () => Promise<ExecResult | null>;
   syncPrs: () => Promise<ExecResult | null>;
   getSnapshot: (opts: SnapshotOptions) => Promise<ExecResult>;
   getOrderDetail: (slug: string) => Promise<ExecResult>;
@@ -55,6 +56,8 @@ export const createDashboardRepository = (
     getChecks: () =>
       runGemba(['pr', 'checks', '--json'], CHECKS_TIMEOUT_MS).catch(() => null),
     getInbox: () => runGemba(['order', 'inbox', '--json']).catch(() => null),
+    getOpenPrs: () =>
+      runGemba(['pr', 'list', '--state', 'open', '--json']).catch(() => null),
     syncPrs: () =>
       runGemba(['pr', 'sync', '--json'], PR_SYNC_TIMEOUT_MS).catch(() => null),
     getSnapshot: async (opts) => {

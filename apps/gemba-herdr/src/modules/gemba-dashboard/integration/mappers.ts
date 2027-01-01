@@ -6,6 +6,7 @@ import type {
   InboxData,
   InboxIssue,
   IncidentItem,
+  OpenPrItem,
   OrderDetail,
   PrViewData,
   QueueData,
@@ -192,6 +193,58 @@ export const parseSyncUpdatedCount = (stdout: string): number => {
 
 export const parseInbox = (stdout: string): InboxData | null =>
   normalizeInboxData(parseJson<unknown>(stdout));
+
+export const parseOpenPrs = (stdout: string): OpenPrItem[] | null => {
+  const parsed = parseJson<unknown>(stdout);
+  if (!Array.isArray(parsed)) return null;
+  const items: OpenPrItem[] = [];
+  for (const raw of parsed) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const entry = raw as Record<string, unknown>;
+    if (
+      typeof entry.number !== 'number' ||
+      !Number.isSafeInteger(entry.number) ||
+      entry.number < 1 ||
+      typeof entry.title !== 'string' ||
+      typeof entry.state !== 'string'
+    ) {
+      continue;
+    }
+    items.push({
+      number: entry.number,
+      url:
+        typeof entry.url === 'string' && entry.url.length > 0
+          ? entry.url
+          : null,
+      title: entry.title,
+      state: entry.state,
+      isDraft: entry.isDraft === true,
+      mergeable:
+        typeof entry.mergeable === 'string' ? entry.mergeable : 'unknown',
+      headBranch:
+        typeof entry.headBranch === 'string' && entry.headBranch.length > 0
+          ? entry.headBranch
+          : null,
+      baseBranch:
+        typeof entry.baseBranch === 'string' && entry.baseBranch.length > 0
+          ? entry.baseBranch
+          : null,
+      updatedAt:
+        typeof entry.updatedAt === 'string' && entry.updatedAt.length > 0
+          ? entry.updatedAt
+          : null,
+      orderSlug:
+        typeof entry.orderSlug === 'string' && entry.orderSlug.length > 0
+          ? entry.orderSlug
+          : null,
+      orderStatus:
+        typeof entry.orderStatus === 'string' && entry.orderStatus.length > 0
+          ? entry.orderStatus
+          : null,
+    });
+  }
+  return items;
+};
 
 export const parseServerHost = (stdout: string): string | null => {
   const parsed = parseJson<{ host?: unknown }>(stdout);

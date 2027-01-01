@@ -14,6 +14,7 @@ export const loadPrPreview = async (
   repo: DashboardRepository,
   slug: string,
   notify: () => void,
+  prRef = slug,
 ): Promise<void> => {
   const preview = store.state.prPreview;
   if (!preview || preview.slug !== slug) return;
@@ -21,7 +22,7 @@ export const loadPrPreview = async (
   preview.error = null;
   notify();
   try {
-    const res = await repo.getPrView(slug);
+    const res = await repo.getPrView(prRef);
     if (!store.state.prPreview || store.state.prPreview.slug !== slug) return;
     if (res.code !== 0) {
       throw new Error(
@@ -58,10 +59,16 @@ export const openPrPreview = (
   order: OrderItem,
   notify: () => void,
 ): Promise<void> => {
+  const isExternalPr = Boolean(order.isExternalPr);
+  const prNumber = order.prNumber ?? null;
+  const prRef =
+    isExternalPr && prNumber !== null ? String(prNumber) : order.slug;
   store.state.prPreview = {
     slug: order.slug,
     status: order.status,
     prUrl: order.prUrl ?? null,
+    prNumber,
+    isExternalPr,
     loading: true,
     error: null,
     notice: null,
@@ -69,7 +76,7 @@ export const openPrPreview = (
     mergeMethod: 'squash',
     confirmingMerge: false,
   };
-  return loadPrPreview(store, repo, order.slug, notify);
+  return loadPrPreview(store, repo, order.slug, notify, prRef);
 };
 
 export const closePrPreview = (store: DashboardStore): void => {
@@ -96,7 +103,7 @@ export const triggerPreviewMerge = async (
   notify: () => void,
 ): Promise<void> => {
   const preview = store.state.prPreview;
-  if (!preview || store.state.busy) return;
+  if (!preview || preview.isExternalPr || store.state.busy) return;
   if (!preview.confirmingMerge) {
     preview.confirmingMerge = true;
     preview.error = null;
@@ -145,7 +152,7 @@ export const triggerPreviewRebase = async (
   notify: () => void,
 ): Promise<void> => {
   const preview = store.state.prPreview;
-  if (!preview || store.state.busy) return;
+  if (!preview || preview.isExternalPr || store.state.busy) return;
   const { slug } = preview;
   store.state.busy = `Rebase ${slug}`;
   preview.error = null;

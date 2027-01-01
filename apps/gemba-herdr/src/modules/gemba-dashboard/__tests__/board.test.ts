@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   awaitingInboxIssues,
+  buildBoardColumns,
   filterHistoryOrders,
   hasOpenPr,
   partitionOrdersForBoard,
   queuedAwaitingLabel,
 } from '../domain/board.ts';
-import type { InboxIssue, OrderItem } from '../domain/models.ts';
+import type { InboxIssue, OpenPrItem, OrderItem } from '../domain/models.ts';
 
 const order = (
   slug: string,
@@ -162,5 +163,163 @@ describe('board domain', () => {
     expect(queuedAwaitingLabel({}, [{ cellId: 'cell-1', state: 'idle' }])).toBe(
       'awaiting',
     );
+  });
+
+  it('places issues by GitHub status label, overlays local telemetry, and preserves issue-less local orders', () => {
+    const inboxIssues: InboxIssue[] = [
+      {
+        issueNumber: 10,
+        issueUrl: 'https://github.com/xyashino/gemba/issues/10',
+        slug: 'awaiting-item',
+        state: 'ready',
+        status: null,
+      },
+      {
+        issueNumber: 11,
+        issueUrl: 'https://github.com/xyashino/gemba/issues/11',
+        slug: 'local-queued',
+        state: 'known',
+        status: 'queued',
+        host: 'host-a',
+        planId: 'plan-1',
+      },
+      {
+        issueNumber: 12,
+        issueUrl: 'https://github.com/xyashino/gemba/issues/12',
+        slug: 'foreign-running',
+        state: 'known',
+        status: 'running',
+        host: 'host-b',
+        planId: 'plan-2',
+      },
+      {
+        issueNumber: 13,
+        issueUrl: 'https://github.com/xyashino/gemba/issues/13',
+        slug: 'foreign-blocked',
+        state: 'known',
+        status: 'blocked',
+        host: 'host-b',
+      },
+      {
+        issueNumber: 14,
+        issueUrl: 'https://github.com/xyashino/gemba/issues/14',
+        slug: 'delivered-issue',
+        state: 'known',
+        status: 'delivered',
+        host: 'host-a',
+        planId: 'plan-1',
+      },
+    ];
+    const localOrders: OrderItem[] = [
+      order('local-queued', 'queued', {
+        issueNumber: 11,
+        waitingOn: { slug: 'dep-order', status: 'running' },
+        host: 'host-a',
+      }),
+      order('memory-consolidate', 'running', { issueNumber: null }),
+      order('foreign-running', 'running', {
+        issueNumber: 12,
+        waitingOn: { slug: 'should-not-overlay', status: 'running' },
+      }),
+      order('done-merged', 'merged'),
+    ];
+    const openPrs: OpenPrItem[] = [
+      {
+        number: 42,
+        url: 'https://github.com/xyashino/gemba/pull/42',
+        title: 'Delivered PR',
+        state: 'open',
+        isDraft: false,
+        mergeable: 'mergeable',
+        headBranch: 'feat/delivered',
+        baseBranch: 'main',
+        updatedAt: '2026-12-31T00:00:00Z',
+        orderSlug: 'delivered-issue',
+        orderStatus: 'delivered',
+      },
+      {
+        number: 55,
+        url: 'https://github.com/xyashino/gemba/pull/55',
+        title: 'Human PR',
+        state: 'open',
+        isDraft: true,
+        mergeable: 'unknown',
+        headBranch: 'patch-1',
+        baseBranch: 'main',
+        updatedAt: '2026-12-31T01:00:00Z',
+        orderSlug: null,
+        orderStatus: null,
+      },
+    ];
+
+    const awaiting = awaitingInboxIssues(inboxIssues);
+    expect(awaiting.map((i) => i.slug)).toEqual(['awaiting-item']);
+
+    const board = buildBoardColumns({
+      inboxIssues,
+      localOrders,
+      openPrs,
+      currentHost: 'host-a',
+    });
+
+    expect(board.columns.queued).toHaveLength(1);
+    expect(board.columns.queued[0]).toMatchObject({
+      slug: 'local-queued',
+      waitingOn: { slug: 'dep-order', status: 'running' },
+      planId: 'plan-1',
+      isForeignIssue: false,
+    });
+    expect(board.columns.running.map((o) => o.slug)).toEqual([
+      'foreign-running',
+      'memory-consolidate',
+    ]);
+    expect(board.columns.running[0]).toMatchObject({
+      slug: 'foreign-running',
+      host: 'host-b',
+      planId: 'plan-2',
+      isForeignIssue: true,
+      waitingOn: null,
+    });
+    expect(board.columns.blocked[0]).toMatchObject({
+      slug: 'foreign-blocked',
+      host: 'host-b',
+      isForeignIssue: true,
+    });
+    expect(board.columns.delivered.map((o) => o.slug)).toEqual([
+      'delivered-issue',
+      'pr-55',
+    ]);
+    expect(board.columns.delivered[0]).toMatchObject({
+      prNumber: 42,
+      issueNumber: 14,
+      planId: 'plan-1',
+      host: 'host-a',
+      isExternalPr: false,
+    });
+    expect(board.columns.delivered[1]).toMatchObject({
+      prNumber: 55,
+      isExternalPr: true,
+      isDraft: true,
+    });
+    expect(board.activeCount).toBe(6);
+    expect(board.history.map((o) => o.slug)).toEqual(['done-merged']);
+  });
+
+  it('keeps local delivered open PR fallback when missing from openPrs list', () => {
+    const board = buildBoardColumns({
+      inboxIssues: [],
+      localOrders: [
+        order('local-delivered', 'delivered', {
+          prNumber: 88,
+          prOutcome: 'open',
+        }),
+      ],
+      openPrs: [],
+      currentHost: 'host-a',
+    });
+
+    expect(board.columns.delivered.map((o) => o.slug)).toEqual([
+      'local-delivered',
+    ]);
   });
 });

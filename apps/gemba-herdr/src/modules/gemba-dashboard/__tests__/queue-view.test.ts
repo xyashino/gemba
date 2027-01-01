@@ -649,4 +649,74 @@ describe('queue presentation helpers', () => {
     );
     expect(act).not.toHaveBeenCalled();
   });
+
+  it('shows host badge and unlock action on foreign-host cards and disables local cancel', () => {
+    const foreignOrder: OrderItem = {
+      slug: 'foreign-task',
+      status: 'running',
+      issueNumber: 71,
+      host: 'vps-eu',
+      isForeignIssue: true,
+    };
+    const { facade, act } = createFacade({ currentHost: 'vps-us' });
+    const card = asMock(
+      renderKanbanCard(facade, foreignOrder, [], DARK_PALETTE, vi.fn()),
+    );
+    expect(collectText(card).join(' ')).toContain('vps-eu');
+
+    const cx = createCx();
+    findById(card, 'card-unlock-foreign-task')?.onClick?.(undefined, cx);
+    expect(act).not.toHaveBeenCalled();
+
+    const armedCard = asMock(
+      renderKanbanCard(facade, foreignOrder, [], DARK_PALETTE, vi.fn()),
+    );
+    findById(armedCard, 'card-unlock-foreign-task')?.onClick?.(undefined, cx);
+    expect(act).toHaveBeenCalledWith(
+      'Unlock #71',
+      ['order', 'unlock', '71', '--json'],
+      expect.any(Function),
+      expect.objectContaining({ formatNotice: expect.any(Function) }),
+    );
+
+    act.mockClear();
+    const detail = asMock(
+      renderSelectedDetail(facade, foreignOrder, DARK_PALETTE, vi.fn()),
+    );
+    findById(detail, 'cancel-foreign-task')?.onClick?.(undefined, cx);
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('renders external PR cards with Preview PR and without order-only actions', () => {
+    const externalPr: OrderItem = {
+      slug: 'pr-99',
+      status: 'delivered',
+      title: 'Community fix',
+      prNumber: 99,
+      prUrl: 'https://github.com/xyashino/gemba/pull/99',
+      isDraft: true,
+      mergeable: 'mergeable',
+      isExternalPr: true,
+    };
+    const onOpenPrPreview = vi.fn();
+    const { facade } = createFacade();
+    const card = asMock(
+      renderKanbanCard(facade, externalPr, [], DARK_PALETTE, onOpenPrPreview),
+    );
+    const cardText = collectText(card).join(' ');
+    expect(cardText).toContain('PR #99');
+    expect(cardText).toContain('draft');
+    findById(card, 'card-preview-pr-pr-99')?.onClick?.(undefined, createCx());
+    expect(onOpenPrPreview).toHaveBeenCalledWith(
+      externalPr,
+      expect.any(Object),
+    );
+
+    const detail = asMock(
+      renderSelectedDetail(facade, externalPr, DARK_PALETTE, onOpenPrPreview),
+    );
+    expect(findById(detail, 'preview-pr-pr-99')).toBeDefined();
+    expect(findById(detail, 'rebase-pr-99')).toBeUndefined();
+    expect(findById(detail, 'cancel-pr-99')).toBeUndefined();
+  });
 });

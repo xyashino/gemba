@@ -5,10 +5,14 @@ import type { Palette } from '../../configuration/palette.ts';
 import { statusTone } from '../../configuration/palette.ts';
 import type { DashboardFacade } from '../../core/facade.ts';
 import { queuedAwaitingLabel } from '../../domain/board.ts';
-import { formatIssueRef, isSafeHttpUrl } from '../../domain/format.ts';
+import {
+  formatIssueRef,
+  formatOrderUnlockNotice,
+  isSafeHttpUrl,
+} from '../../domain/format.ts';
 import type { CellSummary, OrderItem } from '../../domain/models.ts';
-import { resolveOrderHost } from '../../domain/plans.ts';
-import { button, runAsync } from '../primitives.ts';
+import { isClaimedByOtherHost, resolveOrderHost } from '../../domain/plans.ts';
+import { button, confirmButton, runAsync } from '../primitives.ts';
 import { renderHostBadge } from './plan-group.ts';
 
 export const renderKanbanCard = (
@@ -20,8 +24,9 @@ export const renderKanbanCard = (
 ): ElementBuilder => {
   const { state } = facade;
   const selected = state.selectedSlug === order.slug;
+  const isExternalPr = Boolean(order.isExternalPr);
   const tone = statusTone(p, order.status);
-  const check = state.checksBySlug[order.slug] ?? null;
+  const check = isExternalPr ? null : (state.checksBySlug[order.slug] ?? null);
   const checkTone = check ? statusTone(p, check.state) : null;
   const awaitingText =
     order.status === 'queued' ? queuedAwaitingLabel(order, cells) : null;
@@ -31,10 +36,24 @@ export const renderKanbanCard = (
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
   const prUrl = isSafeHttpUrl(order.prUrl) ? order.prUrl : null;
-  const hostBadge = renderHostBadge(
-    resolveOrderHost(order, state.inbox?.issues, state.currentHost),
-    p,
-  );
+  const orderHost = isExternalPr
+    ? null
+    : resolveOrderHost(order, state.inbox?.issues, state.currentHost);
+  const isForeignHost =
+    !isExternalPr &&
+    (Boolean(order.isForeignIssue) ||
+      isClaimedByOtherHost(orderHost, state.currentHost));
+  const canUnlockForeign =
+    isForeignHost &&
+    typeof order.issueNumber === 'number' &&
+    (order.status === 'queued' ||
+      order.status === 'running' ||
+      order.status === 'blocked');
+  const hostBadge = renderHostBadge(orderHost, p, {
+    claimedByOther: isForeignHost,
+  });
+  const cardHeading =
+    isExternalPr && order.prNumber ? `PR #${order.prNumber}` : order.slug;
   return v_flex()
     .id(`order-${order.slug}`)
     .w_full()
@@ -65,7 +84,7 @@ export const renderKanbanCard = (
             .text_size(11.5)
             .font_medium()
             .text_color(p.ink)
-            .child(order.slug),
+            .child(cardHeading),
         )
         .when(Boolean(issueRef), (el) =>
           el.child(
@@ -88,7 +107,7 @@ export const renderKanbanCard = (
               .child(issueUrl ? `${issueRef} ↗` : issueRef),
           ),
         )
-        .when(Boolean(order.prNumber), (el) =>
+        .when(Boolean(order.prNumber) && !isExternalPr, (el) =>
           el.child(
             div()
               .id(`card-pr-${order.slug}`)
@@ -107,6 +126,24 @@ export const renderKanbanCard = (
                   }),
               )
               .child(`PR #${order.prNumber}`),
+          ),
+        )
+        .when(isExternalPr && Boolean(prUrl), (el) =>
+          el.child(
+            div()
+              .id(`card-pr-${order.slug}`)
+              .flex_none()
+              .text_size(10.5)
+              .font_medium()
+              .text_color(p.kin)
+              .cursor_pointer()
+              .hover((s) => s.text_color(p.ink))
+              .on_click((e, cx) => {
+                e?.stop_propagation?.();
+                cx.stop_propagation();
+                facade.openUrl(prUrl!);
+              })
+              .child('Open ↗'),
           ),
         ),
     )
@@ -139,6 +176,32 @@ export const renderKanbanCard = (
               .child(order.line ?? ''),
           ),
         )
+        .when(Boolean(order.isDraft), (el) =>
+          el.child(
+            div()
+              .px(5)
+              .py(1)
+              .border_1()
+              .border_color(p.border)
+              .bg(p.inset)
+              .text_size(9.5)
+              .text_color(p.dim)
+              .child('draft'),
+          ),
+        )
+        .when(Boolean(order.mergeable && order.mergeable !== 'unknown'), (el) =>
+          el.child(
+            div()
+              .px(5)
+              .py(1)
+              .border_1()
+              .border_color(p.border)
+              .bg(p.inset)
+              .text_size(9.5)
+              .text_color(p.muted)
+              .child(order.mergeable ?? ''),
+          ),
+        )
         .when(hostBadge !== null, (el) => el.child(hostBadge!))
         .when(Boolean(awaitingText), (el) =>
           el.child(
@@ -165,6 +228,28 @@ export const renderKanbanCard = (
           ),
         )
         .child(div().flex_1())
+        .when(canUnlockForeign, (el) =>
+          el.child(
+            confirmButton(
+              facade,
+              `card-unlock-${order.slug}`,
+              `unlock-order:${order.issueNumber}`,
+              'Unlock',
+              'Confirm unlock?',
+              p,
+              (cx) =>
+                runAsync(cx, (notify) =>
+                  facade.act(
+                    `Unlock #${order.issueNumber}`,
+                    ['order', 'unlock', String(order.issueNumber), '--json'],
+                    notify,
+                    { formatNotice: formatOrderUnlockNotice },
+                  ),
+                ),
+              { danger: true, disabled: Boolean(state.busy) },
+            ),
+          ),
+        )
         .when(canPreview, (el) =>
           el.child(
             button(
