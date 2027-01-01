@@ -19,6 +19,7 @@ import { findDaemon, requireDaemon, resolveProjectOf } from '../daemon-link.ts';
 import { table } from '../output.ts';
 import { allOrders, orderDetailOf } from '../services/factory-queries.ts';
 import type { OrderDetail, OrderSummary } from '../services/factory-queries.ts';
+import { clearClosedPrIssue } from '../services/issue-labels.ts';
 
 const EVIDENCES_DIR = '.evidences';
 const MERGE_METHODS: readonly PrMergeMethod[] = ['merge', 'squash', 'rebase'];
@@ -112,6 +113,8 @@ type ResolvedPr = {
   prNumber: number;
   slug: string | null;
   status: OrderStatus | null;
+  issueNumber: number | null;
+  planId: string | null;
 };
 
 const isMergeMethod = (value: string): value is PrMergeMethod =>
@@ -234,6 +237,8 @@ const resolvePrTarget = async (
       prNumber,
       slug: target.slug,
       status: detail.order.status,
+      issueNumber: detail.order.issueNumber,
+      planId: detail.order.planId,
     };
   }
   const { api, root } = await optionalDaemonContextOf(deps, projectRef);
@@ -244,6 +249,8 @@ const resolvePrTarget = async (
       prNumber: target.prNumber,
       slug: null,
       status: null,
+      issueNumber: null,
+      planId: null,
     };
   }
   const order = orderByPrNumberOf(await allOrders(api)).get(target.prNumber);
@@ -253,6 +260,8 @@ const resolvePrTarget = async (
     prNumber: target.prNumber,
     slug: order?.slug ?? null,
     status: order?.status ?? null,
+    issueNumber: order?.issueNumber ?? null,
+    planId: order?.planId ?? null,
   };
 };
 
@@ -405,7 +414,8 @@ export const runPrClose = async (
   options: PrCloseCommandOptions,
 ): Promise<number> => {
   const resolved = await resolvePrTarget(deps, ref, options.project);
-  const forge = deps.forgeOf(await manifestOf(deps, resolved.root));
+  const manifest = await manifestOf(deps, resolved.root);
+  const forge = deps.forgeOf(manifest);
   const closeOptions: PrCloseOptions | undefined =
     options.reason !== undefined ? { comment: options.reason } : undefined;
   await forge.closePr(resolved.root, resolved.prNumber, closeOptions);
@@ -424,6 +434,22 @@ export const runPrClose = async (
         throw new CliError(
           `PR #${resolved.prNumber} closed remotely, but Factory sync failed: ${message}. Run \`gc pr sync\` to reconcile.`,
         );
+      }
+      if (
+        resolved.issueNumber !== null &&
+        updated.some(
+          (item) => item.slug === resolved.slug && item.status === 'closed',
+        )
+      ) {
+        await clearClosedPrIssue({
+          cwd: resolved.root,
+          issueNumber: resolved.issueNumber,
+          planId: resolved.planId,
+          forge,
+          git: deps.git,
+          syncStatusLabels: manifest.orders.syncStatusLabels,
+          warn: deps.err,
+        });
       }
     } else {
       skipped = [resolved.slug];

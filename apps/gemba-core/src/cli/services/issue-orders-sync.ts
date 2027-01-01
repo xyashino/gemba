@@ -18,6 +18,7 @@ import { parseOrderIssue, resolveIssueOrderRefs } from '@repo/line/order';
 import type { ParsedIssueOrder, ParsedOrder } from '@repo/line/order';
 import { allOrders } from './factory-queries.ts';
 import type { OrderSummary } from './factory-queries.ts';
+import { reconcileStaleRunningLabels } from './issue-labels.ts';
 
 export type ForgeIssueItem = Awaited<ReturnType<ForgePort['getIssue']>>;
 
@@ -343,6 +344,15 @@ export const syncFetchedIssueOrders = async ({
         );
       }
     }
+    const reconcileWarnings = await reconcileStaleRunningLabels({
+      cwd: repoRoot,
+      orders: existingOrders,
+      rawIssues,
+      host,
+      forge,
+      syncStatusLabels,
+    });
+    warnings.push(...reconcileWarnings);
   }
 
   const notQueued = resolved.filter(
