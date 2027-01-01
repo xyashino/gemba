@@ -33,6 +33,9 @@ const WHITESPACE_RUN = /(\s+)/;
 const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 const CELL_PATH = /\.cell\/[^\s`]*/g;
 const OBJECTIVE_HEADING = /^##\s+Objective\s*$/im;
+const ROOT_CAUSE_HEADING = /^#{2,4}\s+root\s+cause\s*$/im;
+const SUGGESTED_FIXES_HEADING = /^#{2,4}\s+suggested\s+fixes\s*$/im;
+const ANY_SUBHEADING = /^#{1,4}\s/m;
 // Split with a capture group: odd parts are URLs, which a handoff keeps.
 const URL_PART = /(https?:\/\/[^\s`'"<>()[\]]+)/;
 const FILE_URL = /file:\/\/[^\s`'"<>()[\]]*/g;
@@ -113,6 +116,11 @@ export type EscalationFacts = {
   resumable: boolean;
   completed: readonly CompletedStation[];
   draftPrUrl: string | null;
+  includeWorkOrder?: boolean;
+  stations?: readonly StationRow[];
+  agentRuns?: readonly AgentRunRow[];
+  failureLog?: string | null;
+  lastReport?: string | null;
 };
 
 const scrubPlain = (text: string, repoRoot: string): string =>
@@ -124,6 +132,50 @@ const scrubPlain = (text: string, repoRoot: string): string =>
       .replace(LOCAL_PATH, '[local path]')
       .replace(USER_HOST, '[user@host]'),
   );
+
+const subSectionAfter = (text: string, heading: RegExp): string => {
+  const start = heading.exec(text);
+  if (start === null) return '';
+  const rest = text.slice(start.index + start[0].length);
+  const next = ANY_SUBHEADING.exec(rest);
+  return (next === null ? rest : rest.slice(0, next.index)).trim();
+};
+
+const diagnosisSections = (raw: string): Section[] => {
+  const diagnosis = raw.trim();
+  if (diagnosis === '') return [];
+  const rootCause = subSectionAfter(diagnosis, ROOT_CAUSE_HEADING);
+  const suggestedFixes = subSectionAfter(diagnosis, SUGGESTED_FIXES_HEADING);
+  if (rootCause === '' && suggestedFixes === '') {
+    return [
+      {
+        heading: 'Diagnosis',
+        text: insertable(stripCellPaths(diagnosis)),
+        shrink: 6,
+      },
+    ];
+  }
+  return [
+    ...present(
+      rootCause === ''
+        ? null
+        : {
+            heading: 'Diagnosis',
+            text: insertable(stripCellPaths(rootCause)),
+            shrink: 6,
+          },
+    ),
+    ...present(
+      suggestedFixes === ''
+        ? null
+        : {
+            heading: 'Suggested Fixes',
+            text: insertable(stripCellPaths(suggestedFixes)),
+            shrink: 5,
+          },
+    ),
+  ];
+};
 
 // Token by token: a regex over the whole text backtracks quadratically on long words.
 export const stripCellPaths = (text: string): string =>
@@ -214,7 +266,11 @@ export const deliverySections = (
 };
 
 export const escalationSections = (facts: EscalationFacts): Section[] => {
-  const diagnosis = facts.diagnosis?.trim();
+  const includeWorkOrder = facts.includeWorkOrder ?? true;
+  const stations = facts.stations ?? [];
+  const agentRuns = facts.agentRuns ?? [];
+  const failureLog = facts.failureLog?.trim() ?? '';
+  const lastReport = facts.lastReport?.trim() ?? '';
   const reason =
     facts.reason === null
       ? 'unknown'
@@ -231,11 +287,33 @@ export const escalationSections = (facts: EscalationFacts): Section[] => {
           : [`- Incident: \`${facts.incidentId}\``]),
       ].join('\n'),
     },
-    {
-      heading: 'Work Order',
-      text: insertable(facts.objective.trim() || facts.title),
-      shrink: 2,
-    },
+    ...present(
+      includeWorkOrder
+        ? {
+            heading: 'Work Order',
+            text: insertable(facts.objective.trim() || facts.title),
+            shrink: 2,
+          }
+        : null,
+    ),
+    ...present(
+      stations.length === 0
+        ? null
+        : {
+            heading: 'Stations',
+            text: stationsTable(stations),
+            shrink: 4,
+          },
+    ),
+    ...present(
+      agentRuns.length === 0
+        ? null
+        : {
+            heading: 'Agent Runs',
+            text: agentRunsSection(agentRuns),
+            shrink: 2,
+          },
+    ),
     ...present(
       completed === ''
         ? null
@@ -251,10 +329,26 @@ export const escalationSections = (facts: EscalationFacts): Section[] => {
       shrink: 7,
     },
     ...present(
-      diagnosis
-        ? { heading: 'Diagnosis', text: insertable(diagnosis), shrink: 1 }
-        : null,
+      failureLog === ''
+        ? null
+        : {
+            heading: 'Failure Log',
+            details: 'Failure log',
+            text: insertable(stripCellPaths(failureLog)),
+            shrink: 1,
+          },
     ),
+    ...present(
+      lastReport === ''
+        ? null
+        : {
+            heading: 'Last Report',
+            details: 'Last report',
+            text: insertable(stripCellPaths(lastReport)),
+            shrink: 1,
+          },
+    ),
+    ...diagnosisSections(facts.diagnosis ?? ''),
     ...present(
       facts.resumable && facts.incidentId !== null
         ? {

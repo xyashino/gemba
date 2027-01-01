@@ -11,6 +11,8 @@ import {
   syncIssueStatusLabels,
 } from '../runtime/station-deliver.ts';
 
+const FAKE_GITHUB_TOKEN = 'ghp_' + 'a'.repeat(36);
+
 const MANIFEST = parseRepoManifest({
   project: 'demo',
   git: { provider: 'github', baseBranch: 'main', issues: true },
@@ -113,6 +115,7 @@ const makeJob = (
     planId?: string | null;
     syncStatusLabels?: boolean;
     diagnosis?: string | null;
+    files?: Record<string, string>;
   } = {},
 ): { job: JobContext; git: GitPort; notes: string[] } => {
   const notes: string[] = [];
@@ -138,9 +141,10 @@ const makeJob = (
     listRemoteLocks: vi.fn(async () => []),
   };
   const git = gitFields as GitPort;
+  const files = overrides.files ?? {};
   const fsFields: Partial<FsPort> = {
-    exists: vi.fn(async () => false),
-    readText: vi.fn(async () => ''),
+    exists: vi.fn(async (path: string) => path in files),
+    readText: vi.fn(async (path: string) => files[path] ?? ''),
     writeText: vi.fn(async () => undefined),
     appendText: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
@@ -233,8 +237,41 @@ const makeJob = (
         mergedAt: null,
         runOptions: null,
       },
-      steps: [],
-      jobs: [],
+      steps: [
+        {
+          id: 'step_build',
+          projectId: 'default',
+          orderId: 'ord_1',
+          stationId: 'build',
+          status: 'failed',
+          attemptsUsed: 2,
+          maxAttempts: 2,
+          evidence: [],
+          startedAt: '2026-12-29T00:00:00.000Z',
+          finishedAt: '2026-12-29T00:01:00.000Z',
+        },
+      ],
+      jobs: [
+        {
+          id: 'job_build_1',
+          projectId: 'default',
+          orderId: 'ord_1',
+          stepId: 'step_build',
+          cellId: 'cell_1',
+          stationId: 'build',
+          attempt: 1,
+          status: 'failed',
+          runner: 'claude',
+          model: 'sonnet',
+          tier: null,
+          durationMs: 12000,
+          session: null,
+          costUsd: null,
+          usage: null,
+          startedAt: '2026-12-29T00:00:00.000Z',
+          finishedAt: '2026-12-29T00:00:12.000Z',
+        },
+      ],
       parentBranch: null,
       freshWorktree: false,
       feedback: null,
@@ -358,9 +395,16 @@ describe('issue delivery and escalation', () => {
     expect(labelCalls).toEqual([]);
   });
 
-  it('comments directly on the order issue and sets genba:blocked on escalation', async () => {
-    const { forge, commentCalls, andonCalls, labelCalls } = makeForge();
-    const { job } = makeJob(forge, { issueNumber: 42 });
+  it('comments directly on the order issue without Work Order and sets genba:blocked on escalation', async () => {
+    const { forge, publishCalls, commentCalls, andonCalls, labelCalls } =
+      makeForge();
+    const { job } = makeJob(forge, {
+      issueNumber: 42,
+      files: {
+        '/repo/.worktrees/42-demo/.cell/build/gate.log':
+          'FAIL at /repo/src/index.ts referencing .cell/build/step.log',
+      },
+    });
 
     const run = await runEscalation(job);
 
@@ -369,9 +413,16 @@ describe('issue delivery and escalation', () => {
       issueUrl: 'https://github.com/acme/app/issues/42',
     });
     expect(andonCalls).toHaveLength(0);
+    expect(publishCalls).toHaveLength(1);
+    expect(publishCalls[0]!.body.full).toContain('## Work Order');
     expect(commentCalls).toHaveLength(1);
     expect(commentCalls[0]!.issueNumber).toBe(42);
+    expect(commentCalls[0]!.body).not.toContain('## Work Order');
+    expect(commentCalls[0]!.body).toContain('## Stations');
+    expect(commentCalls[0]!.body).toContain('## Agent Runs');
+    expect(commentCalls[0]!.body).toContain('<summary>Failure log</summary>');
     expect(commentCalls[0]!.body).toContain('<repo>/src/index.ts');
+    expect(commentCalls[0]!.body).not.toContain('.cell/');
     expect(labelCalls).toEqual([
       {
         cwd: '/repo',
@@ -382,7 +433,7 @@ describe('issue delivery and escalation', () => {
     ]);
   });
 
-  it('falls back to upsertAndonIssue when issueNumber is null', async () => {
+  it('falls back to upsertAndonIssue with Work Order when issueNumber is null', async () => {
     const { forge, commentCalls, andonCalls } = makeForge();
     const { job } = makeJob(forge, { issueNumber: null, issueUrl: null });
 
@@ -394,5 +445,29 @@ describe('issue delivery and escalation', () => {
     });
     expect(commentCalls).toHaveLength(0);
     expect(andonCalls).toHaveLength(1);
+    const andonSpec = andonCalls[0] as { body: Array<{ heading: string }> };
+    expect(andonSpec.body.some((s) => s.heading === 'Work Order')).toBe(true);
+  });
+
+  it('stops escalation push and publish when a secret appears in the failing log', async () => {
+    const { forge, publishCalls, commentCalls, andonCalls } = makeForge();
+    const { job } = makeJob(forge, {
+      issueNumber: 42,
+      files: {
+        '/repo/.worktrees/42-demo/.cell/build/gate.log': `token=${FAKE_GITHUB_TOKEN}`,
+      },
+    });
+
+    const run = await runEscalation(job);
+
+    expect(run.outcome).toMatchObject({
+      kind: 'escalated',
+      issueUrl: null,
+      draftPrUrl: null,
+      warning: expect.stringContaining('secret found'),
+    });
+    expect(publishCalls).toHaveLength(0);
+    expect(commentCalls).toHaveLength(0);
+    expect(andonCalls).toHaveLength(0);
   });
 });
