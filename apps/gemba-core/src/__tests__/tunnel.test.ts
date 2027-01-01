@@ -719,9 +719,12 @@ describe('tunnel command registry', () => {
       }),
     });
 
-    const connectCode = await matchConnect!.entry.run(deps, matchConnect!.rest);
-    const statusCode = await matchStatus!.entry.run(deps, matchStatus!.rest);
-    const disconnectCode = await matchDisconnect!.entry.run(
+    const connectCode = await matchConnect!.entry.runRaw(
+      deps,
+      matchConnect!.rest,
+    );
+    const statusCode = await matchStatus!.entry.runRaw(deps, matchStatus!.rest);
+    const disconnectCode = await matchDisconnect!.entry.runRaw(
       deps,
       matchDisconnect!.rest,
     );

@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { INCIDENT_RESOLUTIONS } from '@repo/contracts/enums';
-import { runCellList, runCellScale } from './commands/cells.ts';
+import { cellListCommand, cellScaleCommand } from './commands/cells.ts';
 import { runChecks } from './commands/checks.ts';
 import { runClean } from './commands/clean.ts';
 import { runScale, runStart, runStop, runWatch } from './commands/daemon.ts';
@@ -29,9 +29,9 @@ import {
   runPrView,
 } from './commands/pr.ts';
 import {
-  runProjectAdd,
-  runProjectList,
-  runProjectRm,
+  projectAddCommand,
+  projectListCommand,
+  projectRmCommand,
 } from './commands/projects.ts';
 import {
   runServerStart,
@@ -51,6 +51,9 @@ import { runMemoryConsolidate } from '../standalone/memory-consolidate.ts';
 import { runRebase } from '../standalone/rebase.ts';
 import type { CliDeps } from './context.ts';
 import { CliError } from './context.ts';
+import type { CommandEntry } from './core/command.ts';
+
+export type { CommandEntry };
 
 export const USAGE = `usage: gc <command>
   --version, -v                print the CLI version and build commit
@@ -149,11 +152,6 @@ type ParsedFor<TOptions extends OptionSpec> = ReturnType<
   typeof parseArgs<{ options: TOptions; allowPositionals: true }>
 >;
 
-export type CommandEntry = {
-  prefix: readonly string[];
-  run: (deps: CliDeps, rest: readonly string[]) => Promise<number> | null;
-};
-
 const defineCommand = <const TOptions extends OptionSpec>(
   prefix: readonly string[],
   options: TOptions,
@@ -163,7 +161,7 @@ const defineCommand = <const TOptions extends OptionSpec>(
   ) => Promise<number> | null,
 ): CommandEntry => ({
   prefix,
-  run: (deps, rest) => {
+  runRaw: (deps, rest) => {
     const parsed = parseArgs({
       args: [...rest],
       allowPositionals: true,
@@ -202,67 +200,11 @@ const commandsList = (): readonly CommandEntry[] => [
         ? runServerStatus(deps, { json: Boolean(values.json) })
         : null,
   ),
-  defineCommand(
-    ['project', 'add'],
-    {
-      adapter: { type: 'string' },
-      name: { type: 'string' },
-      'max-cells': { type: 'string' },
-      json: { type: 'boolean', default: false },
-    },
-    (deps, { values, positionals }) =>
-      positionals.length <= 1
-        ? runProjectAdd(deps, {
-            path: positionals[0],
-            adapter: stringOpt(values.adapter),
-            name: stringOpt(values.name),
-            maxCells: stringOpt(values['max-cells']),
-            json: Boolean(values.json),
-          })
-        : null,
-  ),
-  defineCommand(
-    ['project', 'ls'],
-    { json: { type: 'boolean', default: false } },
-    (deps, { values, positionals }) =>
-      positionals.length === 0
-        ? runProjectList(deps, { json: Boolean(values.json) })
-        : null,
-  ),
-  defineCommand(
-    ['project', 'rm'],
-    {
-      force: { type: 'boolean', default: false },
-      json: { type: 'boolean', default: false },
-    },
-    (deps, { values, positionals }) => {
-      const [id] = positionals;
-      return positionals.length === 1 && id !== undefined
-        ? runProjectRm(deps, id, {
-            force: Boolean(values.force),
-            json: Boolean(values.json),
-          })
-        : null;
-    },
-  ),
-  defineCommand(
-    ['cell', 'ls'],
-    { json: { type: 'boolean', default: false } },
-    (deps, { values, positionals }) =>
-      positionals.length === 0
-        ? runCellList(deps, { json: Boolean(values.json) })
-        : null,
-  ),
-  defineCommand(
-    ['cell', 'scale'],
-    { force: { type: 'boolean', default: false } },
-    (deps, { values, positionals }) => {
-      const [count] = positionals;
-      return positionals.length === 1 && count !== undefined
-        ? runCellScale(deps, count, { force: Boolean(values.force) })
-        : null;
-    },
-  ),
+  projectAddCommand,
+  projectListCommand,
+  projectRmCommand,
+  cellListCommand,
+  cellScaleCommand,
   defineCommand(
     ['init'],
     { force: { type: 'boolean', default: false } },

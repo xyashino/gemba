@@ -11,6 +11,7 @@ import { EXIT } from '../domain/exit-codes.ts';
 import { USAGE, matchCommand } from './commands-registry.ts';
 import type { CliDeps } from './context.ts';
 import { CliError, versionTextOf } from './context.ts';
+import { CliArgumentError } from './core/command.ts';
 
 const depsOf = (): CliDeps => {
   const processes = createProcessAdapter();
@@ -68,6 +69,10 @@ const mapCliError = (deps: CliDeps, error: unknown): number => {
     deps.err(`${error.message}\n${USAGE}`);
     return EXIT.argument;
   }
+  if (error instanceof CliArgumentError) {
+    deps.err(`${error.message}\n${USAGE}`);
+    return EXIT.argument;
+  }
   if (error instanceof ApiUnreachableError) {
     deps.err(error.message);
     return EXIT.unreachable;
@@ -98,7 +103,7 @@ export const runCli = async (
     return EXIT.argument;
   }
   try {
-    const result = matched.entry.run(deps, matched.rest);
+    const result = matched.entry.runRaw(deps, matched.rest);
     if (result === null) {
       deps.err(USAGE);
       return EXIT.argument;
