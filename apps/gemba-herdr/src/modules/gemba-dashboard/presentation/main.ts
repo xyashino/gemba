@@ -304,7 +304,7 @@ export default class GembaDashboard extends View {
             p,
             (_e, cx) =>
               runAsync(cx, (notify) =>
-                this.facade.act('Start', ['start'], notify),
+                this.facade.act('Start', ['server', 'start'], notify),
               ),
             { active: true, disabled: Boolean(state.busy) },
           ),
@@ -365,7 +365,7 @@ export default class GembaDashboard extends View {
             p,
             (_e, cx) =>
               runAsync(cx, (notify) =>
-                this.facade.act('Start', ['start'], notify),
+                this.facade.act('Start', ['server', 'start'], notify),
               ),
             { active: true, disabled: Boolean(state.busy) },
           ),

@@ -1,3 +1,10 @@
+import {
+  ACTIVE_STATUS_REMOVALS,
+  HOST_LABEL_PREFIX,
+  LOCK_REF_PREFIX,
+  PLAN_LABEL_PREFIX,
+  QUEUED_LABEL,
+} from '../../domain/claim-labels.ts';
 import type {
   InboxIssue,
   MachineId,
@@ -11,14 +18,6 @@ import type { DashboardRepository } from '../../integration/repository.ts';
 import type { DashboardStore } from '../store.ts';
 
 const VALID_PRIORITIES = new Set<string>(['low', 'medium', 'high', 'critical']);
-const ACTIVE_STATUS_REMOVALS = [
-  'genba:running',
-  'genba:blocked',
-  'genba:delivered',
-] as const;
-const LOCK_REF_PREFIX = 'refs/genba/locks/';
-const HOST_LABEL_PREFIX = 'genba:host:';
-const PLAN_LABEL_PREFIX = 'genba:plan:';
 
 const normalizePriority = (raw: string | null | undefined): OrderPriority =>
   raw && VALID_PRIORITIES.has(raw) ? (raw as OrderPriority) : 'medium';
@@ -72,7 +71,7 @@ const labelsForIssue = (
   targetHost: string,
   planId: string | null,
 ): string[] => {
-  const add = ['genba:queued', hostLabelOf(targetHost)];
+  const add = [QUEUED_LABEL, hostLabelOf(targetHost)];
   if (planId) add.push(`${PLAN_LABEL_PREFIX}${planId.trim()}`);
   return add;
 };
@@ -279,7 +278,7 @@ export const unlockFailedPromotion = async (
       await repo.releaseRemoteLock(refName);
     }
     if (repo.setIssueLabels) {
-      const removeLabels = ['genba:queued', hostLabelOf(pending.host)];
+      const removeLabels = [QUEUED_LABEL, hostLabelOf(pending.host)];
       for (const issue of issuesForRequest(pending.request)) {
         await repo
           .setIssueLabels({

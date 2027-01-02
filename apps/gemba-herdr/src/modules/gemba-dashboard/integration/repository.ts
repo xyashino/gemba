@@ -11,10 +11,10 @@ import {
   PR_SYNC_TIMEOUT_MS,
   PULL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
+import { normalizeLockRef } from '../domain/claim-labels.ts';
 import type { MergeMethod, SnapshotOptions } from '../domain/models.ts';
 import type { GembaClient } from './gemba-client.ts';
 
-const LOCK_REF_PREFIX = 'refs/genba/locks/';
 const LOCK_CONFLICT_RE =
   /\[rejected\]|non-fast-forward|fetch first|already exists|cannot lock ref|stale info/i;
 const MISSING_REMOTE_REF_RE = /remote ref does not exist/i;
@@ -44,11 +44,6 @@ export type DashboardRepository = {
     remoteUrl?: string | null;
   }) => Promise<string[]>;
 };
-
-const normalizeLockRef = (refName: string): string =>
-  refName.startsWith(LOCK_REF_PREFIX)
-    ? refName
-    : `${LOCK_REF_PREFIX}${refName}`;
 
 const isGitLabRemote = (remoteUrl: string | null | undefined): boolean =>
   typeof remoteUrl === 'string' && remoteUrl.toLowerCase().includes('gitlab');

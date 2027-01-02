@@ -1,6 +1,6 @@
+import { HOST_LABEL_PREFIX } from './claim-labels.ts';
 import type { InboxIssue, OrderItem } from './models.ts';
 
-const HOST_LABEL_PREFIX = 'genba:host:';
 const DONE_STATUS_SET = new Set([
   'delivered',
   'merged',
