@@ -40,7 +40,12 @@ const lineTemplateSchema = z
   })
   .passthrough();
 
-export type TargetPr = { slug?: string; info: PrInfo };
+export type TargetPr = {
+  slug?: string;
+  issueNumber?: number;
+  issueUrl?: string;
+  info: PrInfo;
+};
 
 export type ResolvedLine = {
   name: string;
@@ -121,9 +126,31 @@ export const resolveTargets = async (
   target?: string,
 ): Promise<{ explicit: boolean; targets: TargetPr[] }> => {
   const forge = deps.forgeOf(manifest);
+  const issueFieldsOf = (order: {
+    slug: string;
+    issueNumber: number | null;
+    issueUrl: string | null;
+  }) => ({
+    slug: order.slug,
+    ...(order.issueNumber === null ? {} : { issueNumber: order.issueNumber }),
+    ...(order.issueUrl === null ? {} : { issueUrl: order.issueUrl }),
+  });
   if (target !== undefined && NUMERIC_PR.test(target)) {
-    const info = await forge.getPrInfo(root, Number(target));
-    return { explicit: true, targets: [{ info }] };
+    const prNumber = Number(target);
+    const info = await forge.getPrInfo(root, prNumber);
+    try {
+      const { api } = await requireDaemon(deps);
+      const orders = await allOrders(api);
+      const match = orders.find((entry) => entry.prNumber === prNumber);
+      return {
+        explicit: true,
+        targets: [
+          match === undefined ? { info } : { ...issueFieldsOf(match), info },
+        ],
+      };
+    } catch {
+      return { explicit: true, targets: [{ info }] };
+    }
   }
   const { api } = await requireDaemon(deps);
   const orders = await allOrders(api);
@@ -138,7 +165,7 @@ export const resolveTargets = async (
       );
     }
     const info = await forge.getPrInfo(root, order.prNumber);
-    return { explicit: true, targets: [{ slug: order.slug, info }] };
+    return { explicit: true, targets: [{ ...issueFieldsOf(order), info }] };
   }
   const delivered = orders.filter(
     (order): order is typeof order & { prNumber: number } =>
@@ -148,7 +175,7 @@ export const resolveTargets = async (
     delivered,
     PR_INFO_CONCURRENCY,
     async (order) => ({
-      slug: order.slug,
+      ...issueFieldsOf(order),
       info: await forge.getPrInfo(root, order.prNumber),
     }),
   );
@@ -188,6 +215,7 @@ export const conflictOrderOf = (
   lineName: string,
   conflictFiles: readonly string[],
   commitSummaries: readonly string[],
+  issue?: { issueNumber?: number; issueUrl?: string },
 ): ParsedOrder => ({
   slug: `rebase-pr-${info.number}`,
   title: `Rebase PR #${info.number} (${info.headBranch} onto ${info.baseBranch})`,
@@ -210,4 +238,8 @@ export const conflictOrderOf = (
   parentSlug: null,
   planId: null,
   status: 'queued',
+  ...(issue?.issueNumber === undefined
+    ? {}
+    : { issueNumber: issue.issueNumber }),
+  ...(issue?.issueUrl === undefined ? {} : { issueUrl: issue.issueUrl }),
 });
