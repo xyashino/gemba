@@ -59,7 +59,6 @@ const createMockRepo = (
   ),
   mergePr: vi.fn(async () => ok()),
   rebasePr: vi.fn(async () => ok({ entries: [] })),
-  pullRepo: vi.fn(async () => ok()),
   openUrl: vi.fn(async () => ok()),
   ...overrides,
 });

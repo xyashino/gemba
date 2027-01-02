@@ -9,7 +9,6 @@ import {
   PR_ACTION_TIMEOUT_MS,
   PR_REBASE_TIMEOUT_MS,
   PR_SYNC_TIMEOUT_MS,
-  PULL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
 import type { MergeMethod, SnapshotOptions } from '../domain/models.ts';
 import type { GembaClient } from './gemba-client.ts';
@@ -32,7 +31,6 @@ export type DashboardRepository = {
   getPrView: (slug: string) => Promise<ExecResult>;
   mergePr: (slug: string, method: MergeMethod) => Promise<ExecResult>;
   rebasePr: (slug: string) => Promise<ExecResult>;
-  pullRepo: () => Promise<ExecResult>;
   openUrl: (url: string) => Promise<ExecResult>;
   getLocalRemoteUrl?: () => Promise<string | null>;
   acquireRemoteLock?: (refName: string) => Promise<RemoteLockOutcome>;
@@ -130,7 +128,6 @@ export const createDashboardRepository = (
       ),
     rebasePr: (slug) =>
       runLocalGemba(['pr', 'rebase', slug, '--json'], PR_REBASE_TIMEOUT_MS),
-    pullRepo: () => execTarget('git', ['pull', '--ff-only'], PULL_TIMEOUT_MS),
     openUrl,
     getLocalRemoteUrl: async () => {
       const res = await execLocal(

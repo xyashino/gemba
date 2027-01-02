@@ -20,7 +20,6 @@ export const createDashboardStore = (): DashboardStore => ({
   state: {
     machines: {},
     selectedTarget: null,
-    targetPickerOpen: false,
     selectedMachineFilter: 'all',
     selectedRepoFilter: 'all',
     machinePicker: null,

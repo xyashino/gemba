@@ -2,7 +2,6 @@ import { normalizeHost } from '../domain/plans.ts';
 import type {
   ActivityEvent,
   CheckRow,
-  CreatedOrderResult,
   InboxData,
   InboxIssue,
   IncidentItem,
@@ -236,34 +235,6 @@ export const parsePrView = (stdout: string): PrViewData | null => {
 export const parseFirstRebaseEntry = (stdout: string): RebaseEntry | null => {
   const parsed = parseJson<{ entries?: RebaseEntry[] }>(stdout);
   return Array.isArray(parsed?.entries) ? (parsed.entries[0] ?? null) : null;
-};
-
-export const parseCreatedOrder = (
-  stdout: string,
-): CreatedOrderResult | null => {
-  const parsed = parseJson<unknown>(stdout);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return null;
-  }
-  const raw = parsed as Record<string, unknown>;
-  const slug =
-    typeof raw.slug === 'string' && raw.slug.length > 0 ? raw.slug : null;
-  const issueNumber =
-    typeof raw.issueNumber === 'number' &&
-    Number.isSafeInteger(raw.issueNumber) &&
-    raw.issueNumber > 0
-      ? raw.issueNumber
-      : null;
-  const issueUrl =
-    typeof raw.issueUrl === 'string' && raw.issueUrl.length > 0
-      ? raw.issueUrl
-      : null;
-  if (slug === null && issueNumber === null) return null;
-  return {
-    issueNumber,
-    issueUrl,
-    slug: slug ?? `#${issueNumber}`,
-  };
 };
 
 export const parseSyncUpdatedCount = (stdout: string): number => {

@@ -24,7 +24,6 @@ const createRepoStub = (
   getPrView: vi.fn(async () => ({ code: 0, stdout: '{}', stderr: '' })),
   mergePr: vi.fn(async () => ({ code: 0, stdout: '{}', stderr: '' })),
   rebasePr: vi.fn(async () => ({ code: 0, stdout: '{}', stderr: '' })),
-  pullRepo: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
   openUrl: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
   getLocalRemoteUrl: vi.fn(async () => 'git@github.com:xyashino/gemba.git'),
   acquireRemoteLock: vi.fn(async () => 'acquired' as const),

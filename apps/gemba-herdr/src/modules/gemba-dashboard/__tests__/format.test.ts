@@ -1,22 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  emptyOrderDraft,
   evidencePathOf,
   formatCloseIssueNotice,
   formatCost,
-  formatCreatedOrderNotice,
   formatDuration,
   formatIssueRef,
   formatNumber,
   isImageFile,
   isImportableInboxIssue,
   isSafeHttpUrl,
-  keyTextOf,
-  slugifyTitle,
   sortInboxIssues,
   summarizeImport,
   summarizeRebase,
-  validateOrderDraft,
 } from '../domain/format.ts';
 
 describe('dashboard formatters and validation', () => {
@@ -74,24 +69,10 @@ describe('dashboard formatters and validation', () => {
     expect(isImportableInboxIssue(sorted[4]!)).toBe(false);
   });
 
-  it('formats issue references, created order notices, and import summaries', () => {
+  it('formats issue references and import summaries', () => {
     expect(formatIssueRef(42)).toBe('#42');
     expect(formatIssueRef(null)).toBeNull();
     expect(formatIssueRef(0)).toBeNull();
-    expect(
-      formatCreatedOrderNotice({
-        issueNumber: 55,
-        issueUrl: 'https://github.com/xyashino/gemba/issues/55',
-        slug: 'my-order',
-      }),
-    ).toBe('Created #55 (my-order)');
-    expect(
-      formatCreatedOrderNotice({
-        issueNumber: null,
-        issueUrl: null,
-        slug: 'my-order',
-      }),
-    ).toBe('Created my-order');
     expect(
       summarizeImport(
         JSON.stringify({ imported: 2, updated: 1, cancelled: 0 }),
@@ -109,93 +90,7 @@ describe('dashboard formatters and validation', () => {
     expect(formatCloseIssueNotice('bad')).toBe('Close issue ok');
   });
 
-  it('validates order drafts and derives slugs from titles', () => {
-    expect(slugifyTitle('Fix Windows Dashboard!')).toBe(
-      'fix-windows-dashboard',
-    );
-    expect(validateOrderDraft(emptyOrderDraft('fast'), ['fast'])).toEqual({
-      ok: false,
-      error: 'Title is required.',
-    });
-    expect(
-      validateOrderDraft(
-        { ...emptyOrderDraft('fast'), title: 'Add feature', slug: 'BAD_SLUG' },
-        ['fast'],
-      ),
-    ).toEqual({
-      ok: false,
-      error: 'Slug must be lowercase kebab-case (letters, digits, hyphens).',
-    });
-    expect(
-      validateOrderDraft({ ...emptyOrderDraft(''), title: 'Add feature' }, []),
-    ).toEqual({
-      ok: false,
-      error: 'Select a line (none available from inbox).',
-    });
-    expect(
-      validateOrderDraft({ ...emptyOrderDraft(''), title: 'Add Feature' }, [
-        'standard',
-      ]),
-    ).toEqual({
-      ok: true,
-      title: 'Add Feature',
-      rawSlug: '',
-      slug: 'add-feature',
-      line: 'standard',
-      priority: 'medium',
-      parent: '',
-      body: '',
-    });
-    expect(
-      validateOrderDraft(
-        { ...emptyOrderDraft('standard'), title: 'Child', parent: '42' },
-        ['standard'],
-      ),
-    ).toEqual({
-      ok: true,
-      title: 'Child',
-      rawSlug: '',
-      slug: 'child',
-      line: 'standard',
-      priority: 'medium',
-      parent: '#42',
-      body: '',
-    });
-    expect(
-      validateOrderDraft(
-        {
-          ...emptyOrderDraft('standard'),
-          title: 'Child',
-          parent: 'parent-slug',
-        },
-        ['standard'],
-      ),
-    ).toEqual({
-      ok: true,
-      title: 'Child',
-      rawSlug: '',
-      slug: 'child',
-      line: 'standard',
-      priority: 'medium',
-      parent: 'parent-slug',
-      body: '',
-    });
-    expect(
-      validateOrderDraft(
-        { ...emptyOrderDraft('standard'), title: 'Child', parent: 'BAD REF!' },
-        ['standard'],
-      ),
-    ).toEqual({
-      ok: false,
-      error: 'Depends on must be a #<number> or lowercase kebab-case slug.',
-    });
-  });
-
-  it('maps keyboard input, safe URLs, and evidence image paths', () => {
-    expect(keyTextOf({ key: 'space' })).toBe(' ');
-    expect(keyTextOf({ key: '1', modifiers: { shift: true } })).toBe('!');
-    expect(keyTextOf({ key: 'a', key_char: 'ą' })).toBe('ą');
-    expect(keyTextOf({ key: 'enter' })).toBeNull();
+  it('validates safe URLs and evidence image paths', () => {
     expect(isSafeHttpUrl('https://github.com/xyashino/gemba/pull/1')).toBe(
       true,
     );

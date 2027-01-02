@@ -253,7 +253,7 @@ Gemba is a Bun + Turborepo monorepo.
 - `packages/contracts` & `packages/contract-kit` — shared Zod HTTP/operator wire contracts and enums
 - `packages/prompt` — typed frontmatter + Handlebars template renderer (`stage: sync` and `stage: runtime`)
 - `packages/os-kit` & `packages/sqlite-kit` — process/filesystem/workspace I/O and Bun SQLite + Drizzle helpers
-- `packages/eda`, `packages/host`, `packages/herdr-genba-mod` — event-driven primitives, host helpers, and herdr integration
+- `packages/eda` — event-driven primitives
 - `packages/nitpick` — AI rules/skills/docs generator & checker (`.nitpick/` -> `.agents/`, `AGENTS.md`, `CLAUDE.md`)
 - `packages/oxlint-config`, `packages/eslint-config`, `packages/typescript-config` — shared lint & TypeScript configs
 

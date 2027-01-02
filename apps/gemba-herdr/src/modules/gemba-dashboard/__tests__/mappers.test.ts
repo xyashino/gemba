@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   errorOutputOf,
   parseChecksMap,
-  parseCreatedOrder,
   parseFirstRebaseEntry,
   parseOpenPrs,
   parsePrView,
@@ -30,32 +29,13 @@ describe('dashboard integration mappers', () => {
     expect(parseChecksMap('invalid')).toBeNull();
   });
 
-  it('parses PR view, created order, and first rebase entry safely', () => {
+  it('parses PR view and first rebase entry safely', () => {
     expect(parsePrView(JSON.stringify({ checks: {} }))).toBeNull();
     expect(
       parsePrView(
         JSON.stringify({ pr: { number: 12, title: 'Fix', state: 'open' } }),
       )?.pr.number,
     ).toBe(12);
-    expect(
-      parseCreatedOrder(
-        JSON.stringify({
-          issueNumber: 55,
-          issueUrl: 'https://github.com/xyashino/gemba/issues/55',
-          slug: 'new-slug',
-        }),
-      ),
-    ).toEqual({
-      issueNumber: 55,
-      issueUrl: 'https://github.com/xyashino/gemba/issues/55',
-      slug: 'new-slug',
-    });
-    expect(parseCreatedOrder(JSON.stringify({ slug: 'new-slug' }))).toEqual({
-      issueNumber: null,
-      issueUrl: null,
-      slug: 'new-slug',
-    });
-    expect(parseCreatedOrder('{}')).toBeNull();
     expect(
       parseFirstRebaseEntry(
         JSON.stringify({ entries: [{ status: 'failed', reason: 'conflict' }] }),
