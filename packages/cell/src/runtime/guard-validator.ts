@@ -55,6 +55,7 @@ const memoryViolations = async (
   workspace: Workspace,
   changedPaths: readonly string[],
   existingPaths?: ReadonlySet<string>,
+  preserveCommits = false,
 ): Promise<string[]> => {
   const { memory } = job.manifest;
   if (!memory.enabled) return [];
@@ -77,9 +78,12 @@ const memoryViolations = async (
         !existingPaths.has(toPosixPath(path)),
     );
   // Otherwise every page is checked: a removed file can break pages nobody edited.
-  return decisionsOnly || newAppendOnlyOnly
+  return decisionsOnly || newAppendOnlyOnly || preserveCommits
     ? problems.filter((problem) =>
-        changed.some((path) => problem.endsWith(`in ${path}`)),
+        changed.some(
+          (path) =>
+            problem.endsWith(`in ${path}`) || problem.includes(`in ${path} `),
+        ),
       )
     : problems;
 };
@@ -157,6 +161,7 @@ export const guardViolations = async (
       workspace,
       changedPaths,
       target.existingPaths,
+      preserveCommits,
     )),
   ];
   return branch === workspace.branch
