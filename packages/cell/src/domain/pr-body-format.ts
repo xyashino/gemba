@@ -34,28 +34,19 @@ const formatDuration = (ms: number): string => {
 const formatCost = (usd: number): string =>
   usd < 0.01 && usd > 0 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
 
-const usageLineOf = (
-  usage: JobTokenUsage | null,
-  durationMs: number | null,
-): string | null => {
-  const parts: string[] = [];
-  if (usage !== null) {
-    parts.push(`\`${formatTokens(usage.inputTokens)}\` in`);
-    parts.push(`\`${formatTokens(usage.outputTokens)}\` out`);
-    if (usage.cacheReadTokens > 0) {
-      parts.push(`\`${formatTokens(usage.cacheReadTokens)}\` cache read`);
-    }
-    if (usage.cacheWriteTokens > 0) {
-      parts.push(`\`${formatTokens(usage.cacheWriteTokens)}\` cache write`);
-    }
+const usageSummaryOf = (usage: JobTokenUsage | null): string => {
+  if (usage === null) return NONE;
+  const parts = [
+    `\`${formatTokens(usage.inputTokens)}\` in`,
+    `\`${formatTokens(usage.outputTokens)}\` out`,
+  ];
+  if (usage.cacheReadTokens > 0) {
+    parts.push(`\`${formatTokens(usage.cacheReadTokens)}\` cache read`);
   }
-  const duration =
-    durationMs === null ? null : `(${formatDuration(durationMs)})`;
-  if (parts.length === 0 && duration === null) return null;
-  if (parts.length === 0) return duration;
-  return duration === null
-    ? parts.join(', ')
-    : `${parts.join(', ')} ${duration}`;
+  if (usage.cacheWriteTokens > 0) {
+    parts.push(`\`${formatTokens(usage.cacheWriteTokens)}\` cache write`);
+  }
+  return parts.join(', ');
 };
 
 export const sectionAfter = (
@@ -105,46 +96,58 @@ export const stationsTable = (stations: readonly StationRow[]): string =>
     ),
   ].join('\n');
 
-export const agentRunsSection = (runs: readonly AgentRunRow[]): string =>
-  runs
-    .map((run, index) => {
-      const agentLabel =
-        run.runner === null
-          ? NONE
-          : run.model === null
-            ? `\`${run.runner}\``
-            : `\`${run.runner}\` / \`${run.model}\``;
-      const lines = [
-        `### Step ${index + 1} - \`${run.stationId}\` (attempt ${run.attempt}, ${run.status})`,
-        `- **Agent:** ${agentLabel}`,
-      ];
-      if (run.session !== null) {
-        lines.push('- **Session:**');
-        lines.push(`  - **ID:** \`${run.session.id}\``);
-        if (run.session.url !== undefined) {
-          lines.push(`  - **URL:** ${run.session.url}`);
-        }
-        if (run.session.command !== undefined) {
-          lines.push(`  - **Command:** \`${run.session.command}\``);
-        }
-      }
-      if (run.costUsd !== null) {
-        lines.push(`- **Cost:** \`${formatCost(run.costUsd)}\``);
-      }
-      const usageLine = usageLineOf(run.usage, run.durationMs);
-      if (usageLine !== null) {
-        lines.push(`- **Usage:** ${usageLine}`);
-      }
-      return lines.join('\n');
-    })
-    .join('\n\n');
+export const agentRunsSection = (runs: readonly AgentRunRow[]): string => {
+  const rows = runs.map((run, index) => {
+    const agent =
+      run.runner === null
+        ? NONE
+        : run.model === null
+          ? `\`${run.runner}\``
+          : `\`${run.runner}\` / \`${run.model}\``;
+    const session = run.session === null ? NONE : `\`${run.session.id}\``;
+    const cost = run.costUsd === null ? NONE : `\`${formatCost(run.costUsd)}\``;
+    const usage = usageSummaryOf(run.usage);
+    const duration =
+      run.durationMs === null ? NONE : formatDuration(run.durationMs);
+    return `| ${index + 1} | \`${run.stationId}\` (#${run.attempt}) | ${run.status} | ${agent} | ${session} | ${cost} | ${usage} | ${duration} |`;
+  });
+  const table = [
+    '| Step | Station | Status | Agent | Session | Cost | Usage | Duration |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+    ...rows,
+  ].join('\n');
+  const costs = runs
+    .map((run) => run.costUsd)
+    .filter((cost): cost is number => cost !== null);
+  const durations = runs
+    .map((run) => run.durationMs)
+    .filter((ms): ms is number => ms !== null);
+  if (costs.length === 0 && durations.length === 0) return table;
+  const totalCost =
+    costs.length === 0
+      ? null
+      : `\`${formatCost(costs.reduce((sum, cost) => sum + cost, 0))}\``;
+  const totalDuration =
+    durations.length === 0
+      ? null
+      : formatDuration(durations.reduce((sum, ms) => sum + ms, 0));
+  const totalLine =
+    totalCost !== null && totalDuration !== null
+      ? `**Total cost:** ${totalCost} (${totalDuration})`
+      : totalCost !== null
+        ? `**Total cost:** ${totalCost}`
+        : `**Total duration:** ${totalDuration}`;
+  return `${table}\n\n${totalLine}`;
+};
 
 export const decisionsOf = (entries: readonly DecisionEntry[]): string =>
   entries
-    .map(
-      (entry) =>
-        `- \`${entry.path}\`\n  - ${entry.summary ?? NONE}\n  - why: ${entry.why ?? NONE}`,
-    )
+    .map((entry) => {
+      const summary = entry.summary ?? NONE;
+      return entry.why === null
+        ? `- **${summary}**`
+        : `- **${summary}** - ${entry.why}`;
+    })
     .join('\n');
 
 export const completedText = (completed: readonly CompletedStation[]): string =>
