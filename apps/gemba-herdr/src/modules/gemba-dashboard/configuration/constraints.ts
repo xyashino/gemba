@@ -16,6 +16,7 @@ export const PR_SYNC_TIMEOUT_MS = 20000;
 export const PULL_TIMEOUT_MS = 30000;
 export const PR_ACTION_TIMEOUT_MS = 30000;
 export const PR_REBASE_TIMEOUT_MS = 60000;
+export const UPDATE_TIMEOUT_MS = 120000;
 export const REBASE_TIMEOUT_MS = 300000;
 export const PAGE_SIZE = 10;
 export const MAX_DIFF_LINES = 500;

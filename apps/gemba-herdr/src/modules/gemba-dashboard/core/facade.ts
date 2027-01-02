@@ -1,4 +1,5 @@
 import type { SharedMachineEntry } from '../../../shared/domain/gemba-machine.ts';
+import { UPDATE_TIMEOUT_MS } from '../configuration/constraints.ts';
 import {
   isConnectionLoading,
   transitionConnection,
@@ -25,7 +26,9 @@ import {
   scaleMachineCells,
   startMachine,
   stopMachine,
+  updateMachine,
   type StartServerFn,
+  type UpdateServerFn,
 } from './actions/machine-actions.ts';
 import type { CliActionOptions } from './actions/order-actions.ts';
 import { pullRepo, runCliAction } from './actions/order-actions.ts';
@@ -65,6 +68,7 @@ export type FacadeOptions = {
   client?: GembaClient;
   getMachines?: () => readonly SharedMachineEntry[];
   startServer?: StartServerFn;
+  updateServer?: UpdateServerFn;
   reconnectBackoffMs?: number;
   maxReconnectAttempts?: number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -105,6 +109,7 @@ export type DashboardFacade = {
   ) => Promise<void>;
   stopMachine: (machineId: MachineId, notify: () => void) => Promise<void>;
   startMachine: (machineId: MachineId, notify: () => void) => Promise<void>;
+  updateMachine: (machineId: MachineId, notify: () => void) => Promise<void>;
   pause: (notify?: () => void) => Promise<void>;
   resume: (notify: () => void) => Promise<void>;
   selectTarget: (target: DashboardTarget, notify: () => void) => Promise<void>;
@@ -238,6 +243,18 @@ export const createDashboardFacade = (
         store,
         opts.startServer ?? (() => repo.runGemba(['server', 'start'])),
         connection.connectMachine,
+        machineId,
+        notify,
+      ),
+    updateMachine: (machineId, notify) =>
+      updateMachine(
+        store,
+        opts.updateServer ??
+          (() => repo.runGemba(['update', '--json'], UPDATE_TIMEOUT_MS)),
+        currentTarget,
+        connection.connectMachine,
+        (id, refreshNotify, refreshOpts) =>
+          connection.refreshMachine(id, refreshNotify, refreshOpts),
         machineId,
         notify,
       ),

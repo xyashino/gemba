@@ -153,6 +153,7 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     scaleMachineCells: async () => {},
     stopMachine: async () => {},
     startMachine: async () => {},
+    updateMachine: async () => {},
     pause: async () => {},
     resume: async () => {},
     selectTarget: async () => {},

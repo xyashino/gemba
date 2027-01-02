@@ -6,10 +6,14 @@ import {
   type MachineId,
 } from '../../domain/models.ts';
 import type { GembaClient } from '../../integration/gemba-client.ts';
-import { errorOutputOf } from '../../integration/mappers.ts';
+import {
+  errorOutputOf,
+  parseUpdateOutcome,
+} from '../../integration/mappers.ts';
 import { projectMachineToState, type DashboardStore } from '../store.ts';
 
 export type StartServerFn = (target: DashboardTarget) => Promise<ExecResult>;
+export type UpdateServerFn = (target: DashboardTarget) => Promise<ExecResult>;
 
 export const scaleMachineCells = async (
   store: DashboardStore,
@@ -155,6 +159,77 @@ export const startMachine = async (
     await connectMachine(session.target, notify);
   } catch (err) {
     store.state.error = err instanceof Error ? err.message : String(err);
+    store.state.busy = null;
+    notify();
+  }
+};
+
+export const updateMachine = async (
+  store: DashboardStore,
+  updateServer: UpdateServerFn,
+  activeTarget: () => DashboardTarget,
+  connectMachine: (
+    target: DashboardTarget,
+    notify: () => void,
+  ) => Promise<void>,
+  refreshMachine: (
+    machineId: MachineId,
+    notify: () => void,
+    opts?: { forceSnapshot?: boolean },
+  ) => Promise<void>,
+  machineId: MachineId,
+  notify: () => void,
+): Promise<void> => {
+  if (store.state.busy) return;
+  const session = store.state.machines[machineId];
+  if (!session) return;
+  if (
+    session.connection.state === 'machine_offline' ||
+    session.connection.state === 'needs_login'
+  ) {
+    return;
+  }
+  store.state.confirmKey = null;
+  store.state.busy = 'Update';
+  store.state.error = null;
+  store.state.notice = null;
+  store.state.noticeUrl = null;
+  notify();
+  try {
+    const res = await updateServer(session.target);
+    const outcome = parseUpdateOutcome(
+      session.label,
+      res.code,
+      res.stdout,
+      res.stderr,
+    );
+    store.state.busy = null;
+    if (outcome.error) {
+      if (outcome.shouldRefresh) {
+        await connectMachine(session.target, notify);
+      }
+      session.error = outcome.notice;
+      if (machineIdOf(activeTarget().machine) === machineId) {
+        projectMachineToState(store, machineId);
+      }
+      store.state.error = outcome.notice;
+      notify();
+      return;
+    }
+    session.error = null;
+    store.state.notice = outcome.notice;
+    if (outcome.upToDate) {
+      await refreshMachine(machineId, notify, { forceSnapshot: true });
+    } else {
+      await connectMachine(session.target, notify);
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    session.error = message;
+    if (machineIdOf(activeTarget().machine) === machineId) {
+      projectMachineToState(store, machineId);
+    }
+    store.state.error = message;
     store.state.busy = null;
     notify();
   }

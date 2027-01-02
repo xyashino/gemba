@@ -15,9 +15,20 @@ import type {
   StatsData,
 } from '../domain/models.ts';
 
+const ALREADY_UP_TO_DATE_RE = /already up to date(?:\s*\(([^)]+)\))?/i;
+const UPDATED_TO_RE = /gc updated to\s+([^\s:]+)/i;
+const PARTIAL_UPDATE_RE = /binary updated|restart|server stopped/i;
+
 export type RebaseEntry = {
   status?: string;
   reason?: string;
+};
+
+export type UpdateOutcome = {
+  notice: string;
+  upToDate: boolean;
+  error: boolean;
+  shouldRefresh: boolean;
 };
 
 const normalizeProjects = (parsed: unknown): ProjectSummary[] => {
@@ -176,6 +187,15 @@ const normalizeInboxData = (parsed: unknown): InboxData | null => {
   };
 };
 
+const firstString = (...values: unknown[]): string | null => {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return null;
+};
+
 export const parseJson = <T = unknown>(text: string): T | null => {
   try {
     return JSON.parse(text) as T;
@@ -310,6 +330,104 @@ export const parseServerHost = (stdout: string): string | null => {
   const parsed = parseJson<{ host?: unknown }>(stdout);
   if (!parsed || typeof parsed !== 'object') return null;
   return normalizeHost(typeof parsed.host === 'string' ? parsed.host : null);
+};
+
+export const parseUpdateOutcome = (
+  label: string,
+  code: number,
+  stdout: string,
+  stderr: string,
+): UpdateOutcome => {
+  const stderrText = stderr.trim();
+  const stdoutText = stdout.trim();
+  const parsed = parseJson<Record<string, unknown>>(stdoutText);
+  const rawObj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  if (code !== 0) {
+    const jsonErr = rawObj ? firstString(rawObj.error, rawObj.message) : null;
+    const message =
+      jsonErr ?? errorOutputOf(stdout, stderr, `Update failed (exit ${code})`);
+    return {
+      notice: message,
+      upToDate: false,
+      error: true,
+      shouldRefresh: PARTIAL_UPDATE_RE.test(message),
+    };
+  }
+  if (rawObj) {
+    const status = firstString(rawObj.status);
+    const version = firstString(rawObj.latest, rawObj.version, rawObj.current);
+    const detail = firstString(rawObj.warning, rawObj.message);
+    if (
+      status === 'up_to_date' ||
+      rawObj.updated === false ||
+      rawObj.updateAvailable === false
+    ) {
+      return {
+        notice: version
+          ? `${label} already up to date (${version})`
+          : `${label} already up to date`,
+        upToDate: true,
+        error: false,
+        shouldRefresh: true,
+      };
+    }
+    if (status === 'busy' || status === 'refused') {
+      const message =
+        firstString(rawObj.error, rawObj.message) ??
+        `${label}: update refused (${status})`;
+      return {
+        notice: message,
+        upToDate: false,
+        error: true,
+        shouldRefresh: false,
+      };
+    }
+    const base = version
+      ? `${label} updated to ${version}`
+      : `${label} updated`;
+    const suffix = detail ?? (stderrText || null);
+    return {
+      notice: suffix ? `${base} (${suffix})` : base,
+      upToDate: false,
+      error: false,
+      shouldRefresh: true,
+    };
+  }
+  const upToDateMatch = ALREADY_UP_TO_DATE_RE.exec(stdoutText);
+  if (upToDateMatch) {
+    const version = upToDateMatch[1]?.trim();
+    return {
+      notice: version
+        ? `${label} already up to date (${version})`
+        : `${label} already up to date`,
+      upToDate: true,
+      error: false,
+      shouldRefresh: true,
+    };
+  }
+  const updatedMatch = UPDATED_TO_RE.exec(stdoutText);
+  if (updatedMatch) {
+    const version = updatedMatch[1]?.trim();
+    const base = version
+      ? `${label} updated to ${version}`
+      : `${label} updated`;
+    return {
+      notice: stderrText ? `${base} (${stderrText})` : base,
+      upToDate: false,
+      error: false,
+      shouldRefresh: true,
+    };
+  }
+  const summary = stdoutText.split(/\r?\n/)[0]?.trim() || `${label} updated`;
+  return {
+    notice: stderrText ? `${summary} (${stderrText})` : summary,
+    upToDate: false,
+    error: false,
+    shouldRefresh: true,
+  };
 };
 
 export const parseSnapshot = (stdout: string): SnapshotResult | null => {
