@@ -2,17 +2,17 @@
 title: herdr dashboard live activity snapshot polling
 summary: herdr exec() has no streaming callback, so dashboard Live tab polls watch --once --limit --json every 3s
 paths:
-  - apps/genba-core/src/cli/commands/watch-full.ts
-  - apps/genba-core/src/cli/commands-registry.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
+  - apps/gemba-core/src/cli/commands/watch-full.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/repository.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/mappers.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/main.ts
 sources:
-  - apps/genba-core/src/cli/commands/watch-full.ts
-  - apps/genba-core/src/cli/commands-registry.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
+  - apps/gemba-core/src/cli/commands/watch-full.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/repository.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/mappers.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/main.ts
   - .genba/memory/decisions/20261228-112200-genba-add-dashboard-live-activity.md
 verifiedAt: 91dca9a
 ---

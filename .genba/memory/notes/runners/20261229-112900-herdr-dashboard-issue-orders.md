@@ -2,13 +2,13 @@
 title: herdr genba-dashboard issue-backed inbox and order creation
 summary: Inbox normalization drops invalid issueNumber entries, import uses #<n> --json, parent refs normalize digits to #<n>, and noticeUrl clears with notice
 paths:
-  - apps/genba-herdr/src/modules/genba-dashboard/**
+  - apps/gemba-herdr/src/modules/gemba-dashboard/**
 sources:
-  - apps/genba-herdr/src/modules/genba-dashboard/configuration/constraints.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/domain/format.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/new-order.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/order-actions.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/configuration/constraints.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/domain/format.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/mappers.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/new-order.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/order-actions.ts
   - .genba/memory/decisions/20261229-112224-runners-update-dashboard-issue-orders.md
 verifiedAt: 8bda2a4
 ---

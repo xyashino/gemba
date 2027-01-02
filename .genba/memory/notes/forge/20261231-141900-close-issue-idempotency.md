@@ -6,12 +6,12 @@ sources:
   - packages/forge/src/glab.ts
   - packages/forge/src/client.ts
   - packages/cell/src/adapters/forge/secret-guard.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
 paths:
   - packages/forge/src/**
   - packages/cell/src/adapters/forge/**
-  - apps/genba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
 verifiedAt: a766064
 ---
 # Forge closeIssue idempotency and CLI pre-check

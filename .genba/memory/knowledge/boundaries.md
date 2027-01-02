@@ -7,19 +7,26 @@ paths:
   - packages/line/**
   - packages/forge/**
   - packages/runners/**
-  - apps/genba/**
+  - packages/factory-client/**
+  - apps/gemba-core/**
+  - apps/gemba-herdr/**
 sources:
   - packages/factory/src/domain/schedule.ts
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/runtime/worktree.ts
   - packages/line/src/branch.ts
+  - packages/line/src/cells.ts
   - packages/runners/src/child-env.ts
   - packages/forge/src/git.ts
   - .genba/memory/decisions/20261204-000823-genba-isolate-agent-env-and-tokens.md
   - .genba/memory/decisions/20261205-222221-genba-wire-cell-git-to-forge.md
   - .genba/memory/decisions/20261219-231238-genba-add-conventional-order-branches.md
   - .genba/memory/decisions/20261220-131014-genba-add-daemon-auto-port.md
-verifiedAt: a6930d7
+  - .genba/memory/decisions/20261230-235400-genba-add-projects-contract-store.md
+  - .genba/memory/decisions/20261231-010000-genba-add-global-cell-pool-scheduler.md
+  - .genba/memory/decisions/20261231-011800-genba-extract-workspace-delivery-adapters.md
+  - .genba/memory/decisions/20270102-113037-gemba-replace-cell-slot-ids.md
+verifiedAt: d7120f8
 ---
 
 # Runtime & Domain Boundaries
@@ -40,9 +47,9 @@ Hub (0..1, optional, multi-repo)            Line (static YAML blueprint, zero st
 
 ## Worktree & Workspace Ownership
 
-- **Cell = `herdr` workspace (`cell-1..N`)**: reusable worker slot (1 process, 1 workspace, 1 timeline). Never owns a worktree across jobs.
+- **Cell = stateless host worker (`cell_<8-char hex>`)**: reusable worker slot (1 process, 1 workspace, 1 timeline) with random IDs (`newCellId()`) and no slot-reuse carryover. Never owns a worktree across jobs; resolves `project` context per `JobAssignment`.
 - **Order = workspace + delivery artifact**: for `git-forge` projects, `.worktrees/<slug>/` on `<type>/<slug>` (or `genba/<slug>` when `type` is omitted), reused across stations and Cells, reset only on `restart_from_scratch` (`resetWorkspace`), removed on `deliver`. For `dir` projects, the project directory is used directly with zero git/forge calls and a local `dir` artifact recorded in `artifactJson`.
-- **Line / Plan / Job != worktree**: Lines are static blueprints; Plans group `1..N` Orders (parallel or stacked via `parentSlug`); Jobs of an Order share its workspace so outputs flow between stations.
+- **Line / Plan / Job != worktree**: Lines are static blueprints (lookup order: `<projectRoot>/.genba/` -> `hostConfigDirOf()` -> `fallbackLine`); Plans group `1..N` Orders (parallel or stacked via `parentSlug`); Jobs of an Order share its workspace so outputs flow between stations.
 
 ## Ownership Matrix
 
@@ -56,7 +63,7 @@ Hub (0..1, optional, multi-repo)            Line (static YAML blueprint, zero st
 | **Genba CLI** (`apps/genba`)           | Human entrypoint                          | Arg validation, `init`, `doctor` probes, Factory auto-start, `--once` wiring, table/JSON output                                         | Direct SQLite writes, scheduling, mutating execution                         | Factory loopback; read-only host probes                               | CLI bearer from user-private state folder                                                                                            |
 | **Web UI** (`apps/web`, optional)      | Supervisor dashboard                      | Fleet, orders, Andon incidents, BFF session/CSRF                                                                                        | Direct DB access, process spawning, execution decisions                      | Hub or local Factory loopback                                         | `web_session` / loopback                                                                                                             |
 
-One Factory per repo, state in `<repo>/.genba-local/`; CLI token (`cli-token`) and bound URL (`addr`) live in `$XDG_STATE_HOME/genba/<repo hash>/` (else `~/.local/state/genba/<repo hash>/`), never in repo tree. Unset `GENBA_PORT` binds port `0` so concurrent repos auto-allocate distinct ports; explicit `GENBA_PORT` overrides. CLI and daemon must share `XDG_STATE_HOME` (or default `~/.local/state`) to find token and `addr`.
+One host Factory serves registered projects (`projects` table, composite `(projectId, slug)` order key), with `localOnly(_port)` accepting any loopback port `1..65535` (for SSH port-forwarding) and rejecting any `Origin` header. CLI token (`cli-token`) and bound URL (`addr`) live in `$XDG_STATE_HOME/genba/<repo hash>/` (else `~/.local/state/genba/<repo hash>/`), never in repo tree. Unset `GENBA_PORT` binds port `0` so concurrent instances auto-allocate distinct ports; explicit `GENBA_PORT` overrides. CLI and daemon must share `XDG_STATE_HOME` (or default `~/.local/state`) to find token and `addr`. Multi-VPS coordination uses git claim locks (`refs/genba/locks/*`) and orthogonal host/plan/status labels ([Order Lifecycle](./order-lifecycle.md#multi-vps-claim-locks--label-transitions)).
 
 ## Git & Forge Ownership
 

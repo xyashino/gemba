@@ -2,11 +2,11 @@
 title: Memory consolidate command and consolidator guards
 summary: Standalone memory consolidate compiles notes/decisions into knowledge using consolidator role and skips nested kaizen
 paths:
-  - apps/genba-core/src/standalone/memory-consolidate.ts
-  - apps/genba-core/src/standalone/main.ts
-  - apps/genba-core/src/builtin/lines/memory-consolidate.yml
-  - apps/genba-core/src/cli/commands-registry.ts
-  - apps/genba-core/src/cli/services/doctor-probes.ts
+  - apps/gemba-core/src/standalone/memory-consolidate.ts
+  - apps/gemba-core/src/standalone/main.ts
+  - apps/gemba-core/src/builtin/lines/memory-consolidate.yml
+  - apps/gemba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/cli/services/doctor-probes.ts
   - packages/cell/src/builtin/roles/builtin/consolidator/ROLE.md
   - packages/cell/src/domain/memory.ts
   - packages/cell/src/probes.ts
@@ -16,11 +16,11 @@ paths:
   - packages/cell/src/runtime/station-deliver.ts
   - packages/line/src/manifest.ts
 sources:
-  - apps/genba-core/src/standalone/memory-consolidate.ts
-  - apps/genba-core/src/standalone/main.ts
-  - apps/genba-core/src/builtin/lines/memory-consolidate.yml
-  - apps/genba-core/src/cli/commands-registry.ts
-  - apps/genba-core/src/cli/services/doctor-probes.ts
+  - apps/gemba-core/src/standalone/memory-consolidate.ts
+  - apps/gemba-core/src/standalone/main.ts
+  - apps/gemba-core/src/builtin/lines/memory-consolidate.yml
+  - apps/gemba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/cli/services/doctor-probes.ts
   - packages/cell/src/builtin/roles/builtin/consolidator/ROLE.md
   - packages/cell/src/domain/memory.ts
   - packages/cell/src/probes.ts

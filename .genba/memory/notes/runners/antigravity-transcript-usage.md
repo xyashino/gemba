@@ -3,7 +3,7 @@ title: Antigravity interactive session and transcript usage
 summary: Interactive agy stations emit no JSON usage lines; session ID travels on operator calls and token totals fall back to transcript.jsonl
 paths:
   - packages/contracts/src/operator.contract.ts
-  - apps/genba-core/src/operator/main.ts
+  - apps/gemba-core/src/operator/main.ts
   - packages/runners/src/antigravity.ts
   - packages/runners/src/catalog.ts
   - packages/runners/src/runner.ts
@@ -12,7 +12,7 @@ paths:
   - packages/cell/src/runtime/station-operator.ts
 sources:
   - packages/contracts/src/operator.contract.ts
-  - apps/genba-core/src/operator/main.ts
+  - apps/gemba-core/src/operator/main.ts
   - packages/runners/src/antigravity.ts
   - packages/runners/src/catalog.ts
   - packages/runners/src/pricing.ts

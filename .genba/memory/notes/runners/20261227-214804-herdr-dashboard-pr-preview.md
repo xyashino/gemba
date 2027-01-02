@@ -2,13 +2,13 @@
 title: herdr genba-dashboard PR preview quirks
 summary: Mod text-import .d.ts rule, local-only evidence images, URL guard, and diff cap
 sources:
-  - apps/genba-herdr/src/mods.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/main.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/pr-preview-modal.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/pr-preview.ts
+  - apps/gemba-herdr/src/mods.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/main.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/pr-preview-modal.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/pr-preview.ts
 paths:
-  - apps/genba-herdr/src/mods.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/**
+  - apps/gemba-herdr/src/mods.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/**
 verifiedAt: af559f7
 ---
 

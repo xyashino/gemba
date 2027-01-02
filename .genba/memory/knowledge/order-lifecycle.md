@@ -5,27 +5,36 @@ paths:
   - packages/factory/**
   - packages/contracts/**
   - packages/cell/src/domain/ci.ts
-  - apps/genba-core/src/cli/commands/sync.ts
-  - apps/genba-core/src/cli/commands/checks.ts
-  - apps/genba-core/src/cli/commands/stats.ts
-  - apps/genba-core/src/standalone/rebase.ts
+  - apps/gemba-core/src/cli/commands/sync.ts
+  - apps/gemba-core/src/cli/commands/checks.ts
+  - apps/gemba-core/src/cli/commands/stats.ts
+  - apps/gemba-core/src/standalone/rebase.ts
 sources:
   - packages/contracts/src/enums.ts
+  - packages/contracts/src/events.contract.ts
   - packages/contracts/src/factory.contract.ts
   - packages/contracts/src/orders.contract.ts
+  - packages/contracts/src/projects.contract.ts
   - packages/line/src/branch.ts
+  - packages/line/src/claim-labels.ts
   - packages/line/src/order.ts
   - packages/factory/src/domain/schedule.ts
   - packages/factory/src/domain/stats.ts
   - packages/factory/src/application/procedures/cells/claim-job.procedure.ts
+  - packages/factory/src/application/procedures/factory/snapshot.procedure.ts
   - packages/factory/src/application/services/orders/cancel-queued-descendants.ts
   - packages/factory/src/domain/waiting-on.ts
   - packages/factory/src/application/procedures/incidents/resolve-incident.procedure.ts
   - packages/forge/src/gh.ts
-  - apps/genba-core/src/cli/commands/sync.ts
-  - apps/genba-core/src/cli/commands/checks.ts
-  - apps/genba-core/src/cli/commands/stats.ts
-  - apps/genba-core/src/standalone/rebase.ts
+  - packages/forge/src/git.ts
+  - apps/gemba-core/src/cli/commands/sync.ts
+  - apps/gemba-core/src/cli/commands/checks.ts
+  - apps/gemba-core/src/cli/commands/stats.ts
+  - apps/gemba-core/src/cli/services/issue-labels.ts
+  - apps/gemba-core/src/cli/services/issue-orders-sync.ts
+  - apps/gemba-core/src/cli/services/issue-poller.ts
+  - apps/gemba-core/src/cli/services/orders-publish.ts
+  - apps/gemba-core/src/standalone/rebase.ts
   - .genba/memory/decisions/20261129-215618-genba-add-cascade-cancel-wait-reason.md
   - .genba/memory/decisions/20261130-012934-genba-add-sync-command.md
   - .genba/memory/decisions/20261130-101341-genba-fix-incident-resolve-feedback.md
@@ -48,7 +57,14 @@ sources:
   - .genba/memory/decisions/20261221-215008-genba-add-herdr-events-bridge.md
   - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
   - .genba/memory/decisions/20261227-164611-runners-add-model-pricing-table.md
-verifiedAt: 87e92de
+  - .genba/memory/decisions/20261229-105500-genba-replace-file-orders-with-issues.md
+  - .genba/memory/decisions/20261229-111247-genba-add-daemon-issue-poller.md
+  - .genba/memory/decisions/20261229-185112-genba-remove-frontmatter-order-status.md
+  - .genba/memory/decisions/20261230-235400-genba-add-projects-contract-store.md
+  - .genba/memory/decisions/20261231-010000-genba-add-global-cell-pool-scheduler.md
+  - .genba/memory/decisions/20261231-013600-genba-add-multi-vps-claim-locks.md
+  - .genba/memory/decisions/20261231-174600-gemba-add-issue-label-transitions.md
+verifiedAt: d7120f8
 ---
 # Order Lifecycle and Factory
 
@@ -99,3 +115,17 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - `GET /events` emits `id: <seq>` on each frame, prefers valid `Last-Event-ID` over `?since=<seq>` (invalid `?since=` returns `400`; malformed `Last-Event-ID` falls back to live-only), and logs write errors via `onStreamError`.
 - Reconnect handoff subscribes before replay or `: connected\n\n`, buffers live events during `SSE_REPLAY_LIMIT` (`500`) chunked reads, and deduplicates with `seq > lastSeq`.
 - `POST /cells/events` (`recordCellEventContract`, cell-authenticated `recordCellEventProcedure`) ingests runner-agnostic agent telemetry (`orderId?`, `stationId?`, `kind`: `status | turn | foreground | finished | lost | restarted`, `state?`, `turn?`, `detail?`) and publishes `FactoryEvent` (`type: 'agent'`, `status: state ?? kind`, `detail` joining `kind`, optional `turn=<n>`, and optional `detail`) to the outbox and `GET /events` SSE ([herdr-core event stream](../notes/runners/herdr-core-event-stream.md)).
+- `GET /api/v1/snapshot` (`snapshotContract`, `snapshot.procedure.ts`) returns a discriminated union on `unchanged`: `{ unchanged: true, seq }` when `sinceSeq === latestEventSeq()`, else `{ unchanged: false, seq, health, orders, incidents, stats }`. Empty `?since=` replays flush `: connected\n\n` immediately. `@repo/factory-client` wraps HTTP/SSE with `framesOf` parsing and `projectId` filtering.
+- `gc endpoint [--json]` reports running daemon URL/token without auto-start; `gc tunnel connect|status|disconnect` manages plain-SSH port-forwarding tunnels cached `0600` under `$XDG_STATE_HOME/genba/tunnels/`.
+
+## Projects Registry, Issue Orders & Global Cell Pool
+
+- **Projects (`0009_projects.sql`, `0010_generic_order_payloads.sql`)**: `orders`, `order_steps`, `jobs`, and `incidents` carry `project_id REFERENCES projects(id) ON DELETE CASCADE`. Orders key by composite `(project_id, slug)`. `DELETE /projects/:id` guards active jobs unless `?force=true`. Orders also persist `external_ref`, `input_json`, `artifact_json` (`pr` | `dir` | `custom`), and `reset_workspace`.
+- **Global Cell pool scheduler (`schedule.ts`)**: `rankProjectCandidates` enforces host `maxCells` and per-project `maxCells`, sorting by `running` first, `PRIORITY_RANK` desc, `lastDispatchedAt` asc (`null` first), `activeJobs` asc, `createdAt` asc, `projectId` asc, `slug` asc.
+- **Issue-backed orders**: Open issue + `genba:order` label is the sole import gate. Frontmatter `status` and inbox `not_queued` are removed (`InboxState` is `ready | known | updated | invalid`). `gc orders publish` validates before `listIssues`, skips duplicates, and deletes local `.md` per-issue with `--delete` after `createIssue` succeeds. Opt-in daemon polling (`issue-poller.ts`) runs in `apps/gemba-core` via `FactoryOptions.onStarted` when `manifest.orders.pollIntervalSeconds > 0`.
+
+## Multi-VPS Claim Locks & Label Transitions
+
+- `acquireRemoteLock` (`packages/forge/src/git.ts`) pushes a unique `commit-tree` commit non-forced to `refs/genba/locks/<key>` so concurrent hosts race atomically without a hub; `releaseRemoteLock` is idempotent.
+- Orthogonal labels (`packages/line/src/claim-labels.ts`): `genba:queued|running|blocked|delivered`, `genba:host:<slug>`, `genba:plan:<planId>`. `resolveHostSlug` checks explicit config, then `GC_HOST_NAME`, then `os.hostname()`.
+- `issue-labels.ts` centralizes best-effort transitions gated on `manifest.orders.syncStatusLabels`: `clearClosedPrIssue` (on PR close/sync `closed`, never `merged`), `clearCancelledOrderIssue`, `runIncidentResolve` mapping, and `reconcileStaleRunningLabels` (only for `currentHost`).

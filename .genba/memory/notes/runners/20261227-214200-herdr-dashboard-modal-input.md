@@ -2,11 +2,11 @@
 title: herdr-app dashboard modal text input and inbox refresh
 summary: genba-dashboard uses manual on_key_down buffers with paused polling and tolerant inbox fetches
 paths:
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/new-order-modal.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/new-order.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/new-order-modal.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/new-order.ts
 sources:
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/new-order-modal.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/new-order.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/new-order-modal.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/new-order.ts
   - .genba/memory/decisions/20261227-213950-genba-add-dashboard-inbox-create.md
 verifiedAt: 183c06d
 ---

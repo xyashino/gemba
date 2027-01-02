@@ -2,20 +2,20 @@
 title: Standalone apps/genba-herdr app, installer CLI, and build-before-test invariant
 summary: genba-herdr install-mod replaces removed genba herdr install-mod; @repo/genba-herdr#test requires build first for textAssetPlugin JS bundles; mutual Oxlint import walls isolate core
 sources:
-  - apps/genba-herdr/package.json
-  - apps/genba-herdr/src/bin.ts
-  - apps/genba-herdr/src/cli/main.ts
-  - apps/genba-herdr/src/cli/install-mod.ts
-  - apps/genba-herdr/vitest.config.ts
-  - apps/genba-herdr/oxlint.config.ts
-  - apps/genba-core/oxlint.config.ts
-  - apps/genba-core/vitest.config.ts
+  - apps/gemba-herdr/package.json
+  - apps/gemba-herdr/src/bin.ts
+  - apps/gemba-herdr/src/cli/main.ts
+  - apps/gemba-herdr/src/cli/install-mod.ts
+  - apps/gemba-herdr/vitest.config.ts
+  - apps/gemba-herdr/oxlint.config.ts
+  - apps/gemba-core/oxlint.config.ts
+  - apps/gemba-core/vitest.config.ts
   - turbo.json
   - .github/workflows/release.yml
 paths:
-  - apps/genba-herdr/**
-  - apps/genba-core/oxlint.config.ts
-  - apps/genba-core/vitest.config.ts
+  - apps/gemba-herdr/**
+  - apps/gemba-core/oxlint.config.ts
+  - apps/gemba-core/vitest.config.ts
   - turbo.json
 verifiedAt: bc1b0be
 ---

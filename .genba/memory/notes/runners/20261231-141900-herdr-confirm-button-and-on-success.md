@@ -2,13 +2,13 @@
 title: herdr confirmButton propagation and CliActionOptions.onSuccess
 summary: confirmButton stops click propagation inside selectable cards; CliActionOptions.onSuccess runs after notice and before refreshDashboard
 sources:
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/primitives.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/actions/order-actions.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue/awaiting-column.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue/inbox-detail.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/domain/format.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/primitives.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/order-actions.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue/awaiting-column.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue/inbox-detail.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/domain/format.ts
 paths:
-  - apps/genba-herdr/src/modules/genba-dashboard/**
+  - apps/gemba-herdr/src/modules/gemba-dashboard/**
 verifiedAt: a766064
 ---
 # herdr confirmButton propagation and CliActionOptions.onSuccess

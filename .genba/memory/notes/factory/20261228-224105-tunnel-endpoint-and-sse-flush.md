@@ -4,15 +4,15 @@ summary: "localOnly allows any loopback port 1..65535, empty ?since= SSE replay 
 paths:
   - packages/factory/src/adapters/hono/middlewares.ts
   - packages/factory/src/adapters/hono/routes/events.route.ts
-  - apps/genba-core/src/cli/commands/endpoint.ts
-  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/cli/commands/endpoint.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
 sources:
   - packages/factory/src/adapters/hono/middlewares.ts
   - packages/factory/src/adapters/hono/routes/events.route.ts
-  - apps/genba-core/src/cli/commands/endpoint.ts
-  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/cli/commands/endpoint.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
   - packages/factory/test/blackbox/server.test.ts
-  - apps/genba-core/src/__tests__/endpoint.test.ts
+  - apps/gemba-core/src/__tests__/endpoint.test.ts
   - .genba/memory/decisions/20261228-223806-genba-add-tunnel-endpoint-sse-flush.md
 verifiedAt: cef5db8
 ---
