@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult } from 'herdr';
 import { RECONNECT_BACKOFF_MS } from '../configuration/constraints.ts';
 import { createConnectionController } from '../core/connection-controller.ts';
-import { createDashboardStore } from '../core/store.ts';
+import {
+  allIncidents,
+  allOrders,
+  createDashboardStore,
+  localMachine,
+  onlineCount,
+  vpsMachines,
+} from '../core/store.ts';
 import type {
   EventStreamHandlers,
   GembaClient,
@@ -276,5 +283,264 @@ describe('connection controller', () => {
       summary: 'ignored',
     });
     expect(store.state.lastEventSeq).toBe(1);
+  });
+
+  it('isolates an offline VPS while local and another VPS remain live with ordered selectors', async () => {
+    const store = createDashboardStore();
+    const streams = new Map<string, EventStreamHandlers>();
+    const sinceByMachine = new Map<string, number[]>();
+    const connectedSet = new Set<string>();
+    const client: GembaClient = {
+      get connected() {
+        return connectedSet.size > 0;
+      },
+      url: null,
+      connectedFor: (id) => connectedSet.has(id),
+      urlFor: (id) =>
+        connectedSet.has(id) ? `http://127.0.0.1:41000/${id}` : null,
+      connect: vi.fn(async (target) => {
+        const id = target.machine ? target.machine.toLowerCase() : 'local';
+        connectedSet.add(id);
+        return {
+          status: 'connected' as const,
+          url: `http://127.0.0.1:41000/${id}`,
+          eventSeq: id === 'local' ? 1 : 10,
+        };
+      }),
+      disconnect: vi.fn(async (target) => {
+        if (!target) {
+          connectedSet.clear();
+          return;
+        }
+        connectedSet.delete(
+          target.machine ? target.machine.toLowerCase() : 'local',
+        );
+      }),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async (sinceSeq, h, _signal, machineId) => {
+        const id = machineId ?? 'local';
+        streams.set(id, h);
+        const list = sinceByMachine.get(id) ?? [];
+        list.push(sinceSeq);
+        sinceByMachine.set(id, list);
+      }),
+    };
+    const repo = createMockRepo({
+      getSnapshot: vi.fn(async (opts) => {
+        const id = opts.machineId ?? 'local';
+        return ok({
+          seq: id === 'local' ? 2 : 12,
+          health: {
+            host: id,
+            version: id === 'local' ? '1.0.0' : '1.1.0',
+            desired: 1,
+            cells: [{ cellId: `cell-${id}`, state: 'running' }],
+          },
+          projects: [
+            {
+              id: `proj-${id}`,
+              name: `repo-${id}`,
+              adapter: 'git-forge',
+              rootPath: `/srv/${id}`,
+              maxCells: 2,
+            },
+          ],
+          orders: [{ slug: `order-${id}`, status: 'running' }],
+          incidents: id === 'vps-z' ? [{ id: 'inc-z', reason: 'stuck' }] : [],
+          stats: { totals: { orders: 1, jobs: 1 } },
+          activity: [],
+        });
+      }),
+    });
+
+    const controller = createConnectionController(store, repo, {
+      client,
+      currentTarget: () => ({ machine: null, cwd: '/local' }),
+      getMachines: () => [
+        {
+          name: 'vps-z',
+          target: 'vps-z',
+          state: 'connected',
+          hasGemba: true,
+        },
+        {
+          name: 'vps-off',
+          target: 'vps-off',
+          state: 'unreachable',
+          why: 'ssh timeout',
+          hasGemba: true,
+        },
+      ],
+      markPendingRefresh: vi.fn(),
+      refreshRuntime: {},
+    });
+
+    await controller.syncTargets(
+      [
+        { machine: null, cwd: '/local' },
+        { machine: 'vps-z', cwd: '/srv/z' },
+        { machine: 'vps-off', cwd: '/srv/off' },
+      ],
+      () => {},
+    );
+
+    expect(localMachine(store.state)?.connection.state).toBe('live');
+    expect(localMachine(store.state)?.version).toBe('1.0.0');
+    expect(localMachine(store.state)?.projects[0]?.id).toBe('proj-local');
+
+    const vpsList = vpsMachines(store.state);
+    expect(vpsList.map((m) => m.id)).toEqual(['vps-off', 'vps-z']);
+    expect(store.state.machines['vps-off']?.connection).toEqual({
+      state: 'machine_offline',
+      reason: 'ssh timeout',
+    });
+    expect(store.state.machines['vps-z']?.connection.state).toBe('live');
+    expect(store.state.machines['vps-z']?.version).toBe('1.1.0');
+    expect(onlineCount(store.state)).toBe(2);
+    expect(allOrders(store.state).map((o) => o.slug)).toEqual([
+      'order-local',
+      'order-vps-z',
+    ]);
+    expect(allIncidents(store.state).map((i) => i.id)).toEqual(['inc-z']);
+
+    streams.get('vps-z')?.onEvent(15, {
+      timestamp: '2026-12-28T10:00:00.000Z',
+      kind: 'agent_turn',
+      cellId: 'cell-vps-z',
+      summary: 'running',
+    });
+    expect(store.state.machines['vps-z']?.lastEventSeq).toBe(15);
+    expect(store.state.machines['local']?.lastEventSeq).toBe(2);
+
+    await controller.pause(() => {});
+    expect(store.state.machines['local']?.connection).toEqual({
+      state: 'live',
+      seq: 2,
+      activity: 'paused',
+    });
+    expect(store.state.machines['vps-z']?.connection).toEqual({
+      state: 'live',
+      seq: 15,
+      activity: 'paused',
+    });
+
+    await controller.resume(() => {});
+    expect(sinceByMachine.get('local')?.at(-1)).toBe(2);
+    expect(sinceByMachine.get('vps-z')?.at(-1)).toBe(15);
+  });
+
+  it('reconnects a failing VPS independently without tearing down local', async () => {
+    const store = createDashboardStore();
+    const repo = createMockRepo();
+    const sleep = vi.fn(async () => {});
+    const streams = new Map<string, EventStreamHandlers>();
+    const client: GembaClient = {
+      connected: true,
+      url: 'http://127.0.0.1:41000',
+      connect: vi.fn(async (target) => ({
+        status: 'connected' as const,
+        url: `http://127.0.0.1:41000/${target.machine ?? 'local'}`,
+        eventSeq: 1,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async (_since, h, _signal, machineId) => {
+        streams.set(machineId ?? 'local', h);
+      }),
+    };
+    const controller = createConnectionController(store, repo, {
+      client,
+      sleep,
+      maxReconnectAttempts: 1,
+      reconnectBackoffMs: RECONNECT_BACKOFF_MS,
+      currentTarget: () => ({ machine: null, cwd: '/local' }),
+      markPendingRefresh: vi.fn(),
+      refreshRuntime: {},
+    });
+
+    await controller.syncTargets(
+      [
+        { machine: null, cwd: '/local' },
+        { machine: 'vps-a', cwd: '/srv/a' },
+      ],
+      () => {},
+    );
+
+    streams.get('vps-a')?.onRecoverableError('ECONNREFUSED');
+    await flushMicrotasks();
+    streams.get('vps-a')?.onRecoverableError('ECONNREFUSED');
+    await flushMicrotasks();
+
+    expect(store.state.machines['vps-a']?.connection).toEqual({
+      state: 'error',
+      message: 'ECONNREFUSED',
+    });
+    expect(store.state.machines['local']?.connection.state).toBe('live');
+    expect(onlineCount(store.state)).toBe(1);
+  });
+
+  it('passes active target machineId on refresh without contaminating sibling machines', async () => {
+    const store = createDashboardStore();
+    store.state.selectedTarget = { machine: 'vps-a', cwd: '/srv/a' };
+    const getSnapshot = vi.fn<DashboardRepository['getSnapshot']>(
+      async (opts) => {
+        const id = opts.machineId ?? 'local';
+        return ok({
+          seq: id === 'vps-a' ? 7 : 99,
+          health: {
+            host: id,
+            version: id === 'vps-a' ? '2.0.0' : '9.9.9',
+            desired: 1,
+            cells: [],
+          },
+          orders: [{ slug: `order-${id}`, status: 'running' }],
+          incidents: [],
+          stats: { totals: { orders: 1, jobs: 1 } },
+          activity: [],
+        });
+      },
+    );
+    const repo = createMockRepo({ getSnapshot });
+    const client: GembaClient = {
+      connected: true,
+      url: 'http://127.0.0.1:41000/vps-b',
+      connectedFor: (id) => id === 'vps-a' || id === 'vps-b',
+      connect: vi.fn(async (target) => ({
+        status: 'connected' as const,
+        url: `http://127.0.0.1:41000/${target.machine ?? 'local'}`,
+        eventSeq: 1,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const controller = createConnectionController(store, repo, {
+      client,
+      currentTarget: () => ({ machine: 'vps-a', cwd: '/srv/a' }),
+      markPendingRefresh: vi.fn(),
+      refreshRuntime: {},
+    });
+
+    await controller.syncTargets(
+      [
+        { machine: 'vps-a', cwd: '/srv/a' },
+        { machine: 'vps-b', cwd: '/srv/b' },
+      ],
+      () => {},
+    );
+    getSnapshot.mockClear();
+
+    await controller.refresh(() => {}, { forceSnapshot: true });
+
+    expect(getSnapshot).toHaveBeenCalledTimes(1);
+    expect(getSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ machineId: 'vps-a' }),
+    );
+    expect(store.state.machines['vps-a']?.version).toBe('2.0.0');
+    expect(store.state.machines['vps-a']?.lastEventSeq).toBe(7);
+    expect(store.state.machines['vps-b']?.version).toBe('9.9.9');
+    expect(store.state.machines['vps-b']?.lastEventSeq).toBe(99);
+    expect(store.state.machines['local']?.version).toBe('9.9.9');
+    expect(store.state.machines['local']?.lastEventSeq).toBe(99);
   });
 });

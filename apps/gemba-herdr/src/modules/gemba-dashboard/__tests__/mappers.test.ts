@@ -255,4 +255,45 @@ describe('dashboard integration mappers', () => {
       },
     ]);
   });
+
+  it('maps health.version and projects[] from snapshot payload', () => {
+    const parsed = parseSnapshot(
+      JSON.stringify({
+        seq: 14,
+        health: {
+          host: 'vps-eu',
+          version: '1.2.3',
+          desired: 2,
+          cells: [],
+        },
+        projects: [
+          {
+            id: 'proj-1',
+            name: 'gemba',
+            adapter: 'git-forge',
+            rootPath: '/srv/gemba',
+            maxCells: 3,
+          },
+          { id: '', name: 'invalid', rootPath: '/bad' },
+        ],
+        orders: [],
+        incidents: [],
+        stats: { totals: { orders: 0 } },
+      }),
+    );
+
+    expect(parsed?.unchanged).toBe(false);
+    if (!parsed || parsed.unchanged) return;
+    expect(parsed.version).toBe('1.2.3');
+    expect(parsed.host).toBe('vps-eu');
+    expect(parsed.projects).toEqual([
+      {
+        id: 'proj-1',
+        name: 'gemba',
+        adapter: 'git-forge',
+        rootPath: '/srv/gemba',
+        maxCells: 3,
+      },
+    ]);
+  });
 });

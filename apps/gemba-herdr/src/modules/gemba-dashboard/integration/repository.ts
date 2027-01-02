@@ -11,7 +11,11 @@ import {
   PR_SYNC_TIMEOUT_MS,
   PULL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
-import type { MergeMethod, SnapshotOptions } from '../domain/models.ts';
+import {
+  LOCAL_MACHINE_ID,
+  type MergeMethod,
+  type SnapshotOptions,
+} from '../domain/models.ts';
 import type { GembaClient } from './gemba-client.ts';
 import { parseJson, parseServerHost } from './mappers.ts';
 
@@ -61,14 +65,21 @@ export const createDashboardRepository = (
     syncPrs: () =>
       runGemba(['pr', 'sync', '--json'], PR_SYNC_TIMEOUT_MS).catch(() => null),
     getSnapshot: async (opts) => {
-      if (!client?.connected) {
+      const isConnected = opts.machineId
+        ? Boolean(
+            client?.connectedFor
+              ? client.connectedFor(opts.machineId)
+              : client?.connected,
+          )
+        : Boolean(client?.connected);
+      if (!isConnected || !client) {
         return {
           code: 2,
           stdout: '',
           stderr: 'Factory tunnel not connected',
         };
       }
-      const snap = await client.send(snapshotPathOf(opts));
+      const snap = await client.send(snapshotPathOf(opts), {}, opts.machineId);
       if (!snap.ok) {
         return {
           code: snap.recoverable ? 2 : 1,
@@ -78,6 +89,10 @@ export const createDashboardRepository = (
       }
       const parsed = parseJson<Record<string, unknown>>(snap.body);
       if (!parsed || parsed.unchanged === true) {
+        return { code: 0, stdout: snap.body, stderr: '' };
+      }
+      const isLocal = opts.machineId === LOCAL_MACHINE_ID;
+      if (!isLocal) {
         return { code: 0, stdout: snap.body, stderr: '' };
       }
       const [inboxRes, serverRes] = await Promise.all([

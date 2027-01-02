@@ -10,6 +10,7 @@ import {
   isConnectionLoading,
   transitionConnection,
 } from '../../domain/connection-fsm.ts';
+import { machineIdOf } from '../../domain/models.ts';
 import {
   errorOutputOf,
   parseChecksMap,
@@ -20,7 +21,7 @@ import {
   parseSyncUpdatedCount,
 } from '../../integration/mappers.ts';
 import type { DashboardRepository } from '../../integration/repository.ts';
-import type { DashboardStore } from '../store.ts';
+import { ensureMachineSession, type DashboardStore } from '../store.ts';
 
 export type RefreshOptions = {
   forceChecks?: boolean;
@@ -216,7 +217,13 @@ export const refreshDashboard = async (
   runtime.clearPendingRefresh?.();
   notify();
   try {
+    const activeTarget = store.state.selectedTarget ?? {
+      machine: null,
+      cwd: null,
+    };
+    const machineId = machineIdOf(activeTarget.machine);
     const res = await repo.getSnapshot({
+      machineId,
       sinceSeq: opts.forceSnapshot ? null : store.state.lastEventSeq,
       statsRange: store.state.statsRange,
       activityLimit: ACTIVITY_LIMIT,
@@ -257,6 +264,21 @@ export const refreshDashboard = async (
       seq: nextSeq,
       activity: 'streaming',
     });
+    const session = ensureMachineSession(store, activeTarget);
+    session.lastEventSeq = nextSeq;
+    session.connection = store.state.connection;
+    session.error = null;
+    if (!parsed.unchanged) {
+      session.version = parsed.version ?? null;
+      session.host = parsed.host ?? null;
+      session.projects = parsed.projects ?? session.projects;
+      session.orders = parsed.queue.orders ?? [];
+      session.cells = parsed.queue.cells ?? [];
+      session.desiredCells = parsed.queue.desired ?? 0;
+      session.incidents = parsed.incidents ?? [];
+      session.stats = parsed.stats ?? null;
+      session.activity = parsed.activity ?? [];
+    }
     scheduleChecksRefresh(
       store,
       repo,
@@ -299,6 +321,13 @@ export const refreshDashboard = async (
         type: 'fail',
         message,
       });
+      const activeTarget = store.state.selectedTarget ?? {
+        machine: null,
+        cwd: null,
+      };
+      const session = ensureMachineSession(store, activeTarget);
+      session.error = message;
+      session.connection = store.state.connection;
     }
   } finally {
     if (store.state.targetGeneration === generation) {

@@ -150,6 +150,7 @@ describe('dashboard facade', () => {
     await facade.refresh(() => {});
 
     expect(getSnapshot).toHaveBeenNthCalledWith(2, {
+      machineId: 'local',
       sinceSeq: 4,
       statsRange: 'all',
       activityLimit: 50,
@@ -471,7 +472,7 @@ describe('dashboard facade', () => {
     expect(repo.getSnapshot).not.toHaveBeenCalled();
   });
 
-  it('disconnects old tunnel on target switch and pauses/resumes cleanly', async () => {
+  it('keeps sibling tunnels connected on target switch and pauses/resumes cleanly', async () => {
     const store = createDashboardStore();
     const repo = createMockRepo();
     const client = {
@@ -537,7 +538,7 @@ describe('dashboard facade', () => {
     expect(client.connect).toHaveBeenCalledTimes(2);
 
     await facade.selectTarget({ machine: 'vps-2', cwd: '/srv/b' }, () => {});
-    expect(client.disconnect).toHaveBeenCalledTimes(2);
+    expect(client.disconnect).toHaveBeenCalledTimes(1);
     expect(client.connect).toHaveBeenLastCalledWith({
       machine: 'vps-2',
       cwd: '/srv/b',
