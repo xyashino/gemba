@@ -85,6 +85,7 @@ const renderMachineCard = (
   const { state } = facade;
   const live = isConnectionLive(session.connection);
   const busy = Boolean(state.busy);
+  const updateDisabled = busy || isMachineGated(session.connection);
   const degradedHint = degradedHintOf(session);
   const showRetry =
     session.connection.state === 'machine_offline' ||
@@ -203,6 +204,21 @@ const renderMachineCard = (
                 ),
               { disabled: busy },
             ),
+          ),
+        )
+        .child(
+          confirmButton(
+            facade,
+            `machine-update-${session.id}`,
+            `update-${session.id}`,
+            'Update',
+            'Confirm update?',
+            p,
+            (cx) =>
+              runAsync(cx, (notify) =>
+                facade.updateMachine(session.id, notify),
+              ),
+            { disabled: updateDisabled },
           ),
         )
         .when(live, (row) =>

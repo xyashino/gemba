@@ -15,6 +15,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   FALLBACK_REFRESH_MS,
   REFRESH_MS,
+  UPDATE_TIMEOUT_MS,
   VISIBILITY_PAUSE_MS,
 } from '../configuration/constraints.ts';
 import { paletteOf } from '../configuration/palette.ts';
@@ -105,18 +106,25 @@ export default class GembaDashboard extends View {
       client,
       localExec,
     );
-    const startServer = (target: DashboardTarget) => {
-      const opts: { timeout: number; on?: string; cwd?: string } = {
-        timeout: DEFAULT_TIMEOUT_MS,
-      };
+    const runOnTarget = (
+      target: DashboardTarget,
+      args: readonly string[],
+      timeout: number,
+    ) => {
+      const opts: { timeout: number; on?: string; cwd?: string } = { timeout };
       if (target.machine) opts.on = target.machine;
       if (target.cwd) opts.cwd = target.cwd;
-      return exec('gc', ['server', 'start'], opts);
+      return exec('gc', args, opts);
     };
+    const startServer = (target: DashboardTarget) =>
+      runOnTarget(target, ['server', 'start'], DEFAULT_TIMEOUT_MS);
+    const updateServer = (target: DashboardTarget) =>
+      runOnTarget(target, ['update', '--json'], UPDATE_TIMEOUT_MS);
     this.facade = createDashboardFacade(store, repo, resolveTarget, {
       client,
       getMachines,
       startServer,
+      updateServer,
     });
   }
 

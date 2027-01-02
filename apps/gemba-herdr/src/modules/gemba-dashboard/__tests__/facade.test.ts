@@ -4,6 +4,7 @@ import {
   INBOX_REFRESH_MS,
   OPEN_PRS_REFRESH_MS,
   RECONNECT_BACKOFF_MS,
+  UPDATE_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
 import { createDashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
@@ -322,6 +323,206 @@ describe('dashboard facade', () => {
       'vps-order',
     );
     expect(facade.state.queue?.orders?.[0]?.slug).toBe('local-order');
+  });
+
+  it('updates a machine, refreshes its version, and leaves sibling machines untouched', async () => {
+    const store = createDashboardStore();
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 2,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const updateServer = vi.fn(async () =>
+      ok(
+        'gc updated to 0.3.7: /home/user/.local/bin/gc\ngc restarted with 2 cell(s)',
+      ),
+    );
+    const getSnapshot = vi
+      .fn<DashboardRepository['getSnapshot']>()
+      .mockResolvedValueOnce(ok(snapshotPayload({ version: '0.3.5', seq: 1 })))
+      .mockResolvedValueOnce(ok(snapshotPayload({ version: '0.3.6', seq: 1 })))
+      .mockResolvedValueOnce(ok(snapshotPayload({ version: '0.3.7', seq: 2 })));
+    const repo = createMockRepo({ getSnapshot });
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: null, cwd: '/repo' }),
+      {
+        client,
+        updateServer,
+        getMachines: () => [
+          {
+            name: 'vps-eu',
+            target: 'vps-eu',
+            state: 'connected',
+            hasGemba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    await facade.connectMachine(
+      { machine: 'vps-eu', cwd: '/srv/eu' },
+      () => {},
+    );
+    await facade.updateMachine('vps-eu', () => {});
+
+    expect(updateServer).toHaveBeenCalledWith({
+      machine: 'vps-eu',
+      cwd: '/srv/eu',
+    });
+    expect(facade.state.notice).toBe('vps-eu updated to 0.3.7');
+    expect(facade.state.error).toBeNull();
+    expect(facade.state.machines['vps-eu']?.version).toBe('0.3.7');
+    expect(facade.state.machines.local?.version).toBe('0.3.5');
+    expect(facade.state.busy).toBeNull();
+  });
+
+  it('reports already up to date notice and refreshes without reconnecting', async () => {
+    const store = createDashboardStore();
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 1,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const runGemba = vi.fn(async () => ok('gc is already up to date (0.3.6)'));
+    const repo = createMockRepo({ runGemba });
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: null, cwd: '/repo' }),
+      { client },
+    );
+
+    await facade.connect(() => {});
+    client.connect.mockClear();
+
+    await facade.updateMachine('local', () => {});
+
+    expect(runGemba).toHaveBeenCalledWith(
+      ['update', '--json'],
+      UPDATE_TIMEOUT_MS,
+    );
+    expect(facade.state.notice).toBe(
+      'This computer already up to date (0.3.6)',
+    );
+    expect(facade.state.error).toBeNull();
+    expect(client.connect).not.toHaveBeenCalled();
+  });
+
+  it('surfaces update failures, busy daemon refusals, and partial restart errors', async () => {
+    const store = createDashboardStore();
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi
+        .fn()
+        .mockResolvedValueOnce({
+          status: 'connected' as const,
+          url: 'http://127.0.0.1:41234',
+          eventSeq: 1,
+        })
+        .mockResolvedValueOnce({
+          status: 'no_daemon' as const,
+        }),
+      disconnect: vi.fn(async () => {}),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const updateServer = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
+          status: 'busy',
+          error: 'active cell(s) cell-1 still running',
+        }),
+      )
+      .mockResolvedValueOnce(
+        fail('binary updated, server stopped, restart failed'),
+      );
+    const repo = createMockRepo();
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: null, cwd: '/repo' }),
+      { client, updateServer },
+    );
+
+    await facade.connect(() => {});
+
+    await facade.updateMachine('local', () => {});
+    expect(facade.state.error).toBe('active cell(s) cell-1 still running');
+    expect(facade.state.machines.local?.error).toBe(
+      'active cell(s) cell-1 still running',
+    );
+    expect(facade.state.busy).toBeNull();
+
+    await facade.updateMachine('local', () => {});
+    expect(client.connect).toHaveBeenCalledTimes(2);
+    expect(facade.state.machines.local?.connection).toEqual({
+      state: 'no_daemon',
+    });
+    expect(facade.state.error).toBe(
+      'binary updated, server stopped, restart failed',
+    );
+    expect(facade.state.machines.local?.error).toBe(
+      'binary updated, server stopped, restart failed',
+    );
+    expect(facade.state.busy).toBeNull();
+  });
+
+  it('skips update when target machine is offline or needs_login', async () => {
+    const store = createDashboardStore();
+    const updateServer = vi.fn(async () => ok());
+    const repo = createMockRepo();
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: 'vps-off', cwd: '/srv/app' }),
+      {
+        updateServer,
+        getMachines: () => [
+          {
+            name: 'vps-off',
+            target: 'vps-off',
+            state: 'unreachable',
+            why: 'timeout',
+            hasGemba: true,
+          },
+          {
+            name: 'vps-auth',
+            target: 'vps-auth',
+            state: 'needs_login',
+            hasGemba: false,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    await facade.connectMachine(
+      { machine: 'vps-auth', cwd: '/srv/app' },
+      () => {},
+    );
+
+    await facade.updateMachine('vps-off', () => {});
+    await facade.updateMachine('vps-auth', () => {});
+    expect(updateServer).not.toHaveBeenCalled();
   });
 
   it('requires two-step merge confirmation in PR preview and reports merge failure', async () => {

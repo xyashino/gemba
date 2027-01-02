@@ -132,6 +132,7 @@ const createTestFacade = () => {
   );
   const stopMachine = vi.fn<DashboardFacade['stopMachine']>(async () => {});
   const startMachine = vi.fn<DashboardFacade['startMachine']>(async () => {});
+  const updateMachine = vi.fn<DashboardFacade['updateMachine']>(async () => {});
   const connectMachine = vi.fn<DashboardFacade['connectMachine']>(
     async () => {},
   );
@@ -164,6 +165,7 @@ const createTestFacade = () => {
     scaleMachineCells,
     stopMachine,
     startMachine,
+    updateMachine,
     pause: async () => {},
     resume: async () => {},
     selectTarget,
@@ -204,6 +206,7 @@ const createTestFacade = () => {
     scaleMachineCells,
     stopMachine,
     startMachine,
+    updateMachine,
     connectMachine,
     selectTab,
     selectTarget,
@@ -408,5 +411,68 @@ describe('overall tab and minimal header', () => {
       { machine: null, cwd: '/repo' },
       expect.any(Function),
     );
+  });
+
+  it('requires two-click confirmation for Update and disables it for offline or needs_login machines', () => {
+    const { facade, state, updateMachine } = createTestFacade();
+
+    const local = createEmptyMachineSession({ machine: null, cwd: '/repo' });
+    local.connection = { state: 'live', seq: 5, activity: 'streaming' };
+    local.version = '0.3.5';
+
+    const vpsStopped = createEmptyMachineSession({
+      machine: 'vps-alpha',
+      cwd: '/srv/a',
+    });
+    vpsStopped.connection = { state: 'no_daemon' };
+
+    const vpsOffline = createEmptyMachineSession({
+      machine: 'vps-beta',
+      cwd: '/srv/b',
+    });
+    vpsOffline.connection = {
+      state: 'machine_offline',
+      reason: 'ssh timeout',
+    };
+
+    const vpsLogin = createEmptyMachineSession({
+      machine: 'vps-gamma',
+      cwd: '/srv/g',
+    });
+    vpsLogin.connection = {
+      state: 'needs_login',
+      command: 'hc machine login vps-gamma',
+    };
+
+    state.machines = {
+      local,
+      'vps-alpha': vpsStopped,
+      'vps-beta': vpsOffline,
+      'vps-gamma': vpsLogin,
+    };
+
+    const view = asMock(renderOverall(facade, DARK_PALETTE));
+    const cx = createCx();
+
+    expect(collectText(findById(view, 'machine-update-local'))).toEqual([
+      'Update',
+    ]);
+    expect(collectText(findById(view, 'machine-update-vps-alpha'))).toEqual([
+      'Update',
+    ]);
+    findById(view, 'machine-update-vps-beta')?.onClick?.(undefined, cx);
+    findById(view, 'machine-update-vps-gamma')?.onClick?.(undefined, cx);
+    expect(state.confirmKey).toBeNull();
+    expect(updateMachine).not.toHaveBeenCalled();
+
+    findById(view, 'machine-update-local')?.onClick?.(undefined, cx);
+    expect(updateMachine).not.toHaveBeenCalled();
+
+    const armed = asMock(renderOverall(facade, DARK_PALETTE));
+    expect(collectText(findById(armed, 'machine-update-local'))).toEqual([
+      'Confirm update?',
+    ]);
+    findById(armed, 'machine-update-local')?.onClick?.(undefined, cx);
+    expect(updateMachine).toHaveBeenCalledWith('local', expect.any(Function));
   });
 });
