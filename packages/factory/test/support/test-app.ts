@@ -4,6 +4,7 @@ import { createTokenAuth } from '#adapters/auth/token-auth.adapter.ts';
 import { createSqliteStore } from '#adapters/sqlite/store.ts';
 import { createApp } from '#app.ts';
 import { createTransport } from '#bootstrap/transport.ts';
+import { DEFAULT_FACTORY_VERSION } from '#config.ts';
 import type { Supervisor } from '#application/services/cells/supervisor.ts';
 import { createLineLoader } from '#application/core/lines.ts';
 import { STANDARD_LINE } from './standard-line.ts';
@@ -42,6 +43,7 @@ export const createTestApp = (
     createTransport({
       store,
       clock: createSystemClock(),
+      version: DEFAULT_FACTORY_VERSION,
       newId: (prefix) => `${prefix}-${(ids += 1)}`,
       publish: events.publish,
       lineOf: createLineLoader(readRepo),

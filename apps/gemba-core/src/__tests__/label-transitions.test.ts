@@ -138,6 +138,7 @@ const startDaemon = async (
           JSON.stringify({
             code: 200,
             host: 'vps-a',
+            version: '0.1.0',
             projectsCount: 1,
             pid: 1,
             eventSeq: 0,

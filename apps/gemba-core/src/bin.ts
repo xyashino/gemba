@@ -38,6 +38,10 @@ const dispatch = async (argv: string[]): Promise<number> => {
         import('./cli/services/issue-poller.ts'),
       ]);
       return startHostFactory({
+        version:
+          typeof GENBA_VERSION === 'string' && GENBA_VERSION.trim().length > 0
+            ? GENBA_VERSION.trim()
+            : undefined,
         selfCommand: selfCommand(),
         cellVerb: '__cell',
         onStarted: (info) => startDaemonIssuePoller(info),

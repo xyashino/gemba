@@ -70,6 +70,7 @@ const startStubDaemon = (eventSeq = 7, projectsCount = 2, token = TOKEN) => {
       return Response.json({
         code: 200,
         host: 'vps-host',
+        version: '0.1.0',
         projectsCount,
         pid: process.pid,
         eventSeq,
@@ -117,6 +118,7 @@ describe('gc __endpoint', () => {
     expect(JSON.parse(out.join('\n'))).toEqual({
       state: 'running',
       host: 'vps-host',
+      version: '0.1.0',
       projectsCount: 3,
       port,
       url,

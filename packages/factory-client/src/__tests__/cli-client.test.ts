@@ -110,6 +110,7 @@ describe('createCliFactoryClient', () => {
         return jsonResponse({
           code: 200,
           host: 'test-host',
+          version: '0.1.0',
           projectsCount: 1,
           pid: 42,
           eventSeq: 9,
@@ -129,6 +130,7 @@ describe('createCliFactoryClient', () => {
     const shutdown = await client.shutdown();
 
     expect(health.eventSeq).toBe(9);
+    expect(health.version).toBe('0.1.0');
     expect(stats.totals.orders).toBe(0);
     expect(shutdown.code).toBe(200);
     expect(calls[0]?.url).toBe('http://127.0.0.1:9999/api/v1/health');
@@ -152,6 +154,7 @@ describe('createCliFactoryClient', () => {
             seq: 6,
             health: {
               host: 'test-host',
+              version: '0.1.0',
               projectsCount: 1,
               pid: 42,
               eventSeq: 6,
@@ -159,6 +162,7 @@ describe('createCliFactoryClient', () => {
               crashLoop: false,
               cells: [],
             },
+            projects: [],
             orders: [{ ...SAMPLE_ORDER, waitingOn: null }],
             incidents: [],
             stats: EMPTY_STATS,

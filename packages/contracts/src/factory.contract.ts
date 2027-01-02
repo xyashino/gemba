@@ -5,6 +5,7 @@ import { orderStatusSchema } from './enums.ts';
 import { incidentSchema } from './incidents.contract.ts';
 import { tokenUsageSchema } from './jobs.contract.ts';
 import { waitingOnSchema, workOrderSchema } from './orders.contract.ts';
+import { projectSchema } from './projects.contract.ts';
 
 const countSchema = z.number().int().min(0);
 
@@ -114,6 +115,7 @@ const topOrderStatsSchema = z.object({
 
 const snapshotHealthSchema = z.object({
   host: z.string().min(1),
+  version: z.string().min(1),
   projectsCount: countSchema,
   pid: z.number().int().positive(),
   eventSeq: countSchema,
@@ -129,6 +131,7 @@ export const healthContract = {
     200: z.object({
       code: z.literal(200),
       host: z.string().min(1),
+      version: z.string().min(1),
       projectsCount: countSchema,
       pid: z.number().int().positive(),
       eventSeq: countSchema,
@@ -225,6 +228,7 @@ export const snapshotFullSchema = z.object({
   seq: countSchema,
   factoryId: z.string().min(1).optional(),
   health: snapshotHealthSchema,
+  projects: z.array(projectSchema),
   orders: z.array(snapshotOrderSchema),
   incidents: z.array(incidentSchema),
   stats: statsBodySchema,

@@ -12,6 +12,7 @@ export const EMBEDDED_URL = 'http://factory.embedded';
 
 export type EmbeddedFactoryOptions = {
   cellId: string;
+  version?: string;
   /** a repo file by relative path, or undefined when it is missing */
   readRepo: (path: string) => string | undefined;
   homes: CellHomeDeps;
@@ -32,11 +33,13 @@ const noFleet: Supervisor = {
 
 export const createEmbeddedFactory = ({
   cellId,
+  version,
   readRepo,
   homes,
 }: EmbeddedFactoryOptions) => {
   const { store, events, context } = createFactoryCore({
     dbPath: ':memory:',
+    version,
     readRepo,
   });
   if (store.getProject(DEFAULT_PROJECT_ID) === undefined) {

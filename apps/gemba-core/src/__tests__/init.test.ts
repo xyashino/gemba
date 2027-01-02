@@ -216,6 +216,7 @@ describe('init mechanic and operators', () => {
           return Response.json({
             code: 200,
             host: 'test-host',
+            version: '0.1.0',
             projectsCount: created.length,
             pid: process.pid,
             eventSeq: 0,

@@ -54,17 +54,20 @@ export const snapshotProcedure = cliProcedure({
       sinceIso,
     });
 
+    const projects = ctx.store.listProjects();
     return {
       code: 200 as const,
       unchanged: false as const,
       seq,
       health: {
         host: hostname(),
-        projectsCount: ctx.store.listProjects().length,
+        version: ctx.version,
+        projectsCount: projects.length,
         pid: process.pid,
         eventSeq: seq,
         ...ctx.supervisor.status(),
       },
+      projects,
       orders,
       incidents,
       stats,

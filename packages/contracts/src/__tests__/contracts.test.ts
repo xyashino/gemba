@@ -488,6 +488,7 @@ describe('snapshot contract', () => {
       seq: 6,
       health: {
         host: 'test-host',
+        version: '0.1.0',
         projectsCount: 1,
         pid: 123,
         eventSeq: 6,
@@ -495,6 +496,7 @@ describe('snapshot contract', () => {
         crashLoop: false,
         cells: [],
       },
+      projects: [],
       orders: [{ ...SAMPLE_ORDER, waitingOn: null }],
       incidents: [],
       stats: {
@@ -534,6 +536,8 @@ describe('snapshot contract', () => {
     });
     expect(full.unchanged).toBe(false);
     if (!full.unchanged) {
+      expect(full.health.version).toBe('0.1.0');
+      expect(full.projects).toEqual([]);
       expect(full.orders).toHaveLength(1);
     }
 

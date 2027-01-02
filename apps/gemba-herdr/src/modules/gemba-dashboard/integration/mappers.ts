@@ -299,7 +299,10 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
   const version =
     typeof raw.version === 'string' && raw.version.trim().length > 0
       ? raw.version.trim()
-      : null;
+      : typeof rawHealth?.version === 'string' &&
+          rawHealth.version.trim().length > 0
+        ? rawHealth.version.trim()
+        : null;
   const host = normalizeHost(
     typeof raw.host === 'string'
       ? raw.host

@@ -5,3 +5,4 @@ export const RECONCILE_MS = 500;
 export const SHUTDOWN_REPLY_MS = 50;
 export const TOKEN_BYTES = 24;
 export const ID_BYTES = 4;
+export const DEFAULT_FACTORY_VERSION = '0.0.0-dev';

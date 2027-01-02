@@ -4,6 +4,7 @@ import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { createEdaEventBus } from '#adapters/eda/event-bus.adapter.ts';
 import { createSqliteStore } from '#adapters/sqlite/store.ts';
 import { createLineLoader } from '#application/core/lines.ts';
+import { DEFAULT_FACTORY_VERSION } from '#config.ts';
 import type { CellHomes } from '#application/services/cells/cell-homes.ts';
 import { createSupervisor } from '#application/services/cells/supervisor.ts';
 import { STANDARD_LINE } from '../support/standard-line.ts';
@@ -88,6 +89,7 @@ const createHarness = () => {
   const context = {
     store,
     clock,
+    version: DEFAULT_FACTORY_VERSION,
     newId: (prefix: string) => `${prefix}-${(seq += 1)}`,
     publish: events.publish,
     lineOf: createLineLoader(() => STANDARD_LINE),
