@@ -2,13 +2,11 @@ import { join } from 'node:path';
 import {
   CELLS_DIR,
   cellDirOf,
-  crashPathOf,
   hostCellDirOf,
   hostCellsDirOf,
-  hostCrashPathOf,
   hostProcessLogPathOf,
   hostTimelinePathOf,
-  slotOf,
+  isManagedCellId,
   timelinePathOf,
   workspaceLabelOf,
 } from '@repo/line/cells';
@@ -19,10 +17,8 @@ import type { FsPort } from '@repo/os-kit/ports/fs.port';
 import type { WorkspacePort } from '@repo/os-kit/ports/workspace.port';
 
 export type CellHomes = {
-  /** a fresh log and workspace; after a crash the old log is kept */
-  open(cellId: string, options: { crashed: boolean }): Promise<void>;
+  open(cellId: string): Promise<void>;
   close(cellId: string): Promise<void>;
-  /** every Cell that left something behind */
   known(): Promise<string[]>;
   note(cellId: string, action: string, detail?: string): Promise<void>;
 };
@@ -50,10 +46,6 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
     dataDir === undefined
       ? at(timelinePathOf(cellId))
       : hostTimelinePathOf(dataDir, cellId);
-  const crashPath = (cellId: string): string =>
-    dataDir === undefined
-      ? at(crashPathOf(cellId))
-      : hostCrashPathOf(dataDir, cellId);
   const processLogOf = (cellId: string): string =>
     dataDir === undefined
       ? at(`${DATA_DIR}/logs/${cellId}.log`)
@@ -97,21 +89,11 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
   };
 
   return {
-    open: async (cellId, { crashed }) => {
-      const events = eventsPath(cellId);
-      let kept = '';
-      if (crashed) {
-        for (const path of [crashPath(cellId), events]) {
-          if (await deps.fs.exists(path)) kept += await deps.fs.readText(path);
-        }
-      }
+    open: async (cellId) => {
       await dropWorkspace(cellId);
       await deps.fs.removeDir(cellDir(cellId));
-      if (!crashed) await deps.fs.remove(processLogOf(cellId));
-      if (kept !== '') {
-        await deps.fs.writeText(crashPath(cellId), kept, 0o600);
-      }
-      await deps.fs.writeText(events, '', 0o600);
+      await deps.fs.remove(processLogOf(cellId));
+      await deps.fs.writeText(eventsPath(cellId), '', 0o600);
       await openWorkspace(cellId);
     },
     close: async (cellId) => {
@@ -119,8 +101,7 @@ export const createCellHomes = (deps: CellHomeDeps): CellHomes => {
       await deps.fs.removeDir(cellDir(cellId));
       await deps.fs.remove(processLogOf(cellId));
     },
-    known: async () =>
-      (await deps.fs.list(cellsDir())).filter((name) => slotOf(name) !== null),
+    known: async () => (await deps.fs.list(cellsDir())).filter(isManagedCellId),
     note: async (cellId, action, detail) => {
       try {
         await deps.fs.appendText(

@@ -59,26 +59,30 @@ const actions = async (read: ReturnType<typeof timelineReader>) =>
 describe('full watch', () => {
   it('replays history oldest first, crash log included, then only new entries', async () => {
     const root = tempDir('timeline');
-    write(root, crashPathOf('cell_1'), timelineLineOf(entry(1, 'cell_1', 'a')));
     write(
       root,
-      timelinePathOf('cell_2'),
-      timelineLineOf(entry(2, 'cell_2', 'a')),
+      crashPathOf('cell_aaaaaaaa'),
+      timelineLineOf(entry(1, 'cell_aaaaaaaa', 'a')),
     );
     write(
       root,
-      timelinePathOf('cell_1'),
-      timelineLineOf(entry(3, 'cell_1', 'b')),
+      timelinePathOf('cell_bbbbbbbb'),
+      timelineLineOf(entry(2, 'cell_bbbbbbbb', 'a')),
+    );
+    write(
+      root,
+      timelinePathOf('cell_aaaaaaaa'),
+      timelineLineOf(entry(3, 'cell_aaaaaaaa', 'b')),
     );
     const read = timelineReader(root, {});
 
     expect(await actions(read)).toEqual(['step-1', 'step-2', 'step-3']);
     expect(await actions(read)).toEqual([]);
 
-    const next = timelineLineOf(entry(4, 'cell_2', 'a'));
-    write(root, timelinePathOf('cell_2'), next.slice(0, 20));
+    const next = timelineLineOf(entry(4, 'cell_bbbbbbbb', 'a'));
+    write(root, timelinePathOf('cell_bbbbbbbb'), next.slice(0, 20));
     expect(await actions(read)).toEqual([]);
-    write(root, timelinePathOf('cell_2'), next.slice(20));
+    write(root, timelinePathOf('cell_bbbbbbbb'), next.slice(20));
     expect(await actions(read)).toEqual(['step-4']);
   });
 
@@ -86,18 +90,18 @@ describe('full watch', () => {
     const root = tempDir('timeline-filter');
     write(
       root,
-      timelinePathOf('cell_1'),
-      timelineLineOf(entry(1, 'cell_1', 'a')),
+      timelinePathOf('cell_aaaaaaaa'),
+      timelineLineOf(entry(1, 'cell_aaaaaaaa', 'a')),
     );
     write(
       root,
-      timelinePathOf('cell_2'),
-      timelineLineOf(entry(2, 'cell_2', 'b')),
+      timelinePathOf('cell_bbbbbbbb'),
+      timelineLineOf(entry(2, 'cell_bbbbbbbb', 'b')),
     );
 
-    expect(await actions(timelineReader(root, { cell: 'cell_2' }))).toEqual([
-      'step-2',
-    ]);
+    expect(
+      await actions(timelineReader(root, { cell: 'cell_bbbbbbbb' })),
+    ).toEqual(['step-2']);
     expect(await actions(timelineReader(root, { order: 'a' }))).toEqual([
       'step-1',
     ]);
@@ -106,7 +110,7 @@ describe('full watch', () => {
   it('keeps command output from driving the terminal', () => {
     const line = renderEntry(
       {
-        ...entry(1, 'cell_1', 'a'),
+        ...entry(1, 'cell_aaaaaaaa', 'a'),
         detail: '\u001b[2Jwiped\u0007\r\u001b]0;x',
       },
       false,
@@ -151,5 +155,21 @@ describe('full watch', () => {
     expect(ttyDefault.join('\n')).not.toContain(CLEAR_SCREEN);
     expect(nonTtyCleared[0]).not.toBe(CLEAR_SCREEN);
     expect(nonTtyCleared.join('\n')).not.toContain(CLEAR_SCREEN);
+  });
+
+  it('rejects legacy numeric --cell ids with random id example', async () => {
+    const root = tempDir('timeline-invalid-cell');
+    const errs: string[] = [];
+    const deps: CliDeps = {
+      ...makeWatchDeps(root, false, []),
+      err: (text) => errs.push(text),
+    };
+
+    expect(await runCli(['watch', '--full', '--cell', 'cell_1'], deps)).toBe(
+      EXIT.refused,
+    );
+    expect(errs.join('\n')).toContain(
+      '--cell takes a name like cell_a1b2c3d4, found cell_1',
+    );
   });
 });
