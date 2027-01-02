@@ -61,6 +61,7 @@ const startStubDaemon = async (
           code: 200,
           ok: true,
           host: 'localhost',
+          version: '0.1.0',
           projectsCount: 1,
           pid: 1234,
           desired: 1,

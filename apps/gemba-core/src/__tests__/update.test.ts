@@ -226,6 +226,7 @@ const serveDaemon = async (
     return replyWith(response, 200, {
       code: 200,
       host: 'test-host',
+      version: '0.1.0',
       projectsCount: 1,
       pid: fake.pid,
       eventSeq: 0,

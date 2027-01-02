@@ -32,6 +32,7 @@ const DAEMON_MARKER = '__daemon';
 
 export type HostFactoryOptions = {
   repoRoot?: string;
+  version?: string;
   selfCommand: readonly string[];
   cellVerb: string;
   onStarted?: (info: {
@@ -54,6 +55,7 @@ const isDaemonAlive = async (
 
 export const startHostFactory = async ({
   repoRoot,
+  version,
   selfCommand,
   cellVerb,
   onStarted,
@@ -76,6 +78,7 @@ export const startHostFactory = async ({
   }
   const { events, context } = createFactoryCore({
     dbPath: join(dataDir, DB_FILE),
+    version,
     readRepo: (path) => {
       if (repoRoot === undefined) return undefined;
       const full = join(root, path);

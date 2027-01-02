@@ -105,6 +105,7 @@ const healthResponse = (
   Response.json({
     code: 200,
     host,
+    version: '0.1.0',
     projectsCount,
     pid,
     eventSeq,

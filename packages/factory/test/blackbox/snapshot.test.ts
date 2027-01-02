@@ -43,6 +43,8 @@ describe('GET /api/v1/snapshot', () => {
     if (!parsed.unchanged) {
       expect(parsed.seq).toBeGreaterThan(0);
       expect(parsed.health.eventSeq).toBe(parsed.seq);
+      expect(parsed.health.version.length).toBeGreaterThan(0);
+      expect(parsed.projects).toHaveLength(parsed.health.projectsCount);
       expect(parsed.orders).toHaveLength(1);
       expect(parsed.orders[0]?.slug).toBe('add-snapshot');
       expect(parsed.incidents).toHaveLength(1);

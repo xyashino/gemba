@@ -8,6 +8,7 @@ export type FactoryEvent = ContractFactoryEvent;
 export type FactoryContext = {
   store: StorePort;
   clock: ClockPort;
+  version: string;
   newId: (prefix: string) => string;
   publish: (event: FactoryEvent) => void;
   lineOf: (

@@ -201,6 +201,7 @@ const startDaemon = async (repo: string, orders: WorkOrder[]) => {
       return reply(200, {
         code: 200,
         host: 'test-host',
+        version: '0.1.0',
         projectsCount: 1,
         pid: 1,
         eventSeq: 0,

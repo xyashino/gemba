@@ -91,6 +91,7 @@ const startStubDaemon = (projectsCount = 0, token = TOKEN) => {
       return Response.json({
         code: 200,
         host: 'test-host',
+        version: '0.1.0',
         projectsCount,
         pid: process.pid,
         eventSeq: 0,

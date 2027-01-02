@@ -118,6 +118,7 @@ describe('dashboard integration mappers', () => {
           seq: 42,
           health: {
             repoRoot: '/repo',
+            version: '0.4.2',
             pid: 123,
             eventSeq: 42,
             desired: 1,
@@ -131,7 +132,7 @@ describe('dashboard integration mappers', () => {
       ),
     ).toEqual({
       unchanged: false,
-      version: null,
+      version: '0.4.2',
       seq: 42,
       queue: {
         desired: 1,

@@ -53,6 +53,7 @@ vi.mock('../cli/daemon-link.ts', () => ({
     health: {
       code: 200,
       host: 'vps-eu',
+      version: '0.1.0',
       projectsCount: 1,
       pid: 1,
       eventSeq: 0,

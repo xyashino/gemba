@@ -9,6 +9,7 @@ export const healthProcedure = cliProcedure({
   handler: (_input, ctx) => ({
     code: 200 as const,
     host: hostname(),
+    version: ctx.version,
     projectsCount: ctx.store.listProjects().length,
     pid: process.pid,
     eventSeq: ctx.store.latestEventSeq(),

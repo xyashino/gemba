@@ -14,6 +14,7 @@ export type EndpointOptions = {
 export type RunningEndpoint = {
   state: 'running';
   host: string;
+  version: string;
   projectsCount: number;
   port: number;
   url: string;
@@ -48,6 +49,7 @@ export const runEndpoint = async (
   const payload: RunningEndpoint = {
     state: 'running',
     host: link.health.host,
+    version: link.health.version,
     projectsCount: link.health.projectsCount,
     port,
     url: link.url,
@@ -57,7 +59,7 @@ export const runEndpoint = async (
   deps.out(
     options.json
       ? JSON.stringify(payload)
-      : `running  ${payload.url}  port=${payload.port}  projects=${payload.projectsCount}  seq=${payload.eventSeq}`,
+      : `running  ${payload.url}  port=${payload.port}  projects=${payload.projectsCount}  seq=${payload.eventSeq}  version=${payload.version}`,
   );
   return EXIT.ok;
 };
