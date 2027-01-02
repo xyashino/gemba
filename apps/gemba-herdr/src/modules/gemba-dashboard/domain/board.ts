@@ -4,6 +4,8 @@ import type {
   HistoryFilter,
   InboxIssue,
   KanbanColumnId,
+  MachineId,
+  MachineSession,
   OpenPrItem,
   OrderItem,
 } from './models.ts';
@@ -22,6 +24,7 @@ export type BuildBoardInput = {
   localOrders?: readonly OrderItem[];
   openPrs?: readonly OpenPrItem[];
   currentHost?: string | null;
+  knownHosts?: readonly string[];
 };
 
 const isKanbanColumn = (status: string): status is KanbanColumnId =>
@@ -35,6 +38,17 @@ const isActiveIssueStatus = (
 ): status is 'queued' | 'running' | 'blocked' =>
   status === 'queued' || status === 'running' || status === 'blocked';
 
+const hostIsKnown = (
+  host: string | null,
+  currentHost: string | null | undefined,
+  knownHosts: readonly string[] | undefined,
+): boolean => {
+  if (host === null) return false;
+  if (!isClaimedByOtherHost(host, currentHost)) return true;
+  if (!knownHosts) return false;
+  return knownHosts.some((known) => normalizeHost(known) === host);
+};
+
 const findLocalOrder = (
   issue: InboxIssue,
   byIssue: ReadonlyMap<number, OrderItem>,
@@ -47,9 +61,17 @@ const mergeIssueWithLocal = (
   status: 'queued' | 'running' | 'blocked',
   local: OrderItem | undefined,
   currentHost: string | null | undefined,
+  knownHosts?: readonly string[],
 ): OrderItem => {
   const issueHost = normalizeHost(issue.host);
-  const foreign = isClaimedByOtherHost(issueHost, currentHost);
+  const ownedByConnectedHost =
+    issueHost !== null && hostIsKnown(issueHost, currentHost, knownHosts);
+  const foreign =
+    issueHost !== null
+      ? knownHosts !== undefined
+        ? !ownedByConnectedHost
+        : isClaimedByOtherHost(issueHost, currentHost)
+      : false;
   const useLocal = local !== undefined && !foreign;
   return {
     slug: useLocal ? local.slug : issue.slug || String(issue.issueNumber),
@@ -65,6 +87,10 @@ const mergeIssueWithLocal = (
     waitingOn: useLocal ? (local.waitingOn ?? null) : null,
     planId: issue.planId ?? (useLocal ? local.planId : null) ?? null,
     host: issueHost ?? (useLocal ? normalizeHost(local.host) : null),
+    machineId: useLocal ? (local.machineId ?? null) : null,
+    machineLabel: useLocal ? (local.machineLabel ?? null) : null,
+    projectId: useLocal ? (local.projectId ?? null) : null,
+    projectName: useLocal ? (local.projectName ?? null) : null,
     body: (useLocal ? local.body : undefined) ?? issue.body ?? undefined,
     isForeignIssue: foreign,
   };
@@ -101,6 +127,10 @@ const mergeOpenPr = (
     prOutcome: 'open',
     planId: local?.planId ?? inbox?.planId ?? null,
     host: normalizeHost(inbox?.host) ?? normalizeHost(local?.host) ?? null,
+    machineId: local?.machineId ?? null,
+    machineLabel: local?.machineLabel ?? null,
+    projectId: local?.projectId ?? null,
+    projectName: local?.projectName ?? null,
     body: local?.body ?? inbox?.body ?? undefined,
     isDraft: pr.isDraft,
     mergeable: pr.mergeable,
@@ -108,13 +138,17 @@ const mergeOpenPr = (
   };
 };
 
+const boardItemKey = (item: OrderItem): string =>
+  item.machineId ? `${item.machineId}:${item.slug}` : item.slug;
+
 const pushUnique = (
   target: OrderItem[],
-  seenSlugs: Set<string>,
+  seenKeys: Set<string>,
   item: OrderItem,
+  key = item.slug,
 ): void => {
-  if (seenSlugs.has(item.slug)) return;
-  seenSlugs.add(item.slug);
+  if (seenKeys.has(key)) return;
+  seenKeys.add(key);
   target.push(item);
 };
 
@@ -124,6 +158,43 @@ export const hasOpenPr = (
   typeof order.prNumber === 'number' &&
   order.prNumber > 0 &&
   (order.prOutcome === undefined || order.prOutcome === 'open');
+
+export const filterBoardOrders = (
+  orders: readonly OrderItem[],
+  machineFilter: MachineId | 'all',
+  repoFilter: string | 'all',
+): OrderItem[] =>
+  orders.filter((order) => {
+    if (
+      machineFilter !== 'all' &&
+      (order.machineId ?? null) !== machineFilter
+    ) {
+      return false;
+    }
+    if (repoFilter !== 'all') {
+      const repo = order.projectName ?? order.projectId ?? null;
+      if (repo !== repoFilter) return false;
+    }
+    return true;
+  });
+
+export const availableRepoFilters = (
+  orders: readonly OrderItem[],
+  machines: readonly MachineSession[],
+): string[] => {
+  const repos = new Set<string>();
+  for (const machine of machines) {
+    for (const project of machine.projects) {
+      const name = project.name.trim();
+      if (name.length > 0) repos.add(name);
+    }
+  }
+  for (const order of orders) {
+    const repo = order.projectName ?? order.projectId ?? null;
+    if (repo && repo.trim().length > 0) repos.add(repo.trim());
+  }
+  return [...repos].sort((a, b) => a.localeCompare(b));
+};
 
 export const partitionOrdersForBoard = (
   orders: readonly OrderItem[],
@@ -163,6 +234,7 @@ export const buildBoardColumns = ({
   localOrders = [],
   openPrs = [],
   currentHost = null,
+  knownHosts,
 }: BuildBoardInput): BoardPartition => {
   const columns: Record<KanbanColumnId, OrderItem[]> = {
     queued: [],
@@ -196,8 +268,19 @@ export const buildBoardColumns = ({
   for (const issue of inboxIssues) {
     if (!isActiveIssueStatus(issue.status)) continue;
     const local = findLocalOrder(issue, localByIssue, localBySlug);
-    const merged = mergeIssueWithLocal(issue, issue.status, local, currentHost);
-    pushUnique(columns[issue.status], seenByCol[issue.status], merged);
+    const merged = mergeIssueWithLocal(
+      issue,
+      issue.status,
+      local,
+      currentHost,
+      knownHosts,
+    );
+    pushUnique(
+      columns[issue.status],
+      seenByCol[issue.status],
+      merged,
+      boardItemKey(merged),
+    );
   }
 
   const seenPrNumbers = new Set<number>();
@@ -212,13 +295,23 @@ export const buildBoardColumns = ({
       inboxBySlug,
     );
     seenPrNumbers.add(pr.number);
-    pushUnique(columns.delivered, seenByCol.delivered, merged);
+    pushUnique(
+      columns.delivered,
+      seenByCol.delivered,
+      merged,
+      boardItemKey(merged),
+    );
   }
 
   for (const colId of ['queued', 'running', 'blocked'] as const) {
     for (const order of localPartition.columns[colId]) {
-      if (order.issueNumber == null) {
-        pushUnique(columns[colId], seenByCol[colId], order);
+      if (order.issueNumber == null || !inboxByIssue.has(order.issueNumber)) {
+        pushUnique(
+          columns[colId],
+          seenByCol[colId],
+          order,
+          boardItemKey(order),
+        );
       }
     }
   }
@@ -233,7 +326,12 @@ export const buildBoardColumns = ({
     if (typeof order.prNumber === 'number') {
       seenPrNumbers.add(order.prNumber);
     }
-    pushUnique(columns.delivered, seenByCol.delivered, order);
+    pushUnique(
+      columns.delivered,
+      seenByCol.delivered,
+      order,
+      boardItemKey(order),
+    );
   }
 
   const activeCount =

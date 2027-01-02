@@ -38,6 +38,7 @@ import { renderIncidents } from './incidents-view.ts';
 import { renderOverall } from './overall-view.ts';
 import { renderPrPreview } from './pr-preview-modal.ts';
 import { button, runAsync } from './primitives.ts';
+import { renderMachinePickerModal } from './queue/machine-picker-modal.ts';
 import { renderQueue } from './queue-view.ts';
 import { renderRail } from './rail.ts';
 import { renderStats } from './stats-view.ts';
@@ -94,10 +95,15 @@ export default class GembaDashboard extends View {
       store.state.selectedTarget ?? resolveDefaultTarget();
     const getMachines = () => readSharedMachines(shared(SHARED_MACHINES_KEY));
     const client = createGembaClient({ execLocal: exec, getMachines });
+    const localExec = createTargetExecutor(
+      () => ({ machine: null, cwd: resolveDefaultTarget().cwd }),
+      DEFAULT_TIMEOUT_MS,
+    );
     const repo = createDashboardRepository(
       createTargetExecutor(resolveTarget, DEFAULT_TIMEOUT_MS),
       openExternalUrl,
       client,
+      localExec,
     );
     const startServer = (target: DashboardTarget) => {
       const opts: { timeout: number; on?: string; cwd?: string } = {
@@ -384,6 +390,10 @@ export default class GembaDashboard extends View {
       )
       .when(Boolean(state.prPreview), (el) =>
         el.child(renderPrPreview(this.facade, this.previewFocus, p)),
-      );
+      )
+      .when(Boolean(state.machinePicker), (el) => {
+        const modal = renderMachinePickerModal(this.facade, p);
+        return modal ? el.child(modal) : el;
+      });
   }
 }

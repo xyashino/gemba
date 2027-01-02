@@ -14,7 +14,6 @@ import {
 import type { InboxIssue } from '../../domain/models.ts';
 import {
   computePlanSummary,
-  formatPlanImportNotice,
   formatPlanUnlockNotice,
   groupByPlan,
   isClaimedByOtherHost,
@@ -34,7 +33,7 @@ const renderAwaitingCard = (
   const canImport = isImportableInboxIssue(issue);
   const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
   const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
-  const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
+  const actionLabel = issue.state === 'updated' ? 'Sync' : '-> Queue';
   const issueHost = normalizeHost(issue.host);
   const claimedByOther = isClaimedByOtherHost(issueHost, state.currentHost);
   const importLabel = claimedByOther ? `Claimed by ${issueHost}` : actionLabel;
@@ -142,12 +141,7 @@ const renderAwaitingCard = (
                 e?.stop_propagation?.();
                 cx.stop_propagation();
                 runAsync(cx, (notify) =>
-                  facade.act(
-                    `${actionLabel} #${issue.issueNumber}`,
-                    ['order', 'import', `#${issue.issueNumber}`, '--json'],
-                    notify,
-                    { formatNotice: summarizeImport },
-                  ),
+                  facade.openMachinePicker({ kind: 'issue', issue }, notify),
                 );
               },
               {
@@ -198,6 +192,7 @@ export const renderAwaitingColumn = (
 ): ElementBuilder => {
   const { state } = facade;
   const allInboxIssues = state.inbox?.issues ?? awaitingIssues;
+  const isMultiMachine = facade.allMachines().length > 1;
   const importableForHost = importableAwaitingIssues.filter(
     (issue) => !isClaimedByOtherHost(issue.host, state.currentHost),
   );
@@ -233,7 +228,7 @@ export const renderAwaitingColumn = (
             .child('Awaiting'),
         )
         .child(div().flex_1())
-        .when(importableForHost.length > 0, (el) =>
+        .when(!isMultiMachine && importableForHost.length > 0, (el) =>
           el.child(
             button(
               'awaiting-add-all',
@@ -308,11 +303,9 @@ export const renderAwaitingColumn = (
                   e?.stop_propagation?.();
                   cx.stop_propagation();
                   runAsync(cx, (notify) =>
-                    facade.act(
-                      `Import plan ${plan.planId}`,
-                      ['plan', 'import', plan.planId, '--json'],
+                    facade.openMachinePicker(
+                      { kind: 'plan', planId: plan.planId, issues: plan.items },
                       notify,
-                      { formatNotice: formatPlanImportNotice },
                     ),
                   );
                 },

@@ -9,7 +9,6 @@ import {
   formatIssueRef,
   isImportableInboxIssue,
   isSafeHttpUrl,
-  summarizeImport,
 } from '../../domain/format.ts';
 import type { InboxIssue } from '../../domain/models.ts';
 import { isClaimedByOtherHost, normalizeHost } from '../../domain/plans.ts';
@@ -24,7 +23,7 @@ export const renderSelectedInboxDetail = (
   const canImport = isImportableInboxIssue(issue);
   const issueRef = formatIssueRef(issue.issueNumber) ?? `#${issue.issueNumber}`;
   const issueUrl = isSafeHttpUrl(issue.issueUrl) ? issue.issueUrl : null;
-  const actionLabel = issue.state === 'updated' ? 'Sync' : 'Add';
+  const actionLabel = issue.state === 'updated' ? 'Sync' : '-> Queue';
   const issueHost = normalizeHost(issue.host);
   const claimedByOther = isClaimedByOtherHost(
     issueHost,
@@ -79,12 +78,7 @@ export const renderSelectedInboxDetail = (
               p,
               (_e, cx) =>
                 runAsync(cx, (notify) =>
-                  facade.act(
-                    `${actionLabel} #${issue.issueNumber}`,
-                    ['order', 'import', `#${issue.issueNumber}`, '--json'],
-                    notify,
-                    { formatNotice: summarizeImport },
-                  ),
+                  facade.openMachinePicker({ kind: 'issue', issue }, notify),
                 ),
               {
                 active: !claimedByOther,

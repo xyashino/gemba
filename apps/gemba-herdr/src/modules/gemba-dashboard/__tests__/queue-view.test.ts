@@ -119,6 +119,18 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
   });
   const selectInboxIssue = vi.fn<DashboardFacade['selectInboxIssue']>();
   const openUrl = vi.fn<DashboardFacade['openUrl']>();
+  const openMachinePicker = vi.fn<DashboardFacade['openMachinePicker']>(
+    async () => {},
+  );
+  const selectMachineFilter = vi.fn<DashboardFacade['selectMachineFilter']>();
+  const selectRepoFilter = vi.fn<DashboardFacade['selectRepoFilter']>();
+  const closeMachinePicker = vi.fn<DashboardFacade['closeMachinePicker']>();
+  const promoteToMachine = vi.fn<DashboardFacade['promoteToMachine']>(
+    async () => {},
+  );
+  const unlockFailedPromotion = vi.fn<DashboardFacade['unlockFailedPromotion']>(
+    async () => {},
+  );
   const facade: DashboardFacade = {
     state,
     isLoading: false,
@@ -128,6 +140,7 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     target: () => ({ machine: null, cwd: '/repo' }),
     localMachine: () => null,
     vpsMachines: () => [],
+    allMachines: () => Object.values(state.machines),
     allOrders: () => [],
     allIncidents: () => [],
     onlineCount: () => 0,
@@ -150,6 +163,12 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     pullRepo: async () => {},
     openUrl,
     selectTab: () => {},
+    selectMachineFilter,
+    selectRepoFilter,
+    openMachinePicker,
+    closeMachinePicker,
+    promoteToMachine,
+    unlockFailedPromotion,
     selectFilter: () => {},
     selectActivityFilter: () => {},
     selectPage: () => {},
@@ -177,6 +196,12 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     armConfirm,
     selectInboxIssue,
     openUrl,
+    openMachinePicker,
+    selectMachineFilter,
+    selectRepoFilter,
+    closeMachinePicker,
+    promoteToMachine,
+    unlockFailedPromotion,
   };
 };
 
@@ -184,8 +209,9 @@ const asMock = (el: ElementBuilder): MockNode | undefined =>
   isMockNode(el) ? el : undefined;
 
 describe('queue presentation helpers', () => {
-  it('renders awaiting column empty state and importable issue actions', () => {
-    const { facade, act, selectInboxIssue, openUrl } = createFacade();
+  it('renders awaiting column empty state and opens machine picker for importable issue actions', () => {
+    const { facade, openMachinePicker, selectInboxIssue, openUrl } =
+      createFacade();
     const empty = asMock(renderAwaitingColumn(facade, [], [], DARK_PALETTE));
     expect(collectText(empty)).toContain('No awaiting issues.');
 
@@ -204,7 +230,7 @@ describe('queue presentation helpers', () => {
     expect(text).toContain('Awaiting');
     expect(text).toContain('fix-login');
     expect(text).toContain('Add all');
-    expect(text).toContain('Add');
+    expect(text).toContain('-> Queue');
 
     const cx = createCx();
     findById(col, 'awaiting-12')?.onClick?.(undefined, cx);
@@ -214,16 +240,15 @@ describe('queue presentation helpers', () => {
     expect(openUrl).toHaveBeenCalledWith(issue.issueUrl);
 
     findById(col, 'awaiting-add-12')?.onClick?.(undefined, cx);
-    expect(act).toHaveBeenCalledWith(
-      'Add #12',
-      ['order', 'import', '#12', '--json'],
+    expect(openMachinePicker).toHaveBeenCalledWith(
+      { kind: 'issue', issue },
       expect.any(Function),
-      expect.any(Object),
     );
   });
 
   it('renders selected inbox detail with sync action for updated issues and close action', () => {
-    const { facade, act, selectInboxIssue, openUrl } = createFacade();
+    const { facade, openMachinePicker, selectInboxIssue, openUrl } =
+      createFacade();
     const issue: InboxIssue = {
       issueNumber: 7,
       issueUrl: 'https://github.com/xyashino/gemba/issues/7',
@@ -245,11 +270,9 @@ describe('queue presentation helpers', () => {
 
     const cx = createCx();
     findById(view, 'awaiting-detail-add-7')?.onClick?.(undefined, cx);
-    expect(act).toHaveBeenCalledWith(
-      'Sync #7',
-      ['order', 'import', '#7', '--json'],
+    expect(openMachinePicker).toHaveBeenCalledWith(
+      { kind: 'issue', issue },
       expect.any(Function),
-      expect.any(Object),
     );
 
     findById(view, 'awaiting-detail-issue-7')?.onClick?.(undefined, cx);
@@ -477,7 +500,11 @@ describe('queue presentation helpers', () => {
     );
     expect(otherAct).not.toHaveBeenCalled();
 
-    const { facade: ownerFacade, act: ownerAct } = createFacade({
+    const {
+      facade: ownerFacade,
+      act: ownerAct,
+      openMachinePicker: ownerOpenPicker,
+    } = createFacade({
       currentHost: 'vps-eu',
       inbox: { issues: otherHostIssues },
     });
@@ -493,18 +520,20 @@ describe('queue presentation helpers', () => {
       undefined,
       cx,
     );
-    expect(ownerAct).toHaveBeenCalledWith(
-      'Import plan eu-plan',
-      ['plan', 'import', 'eu-plan', '--json'],
+    expect(ownerOpenPicker).toHaveBeenCalledWith(
+      {
+        kind: 'plan',
+        planId: 'eu-plan',
+        issues: [otherHostIssues[1]!],
+      },
       expect.any(Function),
-      expect.any(Object),
     );
 
     findById(ownerCol, 'awaiting-plan-unlock-eu-plan')?.onClick?.(
       undefined,
       cx,
     );
-    expect(ownerAct).toHaveBeenCalledTimes(1);
+    expect(ownerAct).not.toHaveBeenCalled();
     const confirmCol = asMock(
       renderAwaitingColumn(
         ownerFacade,
