@@ -34,8 +34,11 @@ This is the order's committed change since its base.
 3. Rules: check each required rule against the changed files. For commit message rules, judge the builder's commit input, not HEAD.
 4. Proof: the builder report names the checks it ran and their results.
 5. Producer and consumer: for each new job kind, state or payload field, find what consumes it. If nothing in the diff does and no test covers it, fail with the file and line.
-6. The quality gate already ran. Cite its result and do not run it again. If there is no gate input or gate output, judge from the report and say so.
-7. List every blocking finding in this audit, not only the first ones you find. For each defect, check the rest of the diff for other cases of the same defect and list them too.
+6. Dead code: after removing UI, routes or options, fail on orphaned state, facade/action methods, constants, types, helpers or test-only exports left in diff.
+7. Duplication: fail when diff reimplements existing helpers, protocol constants (lock prefixes, labels, timeouts, limits), CLI wrappers or raw shell calls instead of reusing shared helper/package allowed by import boundaries.
+8. Invocation paths: fail when same module mixes legacy aliases with canonical commands or APIs.
+9. The quality gate already ran. Cite its result and do not run it again. If there is no gate input or gate output, judge from the report and say so.
+10. List every blocking finding in this audit, not only the first ones you find. For each defect, check the rest of the diff for other cases of the same defect and list them too.
 
 ## Blocking And Notes
 
