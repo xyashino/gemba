@@ -470,4 +470,39 @@ describe('overall tab and minimal header', () => {
     findById(armed, 'machine-update-local')?.onClick?.(undefined, cx);
     expect(updateMachine).toHaveBeenCalledWith('local', expect.any(Function));
   });
+
+  it('hides the unused __default__ placeholder project in Overall repos and shows it if it owns an order', () => {
+    const { facade, state } = createTestFacade();
+    const local = createEmptyMachineSession({ machine: null, cwd: '/repo' });
+    local.connection = { state: 'live', seq: 1, activity: 'streaming' };
+    local.projects = [
+      {
+        id: 'default',
+        name: 'default',
+        adapter: 'git-forge',
+        rootPath: '__default__',
+        maxCells: 1,
+      },
+      {
+        id: 'proj-1',
+        name: 'genba',
+        adapter: 'git-forge',
+        rootPath: '/repo',
+        maxCells: 2,
+      },
+    ];
+    state.machines = { local };
+
+    const unusedView = asMock(renderOverall(facade, DARK_PALETTE));
+    const unusedText = collectText(findById(unusedView, 'machine-card-local'));
+    expect(unusedText).toContain('REPOS (1)');
+    expect(findById(unusedView, 'machine-repo-local-default')).toBeUndefined();
+    expect(findById(unusedView, 'machine-repo-local-proj-1')).toBeDefined();
+
+    local.orders = [{ slug: 'legacy', status: 'queued', projectId: 'default' }];
+    const usedView = asMock(renderOverall(facade, DARK_PALETTE));
+    const usedText = collectText(findById(usedView, 'machine-card-local'));
+    expect(usedText).toContain('REPOS (2)');
+    expect(findById(usedView, 'machine-repo-local-default')).toBeDefined();
+  });
 });

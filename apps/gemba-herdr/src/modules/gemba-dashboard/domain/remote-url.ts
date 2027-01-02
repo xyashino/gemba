@@ -19,22 +19,6 @@ export type MachineEligibility = {
   host: string | null;
 };
 
-const projectRemoteUrlOf = (project: ProjectSummary): string | null => {
-  if (typeof project.remoteUrl === 'string' && project.remoteUrl.trim()) {
-    return project.remoteUrl.trim();
-  }
-  const cfg = project.configJson;
-  if (!cfg || typeof cfg !== 'object') return null;
-  for (const key of ['remoteUrl', 'gitRemote', 'originUrl', 'repoUrl']) {
-    const val = cfg[key];
-    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
-  }
-  return null;
-};
-
-const isPlaceholderProject = (project: ProjectSummary): boolean =>
-  project.id === 'default' && project.rootPath.trim() === '__default__';
-
 const repoNameFromRemoteUrl = (
   raw: string | null | undefined,
 ): string | null => {
@@ -64,6 +48,37 @@ const matchFallbackProject = (
     if (byName) return byName;
   }
   return null;
+};
+
+export const projectRemoteUrlOf = (project: ProjectSummary): string | null => {
+  if (typeof project.remoteUrl === 'string' && project.remoteUrl.trim()) {
+    return project.remoteUrl.trim();
+  }
+  const cfg = project.configJson;
+  if (!cfg || typeof cfg !== 'object') return null;
+  for (const key of ['remoteUrl', 'gitRemote', 'originUrl', 'repoUrl']) {
+    const val = cfg[key];
+    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+  }
+  return null;
+};
+
+export const isPlaceholderProject = (
+  project: Pick<ProjectSummary, 'id' | 'rootPath'>,
+): boolean =>
+  project.id === 'default' && project.rootPath.trim() === '__default__';
+
+export const visibleProjects = (
+  projects: readonly ProjectSummary[],
+  orders: readonly { projectId?: string | null }[],
+): ProjectSummary[] => {
+  const usedIds = new Set<string>();
+  for (const order of orders) {
+    if (order.projectId) usedIds.add(order.projectId);
+  }
+  return projects.filter(
+    (project) => !isPlaceholderProject(project) || usedIds.has(project.id),
+  );
 };
 
 export const normalizeRemoteUrl = (

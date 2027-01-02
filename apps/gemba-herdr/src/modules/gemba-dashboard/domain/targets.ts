@@ -1,4 +1,5 @@
 import type { DashboardTarget, ProjectSummary } from './models.ts';
+import { isPlaceholderProject } from './remote-url.ts';
 
 export type SpaceTargetLike = {
   machine?: string | null;
@@ -74,19 +75,26 @@ export const discoverTargets = (
 };
 
 export const resolveLocalRepoCwd = (
-  localProjects: readonly Pick<ProjectSummary, 'adapter' | 'rootPath'>[],
+  localProjects: readonly (Pick<ProjectSummary, 'adapter' | 'rootPath'> & {
+    id?: string;
+  })[],
   allSpaces: readonly SpaceTargetLike[],
   fallbackCwd: string | null,
 ): string | null => {
-  const isRealRootPath = (rootPath: string): boolean => {
-    const trimmed = rootPath.trim();
-    return trimmed.length > 0 && trimmed !== '__default__';
+  const isRealRootPath = (
+    project: Pick<ProjectSummary, 'rootPath'> & { id?: string },
+  ): boolean => {
+    const trimmed = project.rootPath.trim();
+    if (trimmed.length === 0 || trimmed === '__default__') return false;
+    return !(
+      project.id !== undefined &&
+      isPlaceholderProject({ id: project.id, rootPath: project.rootPath })
+    );
   };
   const gitProject =
     localProjects.find(
-      (project) =>
-        project.adapter === 'git-forge' && isRealRootPath(project.rootPath),
-    ) ?? localProjects.find((project) => isRealRootPath(project.rootPath));
+      (project) => project.adapter === 'git-forge' && isRealRootPath(project),
+    ) ?? localProjects.find((project) => isRealRootPath(project));
   if (gitProject) return gitProject.rootPath.trim();
 
   const localSpaces = allSpaces.filter(
