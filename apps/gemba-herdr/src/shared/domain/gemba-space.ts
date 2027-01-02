@@ -1,5 +1,6 @@
 const GENBA_PREFIX = 'genba:';
 const REPO_HASH_SUFFIX_RE = /-[0-9a-f]{6}$/i;
+export const GLOBAL_DASHBOARD_SPACE_NAME = 'gemba:dashboard';
 
 export type ParsedGembaSpace = {
   repo: string;
@@ -25,6 +26,7 @@ export const isGembaSpace = (name: string | null | undefined): boolean =>
   parseGembaSpace(name) !== null;
 
 export const isDashboardSpace = (name: string | null | undefined): boolean =>
+  name === GLOBAL_DASHBOARD_SPACE_NAME ||
   parseGembaSpace(name)?.cell === 'dashboard';
 
 export const gembaCellLabel = (name: string | null | undefined): string => {

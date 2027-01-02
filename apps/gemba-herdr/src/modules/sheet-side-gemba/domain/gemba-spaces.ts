@@ -1,4 +1,5 @@
 import {
+  GLOBAL_DASHBOARD_SPACE_NAME,
   isDashboardSpace,
   parseGembaSpace,
 } from '../../../shared/domain/gemba-space.ts';
@@ -47,13 +48,12 @@ export const partitionMachineRows = <T extends SpaceRowLike>(
   const gembaRows: T[] = [];
   let dashboardActive = false;
   for (const row of rows) {
-    const parsed = parseGembaSpace(row.w.name);
-    if (!parsed) {
-      soloRows.push(row);
-    } else if (parsed.cell === 'dashboard') {
+    if (isDashboardSpace(row.w.name)) {
       if (row.w.active) dashboardActive = true;
-    } else {
+    } else if (parseGembaSpace(row.w.name)) {
       gembaRows.push(row);
+    } else {
+      soloRows.push(row);
     }
   }
   return { soloRows, gembaRows, dashboardActive };
@@ -87,14 +87,6 @@ export const resolveGembaDashboardTarget = (
   return { machine: null, folder: null };
 };
 
-export const dashboardSpaceNameFor = (
-  gembaSpaceName: string | null | undefined,
-  machine: string | null | undefined,
-): string => {
-  if (gembaSpaceName && gembaSpaceName.includes(':')) {
-    return `${gembaSpaceName.slice(0, gembaSpaceName.lastIndexOf(':'))}:dashboard`;
-  }
-  return `genba:${machine ?? 'local'}:dashboard`;
-};
+export const dashboardSpaceNameFor = (): string => GLOBAL_DASHBOARD_SPACE_NAME;
 
-export { isDashboardSpace, parseGembaSpace };
+export { GLOBAL_DASHBOARD_SPACE_NAME, isDashboardSpace, parseGembaSpace };
