@@ -4,6 +4,7 @@ import {
   formatTargetLabel,
   groupTargetsByMachine,
   isSameTarget,
+  resolveLocalRepoCwd,
 } from '../domain/targets.ts';
 
 describe('discoverTargets', () => {
@@ -82,5 +83,41 @@ describe('discoverTargets', () => {
         { machine: 'box-2', cwd: '/repo' },
       ),
     ).toBe(false);
+  });
+
+  it('resolves local repo cwd from registered git-forge project before tab fallback', () => {
+    expect(
+      resolveLocalRepoCwd(
+        [
+          { adapter: 'git-forge', rootPath: '__default__' },
+          { adapter: 'dir', rootPath: '/home/dev/notes' },
+          { adapter: 'git-forge', rootPath: '/home/dev/workspace/genba' },
+        ],
+        [
+          { machine: null, name: 'main-genba', folder: '/home/dev' },
+          { machine: 'vps-1', name: 'genba:1', folder: '/srv/genba' },
+        ],
+        '/home/dev',
+      ),
+    ).toBe('/home/dev/workspace/genba');
+
+    expect(
+      resolveLocalRepoCwd(
+        [],
+        [
+          { machine: null, name: 'main-genba', folder: '/home/dev' },
+          {
+            machine: null,
+            name: 'genba:genba-a55cab:cell-1',
+            folder: '/home/dev/workspace/genba',
+          },
+        ],
+        '/home/dev',
+      ),
+    ).toBe('/home/dev/workspace/genba');
+
+    expect(resolveLocalRepoCwd([], [], '/home/dev/fallback')).toBe(
+      '/home/dev/fallback',
+    );
   });
 });

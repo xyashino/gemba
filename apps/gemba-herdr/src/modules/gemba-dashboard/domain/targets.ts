@@ -1,8 +1,9 @@
-import type { DashboardTarget } from './models.ts';
+import type { DashboardTarget, ProjectSummary } from './models.ts';
 
 export type SpaceTargetLike = {
   machine?: string | null;
   folder?: string | null;
+  name?: string | null;
 };
 
 export type DiscoveredTarget = {
@@ -70,6 +71,42 @@ export const discoverTargets = (
   }
 
   return targets.sort(compareTargets);
+};
+
+export const resolveLocalRepoCwd = (
+  localProjects: readonly Pick<ProjectSummary, 'adapter' | 'rootPath'>[],
+  allSpaces: readonly SpaceTargetLike[],
+  fallbackCwd: string | null,
+): string | null => {
+  const isRealRootPath = (rootPath: string): boolean => {
+    const trimmed = rootPath.trim();
+    return trimmed.length > 0 && trimmed !== '__default__';
+  };
+  const gitProject =
+    localProjects.find(
+      (project) =>
+        project.adapter === 'git-forge' && isRealRootPath(project.rootPath),
+    ) ?? localProjects.find((project) => isRealRootPath(project.rootPath));
+  if (gitProject) return gitProject.rootPath.trim();
+
+  const localSpaces = allSpaces.filter(
+    (space) => normalizeMachine(space.machine) === null,
+  );
+  const gembaSpace = localSpaces.find(
+    (space) =>
+      typeof space.name === 'string' &&
+      space.name.startsWith('genba:') &&
+      typeof space.folder === 'string' &&
+      space.folder.trim().length > 0,
+  );
+  if (gembaSpace?.folder) return gembaSpace.folder.trim();
+
+  if (fallbackCwd && fallbackCwd.trim().length > 0) return fallbackCwd.trim();
+  const firstLocal = localSpaces.find(
+    (space) =>
+      typeof space.folder === 'string' && space.folder.trim().length > 0,
+  );
+  return firstLocal?.folder ? firstLocal.folder.trim() : null;
 };
 
 export const groupTargetsByMachine = (

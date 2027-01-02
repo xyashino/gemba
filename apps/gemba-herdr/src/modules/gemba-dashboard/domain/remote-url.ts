@@ -32,6 +32,40 @@ const projectRemoteUrlOf = (project: ProjectSummary): string | null => {
   return null;
 };
 
+const isPlaceholderProject = (project: ProjectSummary): boolean =>
+  project.id === 'default' && project.rootPath.trim() === '__default__';
+
+const repoNameFromRemoteUrl = (
+  raw: string | null | undefined,
+): string | null => {
+  const normalized = normalizeRemoteUrl(raw);
+  if (!normalized) return null;
+  const parts = normalized.split('/');
+  return parts[parts.length - 1] ?? null;
+};
+
+const matchFallbackProject = (
+  projects: readonly ProjectSummary[],
+  localRemoteUrl: string | null | undefined,
+): ProjectSummary | null => {
+  const realProjects = projects.filter(
+    (project) => !isPlaceholderProject(project),
+  );
+  const candidates = realProjects.filter(
+    (project) => projectRemoteUrlOf(project) === null,
+  );
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0]!;
+  const repoName = repoNameFromRemoteUrl(localRemoteUrl);
+  if (repoName) {
+    const byName = candidates.find(
+      (project) => project.name.trim().toLowerCase() === repoName,
+    );
+    if (byName) return byName;
+  }
+  return null;
+};
+
 export const normalizeRemoteUrl = (
   raw: string | null | undefined,
 ): string | null => {
@@ -144,11 +178,7 @@ export const machineEligibilityOf = (
   }
   const matched =
     matchProjectByRemoteUrl(session.projects, localRemoteUrl) ??
-    (session.kind === 'local' &&
-    session.projects.length === 1 &&
-    projectRemoteUrlOf(session.projects[0]!) === null
-      ? session.projects[0]!
-      : null);
+    matchFallbackProject(session.projects, localRemoteUrl);
   if (!matched) {
     return {
       ...base,

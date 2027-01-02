@@ -23,12 +23,13 @@ import type { DashboardFacade } from '../core/facade.ts';
 import { createDashboardStore } from '../core/store.ts';
 import { canStartFactory } from '../domain/connection-fsm.ts';
 import {
+  LOCAL_MACHINE_ID,
   machineIdOf,
   type DashboardTarget,
   type MachineId,
   type OrderItem,
 } from '../domain/models.ts';
-import { discoverTargets } from '../domain/targets.ts';
+import { discoverTargets, resolveLocalRepoCwd } from '../domain/targets.ts';
 import { createGembaClient } from '../integration/gemba-client.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
 import { renderActivity } from './activity-view.ts';
@@ -95,12 +96,28 @@ export default class GembaDashboard extends View {
       store.state.selectedTarget ?? resolveDefaultTarget();
     const getMachines = () => readSharedMachines(shared(SHARED_MACHINES_KEY));
     const client = createGembaClient({ execLocal: exec, getMachines });
+    const resolveLocalCwd = () =>
+      resolveLocalRepoCwd(
+        store.state.machines[LOCAL_MACHINE_ID]?.projects ?? [],
+        spaces(),
+        resolveDefaultTarget().cwd,
+      );
     const localExec = createTargetExecutor(
-      () => ({ machine: null, cwd: resolveDefaultTarget().cwd }),
+      () => ({
+        machine: null,
+        cwd: resolveLocalCwd(),
+      }),
       DEFAULT_TIMEOUT_MS,
     );
+    const execTarget = createTargetExecutor(() => {
+      const target = resolveTarget();
+      if (target.machine === null) {
+        return { machine: null, cwd: resolveLocalCwd() };
+      }
+      return target;
+    }, DEFAULT_TIMEOUT_MS);
     const repo = createDashboardRepository(
-      createTargetExecutor(resolveTarget, DEFAULT_TIMEOUT_MS),
+      execTarget,
       openExternalUrl,
       client,
       localExec,
