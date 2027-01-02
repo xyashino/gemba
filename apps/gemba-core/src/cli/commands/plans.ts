@@ -94,33 +94,6 @@ export const runPlanImport = async (
     }
   }
 
-  const hasOnlyNonQueued = planIssues.every((issue) => {
-    try {
-      return parseOrderIssue(issue, manifest.defaults.line).status !== 'queued';
-    } catch {
-      return false;
-    }
-  });
-  if (hasOnlyNonQueued) {
-    const empty = {
-      planId,
-      host,
-      lockRef: planLockRefOf(planId),
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skipped: 0,
-      issues: [],
-      warnings: [],
-    };
-    if (options.json) {
-      deps.out(JSON.stringify(empty, null, 2));
-    } else {
-      deps.out(`no queued issues found for plan ${planId}`);
-    }
-    return EXIT.ok;
-  }
-
   const lockRef = planLockRefOf(planId);
   const baseSha = await deps.git.headSha(root);
   const lockOutcome = await deps.git.acquireRemoteLock(root, lockRef, baseSha);
@@ -148,14 +121,13 @@ export const runPlanImport = async (
       }),
       knownSlugsByIssue,
     );
-    const queued = parsed.filter((order) => order.status === 'queued');
-    const submitted = await submitOrderBatch(api, queued, {
+    const submitted = await submitOrderBatch(api, parsed, {
       projectId: project.id,
     });
     const warnings: string[] = [];
     if (manifest.orders.syncStatusLabels) {
       const transition = statusTransitionOf('queued', { host, planId });
-      for (const order of queued) {
+      for (const order of parsed) {
         try {
           const labelWarnings = await forge.setIssueLabels({
             cwd: root,
@@ -179,7 +151,7 @@ export const runPlanImport = async (
       updated: submitted.updated,
       cancelled: submitted.cancelled,
       skipped: submitted.skipped,
-      issues: queued.map((order) => order.issueNumber),
+      issues: parsed.map((order) => order.issueNumber),
       warnings,
     };
     if (options.json) {

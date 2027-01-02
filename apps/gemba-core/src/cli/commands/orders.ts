@@ -766,7 +766,6 @@ export const runPublish = async (
         dependsOn:
           parentIssueNumber === null ? undefined : `#${parentIssueNumber}`,
         plan: step.order.planId ?? undefined,
-        status: step.order.status,
       },
       step.order.body,
     );

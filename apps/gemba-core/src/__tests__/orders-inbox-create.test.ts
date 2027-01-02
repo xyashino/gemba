@@ -492,7 +492,7 @@ describe('genba orders inbox', () => {
     const err: string[] = [];
 
     const code = await runCli(
-      ['orders', 'inbox', '--json'],
+      ['order', 'inbox', '--json'],
       makeDeps(root, out, err, forge),
     );
 
@@ -853,7 +853,6 @@ describe('genba run', () => {
         priority: 'medium',
         parentSlug: null,
         planId: null,
-        status: 'queued',
       },
       { deliver: true },
     );
