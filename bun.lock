@@ -17,7 +17,7 @@
     },
     "apps/gemba-core": {
       "name": "@repo/gemba-core",
-      "version": "0.3.2",
+      "version": "0.3.7",
       "bin": {
         "gc": "./src/bin.ts",
       },
@@ -161,6 +161,22 @@
       "version": "0.0.0",
       "dependencies": {
         "@repo/contracts": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@repo/oxlint-config": "workspace:*",
+        "@repo/typescript-config": "workspace:*",
+        "oxlint": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/fleet": {
+      "name": "@repo/fleet",
+      "version": "0.0.0",
+      "dependencies": {
+        "@repo/contracts": "workspace:*",
+        "@repo/factory-client": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -395,6 +411,8 @@
     "@repo/factory": ["@repo/factory@workspace:packages/factory"],
 
     "@repo/factory-client": ["@repo/factory-client@workspace:packages/factory-client"],
+
+    "@repo/fleet": ["@repo/fleet@workspace:packages/fleet"],
 
     "@repo/forge": ["@repo/forge@workspace:packages/forge"],
 
