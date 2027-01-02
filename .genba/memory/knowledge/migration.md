@@ -14,7 +14,7 @@ sources:
   - .genba/memory/decisions/20261130-015654-genba-add-stats-command.md
   - .genba/memory/decisions/20261220-131014-genba-add-daemon-auto-port.md
   - .genba/memory/decisions/20261231-163500-gemba-rename-app-packages-urls.md
-verifiedAt: d7120f8
+verifiedAt: d712ba2
 ---
 
 # Migration Plan

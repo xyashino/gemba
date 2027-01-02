@@ -41,13 +41,20 @@ sources:
   - .genba/memory/decisions/20261230-225623-genba-extract-genba-herdr-app.md
   - .genba/memory/decisions/20261231-163500-gemba-rename-app-packages-urls.md
   - .genba/memory/decisions/20261231-183502-oxlint-config-add-require-readme-rule.md
+  - .genba/memory/decisions/20270102-123257-gemba-add-herdr-machine-pool.md
+  - .genba/memory/decisions/20270102-124138-gemba-add-overall-tab.md
+  - .genba/memory/decisions/20270102-142057-gemba-add-overall-update-button.md
+  - .genba/memory/decisions/20270102-143035-gemba-use-single-sidebar-trigger.md
+  - .genba/memory/decisions/20270102-143518-gemba-show-stats-per-machine.md
+  - .genba/memory/decisions/20270102-145702-gemba-bump-version-0-3-6.md
+  - .genba/memory/decisions/20270102-153413-gemba-fix-herdr-local-repo-matching.md
   - .github/workflows/release.yml
   - scripts/install-release.sh
   - packages/runners/package.json
   - packages/eda/package.json
   - packages/factory/src/adapters/eda/event-bus.adapter.ts
   - .genba/memory/decisions/20261220-213800-genba-add-factory-events-outbox.md
-verifiedAt: d7120f8
+verifiedAt: d712ba2
 ---
 
 # Architecture and Tooling
@@ -223,6 +230,14 @@ apps/gemba-core/src/
 ```
 
 - Mutating execution (`spawnRunner`, worktree writes, `publishPr`) stays in `packages/cell` runtime; read-only probes (`probeRunners`, `git.remoteUrl`, `forge.checkAuth`) come via `@repo/cell/probes`.
+
+### `apps/gemba-herdr`
+
+- Standalone Herdr mods (`gemba-auto-rename`, `gemba-dashboard`, `sheet-side-gemba`, `sheet-tabs-gemba`) keeping `genba:` / `genba:host:` / `genba:order` / terminal labels unchanged while UI label and pixel logo use `GEMBA`.
+- Sidebar keeps a single top `GEMBA` trigger opening local `gemba:dashboard` (`GLOBAL_DASHBOARD_SPACE_NAME`; `isDashboardSpace` still matches legacy `genba:*:dashboard`); `waitForSpace` matches strictly by name on local machine `null`.
+- Multi-machine pool keys `MachineSession` entries by normalized `MachineId` (`local` first, VPS alphabetically), isolating endpoints, tokens, SSE streams, and reconnect backoff per machine; sibling tunnels stay open on target switch.
+- Default `overall` tab renders `LOCAL` then `VPS` cards with `health.version`, per-machine `Cells -/+`, `Start`/`Stop`, and two-click `Update` (`gc update --json`, 120s timeout). Blank `+ New Order` modal flow is removed.
+- Global Queue Kanban merges pool orders with `knownHosts`, matches target `projects[]` by normalized remote URL (with `matchFallbackProject` skipping `__default__`), routes local git/forge commands through `resolveLocalRepoCwd()`, and reuses held git locks on promotion retry. Stats tab renders per-machine `LOCAL` then `VPS` cards with `selectStatsRange` refreshing all live sessions via `forceSnapshot: true`.
 
 ## Lint, Test & Nitpick Gotchas
 

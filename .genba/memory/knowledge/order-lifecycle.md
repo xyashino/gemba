@@ -64,7 +64,11 @@ sources:
   - .genba/memory/decisions/20261231-010000-genba-add-global-cell-pool-scheduler.md
   - .genba/memory/decisions/20261231-013600-genba-add-multi-vps-claim-locks.md
   - .genba/memory/decisions/20261231-174600-gemba-add-issue-label-transitions.md
-verifiedAt: d7120f8
+  - .genba/memory/decisions/20270102-122328-contracts-add-factory-version-projects.md
+  - .genba/memory/decisions/20270102-124000-gemba-add-rebase-andon-issue-link.md
+  - .genba/memory/decisions/20270102-125600-gemba-skip-pr-draft-on-rebase.md
+  - .genba/memory/decisions/20270102-144323-gemba-add-project-remote-url-detection.md
+verifiedAt: d712ba2
 ---
 # Order Lifecycle and Factory
 
@@ -95,7 +99,7 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - `genba rebase [slug|pr] [--line <name>] [--dry-run] [--json]` rebases open PRs (`apps/genba-core/src/standalone/rebase.ts`):
   - Numeric `<pr>` queries `forge.getPrInfo` directly with no daemon; `<slug>` or no-arg queries delivered orders from the running daemon (no-arg rebases conflicting PRs only; explicit target also rebases behind branches).
   - Clean fast-path fetches origin into `.worktrees/rebase-pr-<n>`, runs `changeover.worktree`, `quality-gate`, and `outgoingFindings` secret scan, then force-pushes with lease (`replacesSha = origin/<headBranch>`) at zero LLM cost; failure aborts without pushing.
-  - Conflict path leaves worktree conflicted, requires `herdr-core` via `herdrCheck` (`hc server status --json`) and fails fast with `hc server start` guidance when unavailable (no headless agent fallback; clean fast-path never requires `hc`), then runs the `rebase` line in embedded Cell `once-<hex>`; missing `.genba/lines/rebase.yml` falls back in-memory to `BUILTIN_LINES.rebase` with default line checks/changeover and `DEFAULT_OPERATORS.rebaser`. On escalation, rebase orders preserve the PR title and attach `genba:rebase` ([Forge Delivery and Safety](./forge-delivery-and-safety.md)).
+  - Conflict path leaves worktree conflicted, requires `herdr-core` via `herdrCheck` (`hc server status --json`) and fails fast with `hc server start` guidance when unavailable (no headless agent fallback; clean fast-path never requires `hc`), then runs the `rebase` line in embedded Cell `once-<hex>`; missing `.genba/lines/rebase.yml` falls back in-memory to `BUILTIN_LINES.rebase` with default line checks/changeover and `DEFAULT_OPERATORS.rebaser`. `TargetPr` carries optional `issueNumber`/`issueUrl` resolved from matching orders so rebase escalations leave the PR untouched and post andons on the original order issue when available ([Forge Delivery and Safety](./forge-delivery-and-safety.md)).
 
 ## Stats & Metrics (`genba stats`)
 
@@ -115,12 +119,12 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - `GET /events` emits `id: <seq>` on each frame, prefers valid `Last-Event-ID` over `?since=<seq>` (invalid `?since=` returns `400`; malformed `Last-Event-ID` falls back to live-only), and logs write errors via `onStreamError`.
 - Reconnect handoff subscribes before replay or `: connected\n\n`, buffers live events during `SSE_REPLAY_LIMIT` (`500`) chunked reads, and deduplicates with `seq > lastSeq`.
 - `POST /cells/events` (`recordCellEventContract`, cell-authenticated `recordCellEventProcedure`) ingests runner-agnostic agent telemetry (`orderId?`, `stationId?`, `kind`: `status | turn | foreground | finished | lost | restarted`, `state?`, `turn?`, `detail?`) and publishes `FactoryEvent` (`type: 'agent'`, `status: state ?? kind`, `detail` joining `kind`, optional `turn=<n>`, and optional `detail`) to the outbox and `GET /events` SSE ([herdr-core event stream](../notes/runners/herdr-core-event-stream.md)).
-- `GET /api/v1/snapshot` (`snapshotContract`, `snapshot.procedure.ts`) returns a discriminated union on `unchanged`: `{ unchanged: true, seq }` when `sinceSeq === latestEventSeq()`, else `{ unchanged: false, seq, health, orders, incidents, stats }`. Empty `?since=` replays flush `: connected\n\n` immediately. `@repo/factory-client` wraps HTTP/SSE with `framesOf` parsing and `projectId` filtering.
-- `gc endpoint [--json]` reports running daemon URL/token without auto-start; `gc tunnel connect|status|disconnect` manages plain-SSH port-forwarding tunnels cached `0600` under `$XDG_STATE_HOME/genba/tunnels/`.
+- `GET /api/v1/health` and `GET /api/v1/snapshot` (`snapshotHealthSchema`) expose required `version: z.string().min(1)` (fallback `DEFAULT_FACTORY_VERSION = '0.0.0-dev'`; daemon passes `GENBA_VERSION`). `snapshotContract` (`snapshot.procedure.ts`) returns a discriminated union on `unchanged`: `{ unchanged: true, seq }` when `sinceSeq === latestEventSeq()`, else `{ unchanged: false, seq, health, projects, orders, incidents, stats }` (using `projectSchema`). Empty `?since=` replays flush `: connected\n\n` immediately. `@repo/factory-client` wraps HTTP/SSE with `framesOf` parsing and `projectId` filtering.
+- `gc endpoint [--json]` reports running daemon URL/token/`version` without auto-start; `gc tunnel connect|status|disconnect` manages plain-SSH port-forwarding tunnels cached `0600` under `$XDG_STATE_HOME/genba/tunnels/`.
 
 ## Projects Registry, Issue Orders & Global Cell Pool
 
-- **Projects (`0009_projects.sql`, `0010_generic_order_payloads.sql`)**: `orders`, `order_steps`, `jobs`, and `incidents` carry `project_id REFERENCES projects(id) ON DELETE CASCADE`. Orders key by composite `(project_id, slug)`. `DELETE /projects/:id` guards active jobs unless `?force=true`. Orders also persist `external_ref`, `input_json`, `artifact_json` (`pr` | `dir` | `custom`), and `reset_workspace`.
+- **Projects (`0009_projects.sql`, `0010_generic_order_payloads.sql`)**: `orders`, `order_steps`, `jobs`, and `incidents` carry `project_id REFERENCES projects(id) ON DELETE CASCADE`. Orders key by composite `(project_id, slug)`. `DELETE /projects/:id` guards active jobs unless `?force=true`. `PATCH /api/v1/projects/:id` (`updateProjectContract`) updates `configJson` without a DB migration. `gc project add` detects `configJson.remoteUrl` for `git-forge` repos (non-fatal if `origin` is missing, skipped for `dir`), and `gc server start` / `gc project ls` run non-fatal backfill skipping `__default__`. Orders also persist `external_ref`, `input_json`, `artifact_json` (`pr` | `dir` | `custom`), and `reset_workspace`.
 - **Global Cell pool scheduler (`schedule.ts`)**: `rankProjectCandidates` enforces host `maxCells` and per-project `maxCells`, sorting by `running` first, `PRIORITY_RANK` desc, `lastDispatchedAt` asc (`null` first), `activeJobs` asc, `createdAt` asc, `projectId` asc, `slug` asc.
 - **Issue-backed orders**: Open issue + `genba:order` label is the sole import gate. Frontmatter `status` and inbox `not_queued` are removed (`InboxState` is `ready | known | updated | invalid`). `gc orders publish` validates before `listIssues`, skips duplicates, and deletes local `.md` per-issue with `--delete` after `createIssue` succeeds. Opt-in daemon polling (`issue-poller.ts`) runs in `apps/gemba-core` via `FactoryOptions.onStarted` when `manifest.orders.pollIntervalSeconds > 0`.
 

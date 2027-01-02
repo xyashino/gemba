@@ -26,7 +26,8 @@ sources:
   - .genba/memory/decisions/20261231-010000-genba-add-global-cell-pool-scheduler.md
   - .genba/memory/decisions/20261231-011800-genba-extract-workspace-delivery-adapters.md
   - .genba/memory/decisions/20270102-113037-gemba-replace-cell-slot-ids.md
-verifiedAt: d7120f8
+  - .genba/memory/decisions/20270102-144323-gemba-add-project-remote-url-detection.md
+verifiedAt: d712ba2
 ---
 
 # Runtime & Domain Boundaries
@@ -71,7 +72,7 @@ One host Factory serves registered projects (`projects` table, composite `(proje
 - `packages/cell` exposes narrow `WorkspaceAdapter` (`ports/workspace.port.ts`) and `DeliveryAdapter` (`ports/delivery.port.ts`) ports selected via an exhaustive switch in `adapters/registry.ts` from `assignment.project.adapter` (`git-forge` | `dir`).
 - `packages/cell/src/adapters/git-forge/` wraps `worktree.ts`, `station-deliver.ts`, and `@repo/forge` with `markers: { prefix: 'genba', issueLabel: 'andon' }`, keeping Genba-specific `Body.fit`, `secret-guard`, and `genba:andon` label/warning mapping in `packages/cell`.
 - `packages/cell/src/adapters/dir/` provides a local non-git adapter (`prepare` = project dir, `deliver` = `{ kind: 'dir', path, summary }`, `escalate` = local-only) with zero git/forge calls.
-- `packages/factory`, `packages/line`, `apps/hub`, and `apps/web` never depend on `@repo/forge`.
+- `packages/factory`, `packages/line`, `apps/hub`, and `apps/web` never depend on `@repo/forge`. Git `remoteUrl` auto-detection and backfill (`deps.git.remoteUrl`) run strictly in `apps/gemba-core`.
 
 ## Topology & Seam Contracts
 

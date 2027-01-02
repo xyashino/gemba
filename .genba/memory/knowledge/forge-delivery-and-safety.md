@@ -5,6 +5,7 @@ paths:
   - packages/cell/src/adapters/forge/**
   - packages/cell/src/runtime/station-deliver.ts
   - packages/cell/src/domain/pr-body.ts
+  - packages/cell/src/domain/pr-body-format.ts
   - packages/cell/src/domain/pr-template.ts
   - packages/cell/src/domain/description.ts
   - packages/line/src/secrets.ts
@@ -12,6 +13,7 @@ paths:
 sources:
   - packages/cell/src/runtime/station-deliver.ts
   - packages/cell/src/domain/pr-body.ts
+  - packages/cell/src/domain/pr-body-format.ts
   - packages/cell/src/domain/pr-template.ts
   - packages/cell/src/domain/description.ts
   - packages/line/src/secrets.ts
@@ -27,7 +29,10 @@ sources:
   - .genba/memory/decisions/20261218-230709-genba-add-rebaser-role-and-rebase-line.md
   - .genba/memory/decisions/20261219-231635-genba-run-kaizen-before-pr-create.md
   - .genba/memory/decisions/20261220-143700-genba-add-rebase-pr-label.md
-verifiedAt: d7120f8
+  - .genba/memory/decisions/20270102-125600-gemba-skip-pr-draft-on-rebase.md
+  - .genba/memory/decisions/20270102-125900-gemba-move-run-record-to-issue-comments.md
+  - .genba/memory/decisions/20270102-133700-gemba-format-pr-agent-runs-table.md
+verifiedAt: d712ba2
 ---
 # Forge Delivery and Safety
 
@@ -64,15 +69,16 @@ Grammar (`pr-template.ts`, <= 16 KiB after LF normalization):
 
 ## Delivered Body, Human Edits & Size Limits
 
-Default sections: `Summary` (`## Objective` else first paragraph else title), `Changes` (`commit.txt` body), `Decision`, `Verification` (recorded gate commits + audit verdict, never faked), and collapsed `Work order`, `Builder report` (scrubbed of `.cell/`), `Audit output`, `Stations`, `Agent runs`. Inserted text cannot inject headings, fences, `<details>`, or genba markers.
+Default sections: `Summary` (`## Objective` else first paragraph else title), `Changes` (`commit.txt` body), `Decision` (`**summary** - why`, no raw ADR file path), `Verification` (recorded gate commits + audit verdict, never faked), and collapsed `Work order`, `Builder report` (scrubbed of `.cell/`), `Audit output`, `Stations`, `Agent runs` (Markdown table with session ID only plus total cost/duration summary line). Inserted text cannot inject headings, fences, `<details>`, or genba markers.
 
+- Linked order PRs (`order.issueNumber` set): `deliverySections` uses `compact: true`, omitting verbose `audit_output`, `work_order`, `builder_report`, `stations`, and `agent_runs` blocks in favor of a single `Run:` footer line. After `publishPr` succeeds, `postRunRecordComments` posts the full run record (line, PR link, tables, collapsible report/audit, and scrubbed per-station prompts) as order issue comments, chunking oversized records within `BODY_LIMITS` (`github: 65536`, `gitlab: 131000`). Secret findings or `commentIssue` errors log warnings instead of failing delivery. Orphan PRs keep the full PR body.
 - Human edits: Genba writes only between `<!-- genba:start -->` and `<!-- genba:end -->`. Missing/broken markers preserve existing description with warning. Hand-edited titles stay (`genba:title` marker tracks Genba-set titles). Only `open` PR/MR is reused.
-- Size limits: GitHub 65536 chars, GitLab 1 MB, Linux argv `< 131000` bytes, title `<= 255` chars. Shortens collapsed sections first, then Changes/Decision, then `Summary`; markers, `Summary`, and `Verification` survive.
+- Size limits: GitHub 65536 chars, GitLab 1 MB (`BODY_LIMITS` in `pr-body.ts`), Linux argv `< 131000` bytes, title `<= 255` chars. Shortens collapsed sections first, then Changes/Decision, then `Summary`; markers, `Summary`, and `Verification` survive.
 
 ## Blocked-Work Handoff (`Escalate`)
 
 - Opens/updates Draft PR/MR + `genba:andon` issue with `Work Order`, `Completed` stations, failure/diagnosis, `Incident` id, and `Resume` command (`run --once` omits `Resume`). Not templated. When `issueNumber` is set, escalation posts `redactSecrets(blocksBody(...).full)` directly via `forge.commentIssue`; `upsertAndonIssue` is used only when `issueNumber` is null.
-- Non-rebase orders title Draft PRs `chore(genba): WIP <order.title>`. Rebase orders (`line === 'rebase'` or `slug` starting with `rebase-pr-`) set `preserveTitle: true`, skip the `WIP` prefix, and attach `genba:rebase` (`1D76DB`). `glab` still omits `--title` when `preserveTitle` is set and draft state is unchanged.
+- Non-rebase orders title Draft PRs `chore(genba): WIP <order.title>`. Rebase orders (`line === 'rebase'` or `slug` starting with `rebase-pr-`) skip `pushBranch` and `forge.publishPr` during escalation so existing PRs are untouched (never flipped to draft or overwritten); all escalation/andon details go strictly to the issue (linked order issue when `issueNumber` is set, otherwise a separate andon issue).
 - `scrubLocalPaths` (`pr-body.ts`) strips ANSI codes, replaces repo root with `<repo>`, `/home/<user>`/`/Users/<user>`/`/root` prefixes with `~`, known OS absolute paths with `[local path]`, `user@host` with `[user@host]`, and `.cell/` paths with `genba run file`. Best effort: bare hostnames and custom roots are not scrubbed.
 - Doctor and mechanic reports must stay self-contained without `.cell/` paths or operator commands.
 
