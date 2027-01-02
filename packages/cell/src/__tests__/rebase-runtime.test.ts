@@ -428,24 +428,31 @@ describe('Cell rebase runtime', () => {
     );
   });
 
-  it('runEscalation preserves existing PR title and attaches genba:rebase for rebase orders', async () => {
+  it('runEscalation leaves existing PR untouched and posts andon to issue for rebase orders', async () => {
     const publishPr = vi.fn(async () => ({
       url: 'https://example.invalid/pr/42',
       number: 42,
       warnings: [],
     }));
+    const commentIssue = vi.fn(async () => undefined);
+    const setIssueLabels = vi.fn(async () => []);
     const upsertAndonIssue = vi.fn(async () => ({
       url: 'https://example.invalid/issues/99',
       number: 99,
       warnings: [],
     }));
-    const forgeFields: Partial<ForgePort> = { publishPr, upsertAndonIssue };
+    const forgeFields: Partial<ForgePort> = {
+      publishPr,
+      commentIssue,
+      setIssueLabels,
+      upsertAndonIssue,
+    };
     const forge = forgeFields as ForgePort;
     const { port: fs } = memoryFs({
       [`${worktreePathOf(REPO, 'rebase-pr-42')}/.git`]: 'gitdir: ...',
     });
     const baseAssignment = assignmentOf('escalate');
-    const rebaseJob = jobOf('escalate', {
+    const orphanRebaseJob = jobOf('escalate', {
       assignment: {
         ...baseAssignment,
         order: {
@@ -453,6 +460,7 @@ describe('Cell rebase runtime', () => {
           slug: 'rebase-pr-42',
           title: 'Rebase PR #42 (feat/login onto main)',
           line: 'rebase',
+          issueNumber: null,
         },
         incident: {
           id: 'inc-1',
@@ -470,21 +478,48 @@ describe('Cell rebase runtime', () => {
       forgeOf: () => forge,
     });
 
-    const run = await runEscalation(rebaseJob);
+    const orphanRun = await runEscalation(orphanRebaseJob);
 
-    expect(run.outcome.kind).toBe('escalated');
-    expect(publishPr).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Rebase PR #42 (feat/login onto main)',
-        preserveTitle: true,
-        labels: [
-          {
-            name: 'genba:rebase',
-            color: '1D76DB',
-            description: 'Automated rebase in progress or blocked',
-          },
-        ],
+    expect(orphanRun.outcome.kind).toBe('escalated');
+    expect(publishPr).not.toHaveBeenCalled();
+    expect(upsertAndonIssue).toHaveBeenCalledTimes(1);
+    expect(commentIssue).not.toHaveBeenCalled();
+
+    const linkedRebaseJob = jobOf('escalate', {
+      assignment: {
+        ...baseAssignment,
+        order: {
+          ...baseAssignment.order,
+          slug: 'rebase-pr-42',
+          title: 'Rebase PR #42 (feat/login onto main)',
+          line: 'rebase',
+          issueNumber: 204,
+          issueUrl: 'https://example.invalid/issues/204',
+        },
+        incident: {
+          id: 'inc-2',
+          stationId: 'rebase',
+          reason: 'operator_blocked',
+          summary: 'conflict too complex',
+          diagnosis: null,
+        },
+      },
+      branch: PR_BRANCH,
+      fs,
+      git: fakeGit({
+        commitCountSince: async () => 1,
       }),
+      forgeOf: () => forge,
+    });
+
+    const linkedRun = await runEscalation(linkedRebaseJob);
+
+    expect(linkedRun.outcome.kind).toBe('escalated');
+    expect(publishPr).not.toHaveBeenCalled();
+    expect(commentIssue).toHaveBeenCalledWith(
+      REPO,
+      204,
+      expect.stringContaining('conflict too complex'),
     );
   });
 
