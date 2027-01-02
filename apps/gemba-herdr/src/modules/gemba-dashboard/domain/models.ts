@@ -337,10 +337,6 @@ export type DashboardState = {
   lastOpenPrsAt: number | null;
   lastSyncAt: number | null;
   prPreview: PrPreviewState | null;
-  newOrderOpen: boolean;
-  newOrderField: ModalField;
-  newOrderError: string | null;
-  newOrderDraft: OrderDraft;
 };
 
 export const machineIdOf = (machine: string | null | undefined): MachineId => {

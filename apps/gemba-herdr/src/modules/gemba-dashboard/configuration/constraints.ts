@@ -58,6 +58,7 @@ export const STATS_RANGES = [
 export const ACTIVITY_FILTERS = ['all', 'cell', 'order'] as const;
 
 export const TABS = [
+  { id: 'overall', label: 'Overall' },
   { id: 'queue', label: 'Queue' },
   { id: 'history', label: 'History' },
   { id: 'activity', label: 'Live' },

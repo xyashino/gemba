@@ -101,7 +101,7 @@ export const handleTunnelEvents = (
   }
 
   if (effect.shouldReloadQueue || effect.shouldReloadInboxAndStats) {
-    if (store.state.busy || store.state.newOrderOpen) {
+    if (store.state.busy) {
       markPendingRefresh();
     } else {
       void refreshDashboard(

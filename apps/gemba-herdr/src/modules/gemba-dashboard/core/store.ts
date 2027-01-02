@@ -1,5 +1,4 @@
 import { INITIAL_CONNECTION } from '../domain/connection-fsm.ts';
-import { emptyOrderDraft } from '../domain/format.ts';
 import {
   createEmptyMachineSession,
   LOCAL_MACHINE_ID,
@@ -22,7 +21,7 @@ export const createDashboardStore = (): DashboardStore => ({
     machines: {},
     selectedTarget: null,
     targetPickerOpen: false,
-    tab: 'queue',
+    tab: 'overall',
     filter: 'all',
     historyFilter: 'all',
     historyPage: 0,
@@ -56,10 +55,6 @@ export const createDashboardStore = (): DashboardStore => ({
     lastOpenPrsAt: null,
     lastSyncAt: null,
     prPreview: null,
-    newOrderOpen: false,
-    newOrderField: 'title',
-    newOrderError: null,
-    newOrderDraft: emptyOrderDraft(''),
   },
 });
 
