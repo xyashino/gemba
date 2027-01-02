@@ -5,14 +5,17 @@ import type { Body } from '../domain/description.ts';
 import { outgoingFindings } from '../domain/outgoing.ts';
 import type { OutgoingText } from '../domain/outgoing.ts';
 import {
+  BODY_LIMITS,
   deliverySections,
   escalationSections,
   prTitleOf,
+  runRecordComments,
   scrubLocalPaths,
 } from '../domain/pr-body.ts';
 import type {
   AgentRunRow,
   CompletedStation,
+  PromptEntry,
   StationRow,
 } from '../domain/pr-body.ts';
 import { templateProblemsOf } from '../domain/pr-template.ts';
@@ -41,6 +44,7 @@ import {
   templateOf,
   textsOf,
 } from './deliver-facts.ts';
+import { PROMPT_FILE } from './station-operator.ts';
 import type { StationRun } from './station-operator.ts';
 import { runMemoryAutoUpdate } from './station-memory.ts';
 import { ensureWorktree, removeWorktree } from './worktree.ts';
@@ -119,6 +123,105 @@ const scrubAgentRuns = (
               : { command: scrub(run.session.command) }),
           },
   }));
+
+const readPrompts = async (
+  job: JobContext,
+  workspace: Workspace,
+  stations: readonly StationRow[],
+): Promise<PromptEntry[]> => {
+  const entries = await Promise.all(
+    stations.map(async ({ stationId }) => {
+      try {
+        const text = await readIfPresent(
+          job.fs,
+          join(stationDirOf(workspace, stationId), PROMPT_FILE),
+        );
+        if (text === undefined || text.trim() === '') return null;
+        return { stationId, text };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return entries.filter((entry): entry is PromptEntry => entry !== null);
+};
+
+const postRunRecordComments = async (
+  job: JobContext,
+  workspace: Workspace,
+  input: {
+    issueNumber: number;
+    prNumber?: number;
+    prUrl?: string;
+    stations: readonly StationRow[];
+    agentRuns: readonly AgentRunRow[];
+    report: string;
+    audit: { commit: string; output: string | null } | null;
+  },
+): Promise<string[]> => {
+  try {
+    const rawPrompts = await readPrompts(job, workspace, input.stations);
+    const scrub = (text: string): string =>
+      redactSecrets(scrubLocalPaths(text, job.repoRoot));
+    const limit =
+      job.manifest.git.provider === 'gitlab'
+        ? BODY_LIMITS.gitlab
+        : BODY_LIMITS.github;
+    const comments = runRecordComments(
+      {
+        lineName: scrub(job.line.name),
+        prNumber: input.prNumber ?? null,
+        prUrl: input.prUrl ?? null,
+        stations: scrubStations(input.stations, scrub),
+        agentRuns: scrubAgentRuns(input.agentRuns, scrub),
+        prompts: rawPrompts.map((prompt) => ({
+          stationId: scrub(prompt.stationId),
+          text: scrub(prompt.text),
+        })),
+        report: scrub(input.report),
+        audit:
+          input.audit === null
+            ? null
+            : {
+                commit: input.audit.commit,
+                output:
+                  input.audit.output === null
+                    ? null
+                    : scrub(input.audit.output),
+              },
+      },
+      limit,
+    );
+    const scanTexts: OutgoingText[] = [
+      ...rawPrompts.map((prompt) => ({
+        location: `prompt ${prompt.stationId}`,
+        text: prompt.text,
+      })),
+      ...comments.map((text, index) => ({
+        location:
+          comments.length === 1
+            ? 'run record comment'
+            : `run record comment ${index + 1}`,
+        text,
+      })),
+    ];
+    const findings = outgoingFindings([], scanTexts);
+    if (findings.length > 0) {
+      const warning = `run record comment skipped: secret found: ${describeFindings(findings)}`;
+      await job.note('comment warning', warning).catch(() => undefined);
+      return [warning];
+    }
+    const forge = job.forgeOf(job.manifest);
+    for (const comment of comments) {
+      await forge.commentIssue(job.repoRoot, input.issueNumber, comment);
+    }
+    return [];
+  } catch (error) {
+    const warning = `run record comment failed: ${messageOf(error)}`;
+    await job.note('comment warning', warning).catch(() => undefined);
+    return [warning];
+  }
+};
 
 const releaseDeliveryLock = async (
   job: Pick<
@@ -292,6 +395,11 @@ export const runDeliverStation = async (
   const title = prTitleOf(commitText, order.title);
   const evidence = steps.flatMap((step) => step.evidence ?? []);
   const report = await sourceOf(job, workspace, job.line.deliver.report);
+  const audit = await auditOf(job, workspace, evidence);
+  const stations = stationRowsOf(job);
+  const agentRuns = agentRunsOf(job);
+  const hasLinkedIssue =
+    order.issueNumber !== null && order.issueNumber !== undefined;
   const body = withClosingIssue(
     deliverySections(
       {
@@ -303,9 +411,10 @@ export const runDeliverStation = async (
         checks: evidence
           .filter((entry) => entry.kind === 'check')
           .map(({ name, commit }) => ({ command: name, commit })),
-        audit: await auditOf(job, workspace, evidence),
-        stations: stationRowsOf(job),
-        agentRuns: agentRunsOf(job),
+        audit,
+        stations,
+        agentRuns,
+        compact: hasLinkedIssue,
       },
       template,
     ),
@@ -382,6 +491,19 @@ export const runDeliverStation = async (
     } catch (error) {
       await rollbackMemory();
       throw error;
+    }
+    if (hasLinkedIssue) {
+      labelWarnings.push(
+        ...(await postRunRecordComments(job, workspace, {
+          issueNumber: order.issueNumber!,
+          prNumber: published?.number,
+          prUrl: published?.url,
+          stations,
+          agentRuns,
+          report,
+          audit,
+        })),
+      );
     }
     labelWarnings.push(...(await syncIssueStatusLabels(job, 'delivered')));
     labelWarnings.push(...(await releaseDeliveryLock(job)));

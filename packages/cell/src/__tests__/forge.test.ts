@@ -288,6 +288,42 @@ describe.each(FORGES)('$binary forge', (forge) => {
       ].map((marker) => body.indexOf(marker));
       expect(order).toEqual([...order].sort((a, b) => a - b));
     });
+
+    it('renders compact delivery body with a single Run footer and no details blocks', async () => {
+      const { fake, port, pr } = setup(forge);
+
+      await port.publishPr({
+        ...pr,
+        body: delivery({
+          compact: true,
+          checks: [{ command: 'make test', commit: 'abcdef1234567' }],
+          audit: { commit: 'abcdef1234567', output: 'ok' },
+          stations: [{ stationId: 'build', status: 'passed', attemptsUsed: 1 }],
+          agentRuns: [
+            {
+              stationId: 'build',
+              attempt: 1,
+              status: 'completed',
+              runner: 'claude',
+              model: 'sonnet',
+              durationMs: 90_000,
+              session: { id: 'sess_1' },
+              costUsd: 0.35,
+              usage: null,
+            },
+          ],
+        }),
+      });
+
+      const body = fake.read().prs[0]!.body;
+      expect(headingsOf(body)).toEqual([
+        '## Summary',
+        '## Changes',
+        '## Verification',
+      ]);
+      expect(body).toContain('Run: 1 step | 1m 30s | $0.35');
+      expect(body).not.toContain('<details>');
+    });
   });
 
   describe('human edits', () => {

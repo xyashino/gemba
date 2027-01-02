@@ -7,7 +7,7 @@ import { createNodeFs } from '@repo/os-kit/fs/node-fs';
 import type { ProcessPort } from '@repo/os-kit/ports/process.port';
 import { redactSecrets } from '@repo/line/secrets';
 import { blocksBody } from '#domain/description.ts';
-import { WIP_TITLE } from '#domain/pr-body.ts';
+import { BODY_LIMITS, WIP_TITLE } from '#domain/pr-body.ts';
 import { ForgeError } from '#ports/forge.port.ts';
 import type { ForgePort } from '#ports/forge.port.ts';
 import type { GitPort } from '#ports/git.port.ts';
@@ -18,10 +18,6 @@ const ANDON_LABEL = {
   name: 'genba:andon',
   color: 'D93F0B',
   description: 'Genba escalation waiting for a human',
-};
-const BODY_LIMITS: Record<ForgeProvider, number> = {
-  github: 65_536,
-  gitlab: 131_000,
 };
 
 export type ForgeRouterDeps = {

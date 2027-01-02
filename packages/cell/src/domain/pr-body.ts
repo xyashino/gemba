@@ -1,6 +1,11 @@
-import type { IncidentReason } from '@repo/contracts/enums';
+import type { ForgeProvider, IncidentReason } from '@repo/contracts/enums';
 import type { JobSession, JobTokenUsage } from '@repo/contracts/jobs.contract';
-import { bodyOf, insertable } from './description.ts';
+import {
+  blocksBody,
+  bodyOf,
+  collapsibleText,
+  insertable,
+} from './description.ts';
 import type { Body, Section } from './description.ts';
 import {
   agentRunsSection,
@@ -10,6 +15,7 @@ import {
   frontmatterValue,
   present,
   resumeText,
+  runSummaryLine,
   sectionAfter,
   stationsTable,
   verificationOf,
@@ -27,6 +33,11 @@ const REASON_TEXT: Record<IncidentReason, string> = {
 
 const FALLBACK_TYPE = 'chore(genba)';
 export const WIP_TITLE = /^chore\(genba\): WIP /;
+export const BODY_LIMITS: Record<ForgeProvider, number> = {
+  github: 65_536,
+  gitlab: 131_000,
+};
+const TRUNCATED_PROMPT = '_Truncated to fit the forge limit._';
 const NONE = '_none_';
 const WHITESPACE_RUN = /(\s+)/;
 // oxlint-disable-next-line no-control-regex
@@ -82,6 +93,11 @@ export type AgentRunRow = {
   usage: JobTokenUsage | null;
 };
 
+export type PromptEntry = {
+  stationId: string;
+  text: string;
+};
+
 export type DeliveryFacts = {
   title: string;
   objective: string;
@@ -94,6 +110,18 @@ export type DeliveryFacts = {
   audit: AuditRun | null;
   stations: StationRow[];
   agentRuns?: AgentRunRow[];
+  compact?: boolean;
+};
+
+export type RunRecordFacts = {
+  lineName: string;
+  prNumber?: number | null;
+  prUrl?: string | null;
+  stations: readonly StationRow[];
+  agentRuns: readonly AgentRunRow[];
+  prompts: readonly PromptEntry[];
+  report: string;
+  audit: AuditRun | null;
 };
 
 export type CompletedStation = {
@@ -132,6 +160,64 @@ const scrubPlain = (text: string, repoRoot: string): string =>
       .replace(LOCAL_PATH, '[local path]')
       .replace(USER_HOST, '[user@host]'),
   );
+
+const byteSize = (text: string): number =>
+  new TextEncoder().encode(text).length;
+
+const withFooterLine = (body: Body, footer: string): Body => {
+  if (footer === '') return body;
+  const suffix = `\n\n${footer}`;
+  return {
+    full: `${body.full}${suffix}`,
+    fit: (budget) =>
+      `${body.fit(Math.max(0, budget - byteSize(suffix)))}${suffix}`,
+  };
+};
+
+const promptBlockOf = (prompt: PromptEntry, limit: number): string => {
+  const open = `<details>\n<summary>Prompt: \`${prompt.stationId}\`</summary>\n\n`;
+  const close = '\n\n</details>';
+  const cleaned = collapsibleText(stripCellPaths(prompt.text.trim()));
+  const full = `${open}${cleaned}${close}`;
+  if (byteSize(full) <= limit) return full;
+  const suffix = `\n\n${TRUNCATED_PROMPT}`;
+  const available = Math.max(
+    0,
+    limit - byteSize(open) - byteSize(close) - byteSize(suffix),
+  );
+  let slice = cleaned;
+  if (byteSize(slice) > available) {
+    let low = 0;
+    let high = slice.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (byteSize(slice.slice(0, mid)) <= available) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    slice = slice.slice(0, low).trimEnd();
+  }
+  const inner = slice === '' ? TRUNCATED_PROMPT : `${slice}${suffix}`;
+  return `${open}${inner}${close}`;
+};
+
+const packBlocks = (blocks: readonly string[], limit: number): string[] => {
+  const chunks: string[] = [];
+  let current = '';
+  for (const block of blocks) {
+    const candidate = current === '' ? block : `${current}\n\n${block}`;
+    if (byteSize(candidate) <= limit) {
+      current = candidate;
+    } else {
+      if (current !== '') chunks.push(current);
+      current = block;
+    }
+  }
+  if (current !== '') chunks.push(current);
+  return chunks;
+};
 
 const subSectionAfter = (text: string, heading: RegExp): string => {
   const start = heading.exec(text);
@@ -216,6 +302,8 @@ export const deliverySections = (
   facts: DeliveryFacts,
   template: string = DEFAULT_PR_TEMPLATE,
 ): Body => {
+  const compact = facts.compact === true;
+  const runs = facts.agentRuns ?? [];
   const fields: Field[] = [
     {
       name: 'summary',
@@ -235,34 +323,117 @@ export const deliverySections = (
     { name: 'verification', text: verificationOf(facts) },
     {
       name: 'audit_output',
-      text: insertable(facts.audit?.output?.trim() ?? ''),
+      text: compact ? '' : insertable(facts.audit?.output?.trim() ?? ''),
       shrink: 3,
     },
     {
       name: 'work_order',
-      text: insertable(`# ${facts.title}\n\n${facts.objective}`),
+      text: compact ? '' : insertable(`# ${facts.title}\n\n${facts.objective}`),
       shrink: 1,
     },
     {
       name: 'builder_report',
-      text: insertable(stripCellPaths(facts.report.trim())),
+      text: compact ? '' : insertable(stripCellPaths(facts.report.trim())),
       shrink: 2,
     },
     {
       name: 'stations',
-      text: facts.stations.length === 0 ? '' : stationsTable(facts.stations),
+      text:
+        compact || facts.stations.length === 0
+          ? ''
+          : stationsTable(facts.stations),
       shrink: 4,
     },
     {
       name: 'agent_runs',
-      text:
-        (facts.agentRuns?.length ?? 0) === 0
-          ? ''
-          : agentRunsSection(facts.agentRuns ?? []),
+      text: compact || runs.length === 0 ? '' : agentRunsSection(runs),
       shrink: 2,
     },
   ];
-  return bodyOf(fields, templateLayout(template));
+  const body = bodyOf(fields, templateLayout(template));
+  return compact
+    ? withFooterLine(body, runSummaryLine(facts.stations, runs))
+    : body;
+};
+
+export const runRecordComments = (
+  facts: RunRecordFacts,
+  limit: number = BODY_LIMITS.github,
+): string[] => {
+  const summaryFooter = runSummaryLine(facts.stations, facts.agentRuns);
+  const metaLines = [`- Line: \`${facts.lineName}\``];
+  if (facts.prNumber !== null && facts.prNumber !== undefined) {
+    metaLines.push(
+      facts.prUrl
+        ? `- PR: [#${facts.prNumber}](${facts.prUrl})`
+        : `- PR: #${facts.prNumber}`,
+    );
+  }
+  if (summaryFooter !== '') {
+    metaLines.push(`- ${summaryFooter}`);
+  }
+  const reportText = facts.report.trim();
+  const auditText = facts.audit?.output?.trim() ?? '';
+  const summarySections: Section[] = [
+    { heading: 'Genba run record', text: metaLines.join('\n') },
+    ...present(
+      facts.stations.length === 0
+        ? null
+        : {
+            heading: 'Stations',
+            text: stationsTable(facts.stations),
+            shrink: 4,
+          },
+    ),
+    ...present(
+      facts.agentRuns.length === 0
+        ? null
+        : {
+            heading: 'Agent runs',
+            text: agentRunsSection(facts.agentRuns),
+            shrink: 3,
+          },
+    ),
+    ...present(
+      reportText === ''
+        ? null
+        : {
+            heading: 'Builder report',
+            details: 'Builder report',
+            text: collapsibleText(stripCellPaths(reportText)),
+            shrink: 2,
+          },
+    ),
+    ...present(
+      auditText === ''
+        ? null
+        : {
+            heading: 'Audit output',
+            details: 'Audit output',
+            text: collapsibleText(stripCellPaths(auditText)),
+            shrink: 1,
+          },
+    ),
+  ];
+  const promptBlocks = facts.prompts
+    .filter((prompt) => prompt.text.trim() !== '')
+    .map((prompt) => promptBlockOf(prompt, limit));
+  const summaryBody = blocksBody(summarySections);
+  const combined = [summaryBody.full, ...promptBlocks].join('\n\n');
+  if (byteSize(combined) <= limit) return [combined];
+  const firstComment = summaryBody.fit(limit);
+  if (promptBlocks.length === 0) return [firstComment];
+  const header = `## Genba run record (prompts)\n\n- Line: \`${facts.lineName}\``;
+  const promptLimit = Math.max(0, limit - byteSize(header) - 2);
+  const fittedPrompts = facts.prompts
+    .filter((prompt) => prompt.text.trim() !== '')
+    .map((prompt) => promptBlockOf(prompt, promptLimit));
+  return [
+    firstComment,
+    ...packBlocks(fittedPrompts, promptLimit).map(
+      (chunk) => `${header}\n\n${chunk}`,
+    ),
+  ];
 };
 
 export const escalationSections = (facts: EscalationFacts): Section[] => {

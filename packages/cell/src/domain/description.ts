@@ -5,6 +5,8 @@ const HEADING_LINE = /^([\s>*+\-\d.)]*)(#{1,6}(?=\s|$))/;
 const FENCE_LINE = /^([\s>*+\-\d.)]*)(`{3,}|~{3,})/;
 const UNDERLINE_LINE = /^([\s>]*)(=+|-+)\s*$/;
 const HTML_TAG = /<(\/?(?:details|summary|h[1-6])\b|!--)/gi;
+const ATX_HEADING = /^(\s*)(#{1,6})(\s+.*|\s*)$/;
+const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})/;
 
 export type Part = {
   text: string;
@@ -82,6 +84,32 @@ export const insertable = (text: string): string =>
         .replace(UNDERLINE_LINE, '$1\\$2'),
     )
     .join('\n');
+
+export const collapsibleText = (text: string): string => {
+  let fence: string | null = null;
+  return text
+    .replace(HTML_TAG, '&lt;$1')
+    .split('\n')
+    .map((line) => {
+      const fenceMatch = FENCE_OPEN.exec(line);
+      if (fenceMatch !== null) {
+        const marker = fenceMatch[2]!;
+        if (fence === null) {
+          fence = marker;
+        } else if (marker[0] === fence[0] && marker.length >= fence.length) {
+          fence = null;
+        }
+        return line;
+      }
+      if (fence !== null) return line;
+      const heading = ATX_HEADING.exec(line);
+      if (heading === null) return line;
+      const [, indent = '', hashes = '', rest = ''] = heading;
+      const level = Math.min(6, hashes.length + 3);
+      return `${indent}${'#'.repeat(level)}${rest}`;
+    })
+    .join('\n');
+};
 
 export const bodyOf = <T extends Part>(
   parts: readonly T[],
