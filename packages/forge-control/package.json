@@ -1,0 +1,29 @@
+{
+  "name": "@repo/forge-control",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings",
+    "test": "bun --bun vitest run"
+  },
+  "dependencies": {
+    "@repo/fleet": "workspace:*",
+    "@repo/forge": "workspace:*",
+    "@repo/line": "workspace:*",
+    "@repo/os-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/oxlint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

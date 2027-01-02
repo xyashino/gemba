@@ -204,6 +204,25 @@
         "vitest": "catalog:",
       },
     },
+    "packages/forge-control": {
+      "name": "@repo/forge-control",
+      "version": "0.0.0",
+      "dependencies": {
+        "@repo/fleet": "workspace:*",
+        "@repo/forge": "workspace:*",
+        "@repo/line": "workspace:*",
+        "@repo/os-kit": "workspace:*",
+      },
+      "devDependencies": {
+        "@repo/oxlint-config": "workspace:*",
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "oxlint": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/line": {
       "name": "@repo/line",
       "version": "0.0.0",
@@ -415,6 +434,8 @@
     "@repo/fleet": ["@repo/fleet@workspace:packages/fleet"],
 
     "@repo/forge": ["@repo/forge@workspace:packages/forge"],
+
+    "@repo/forge-control": ["@repo/forge-control@workspace:packages/forge-control"],
 
     "@repo/gemba-core": ["@repo/gemba-core@workspace:apps/gemba-core"],
 
