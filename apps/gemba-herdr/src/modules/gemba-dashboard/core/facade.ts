@@ -11,6 +11,7 @@ import type {
   HistoryFilter,
   IncidentItem,
   MachineId,
+  MachinePickerState,
   MachineSession,
   MergeMethod,
   OrderItem,
@@ -28,6 +29,12 @@ import {
 } from './actions/machine-actions.ts';
 import type { CliActionOptions } from './actions/order-actions.ts';
 import { pullRepo, runCliAction } from './actions/order-actions.ts';
+import {
+  closeMachinePicker,
+  openMachinePicker,
+  promoteToMachine,
+  unlockFailedPromotion,
+} from './actions/promote.ts';
 import {
   cancelPreviewMerge,
   closePrPreview,
@@ -48,6 +55,7 @@ import {
   allOrders,
   localMachine,
   onlineCount,
+  orderedMachines,
   projectMachineToState,
   vpsMachines,
   type DashboardStore,
@@ -71,6 +79,7 @@ export type DashboardFacade = {
   readonly target: () => DashboardTarget;
   localMachine: () => MachineSession | null;
   vpsMachines: () => MachineSession[];
+  allMachines: () => MachineSession[];
   allOrders: () => OrderItem[];
   allIncidents: () => IncidentItem[];
   onlineCount: () => number;
@@ -111,6 +120,19 @@ export type DashboardFacade = {
   pullRepo: (notify: () => void) => Promise<void>;
   openUrl: (url: string) => void;
   selectTab: (tab: DashboardTab) => void;
+  selectMachineFilter: (filter: MachineId | 'all') => void;
+  selectRepoFilter: (filter: string | 'all') => void;
+  openMachinePicker: (
+    request: MachinePickerState['request'],
+    notify: () => void,
+  ) => Promise<void>;
+  closeMachinePicker: () => void;
+  promoteToMachine: (
+    request: MachinePickerState['request'],
+    machineId: MachineId,
+    notify: () => void,
+  ) => Promise<void>;
+  unlockFailedPromotion: (notify: () => void) => Promise<void>;
   selectFilter: (filter: StatusFilter) => void;
   selectActivityFilter: (filter: ActivityFilter) => void;
   selectPage: (page: number) => void;
@@ -181,6 +203,7 @@ export const createDashboardFacade = (
     target: currentTarget,
     localMachine: () => localMachine(store.state),
     vpsMachines: () => vpsMachines(store.state),
+    allMachines: () => orderedMachines(store.state),
     allOrders: () => allOrders(store.state),
     allIncidents: () => allIncidents(store.state),
     onlineCount: () => onlineCount(store.state),
@@ -282,6 +305,29 @@ export const createDashboardFacade = (
       store.state.tab = tab;
       store.state.confirmKey = null;
     },
+    selectMachineFilter: (filter) => {
+      store.state.selectedMachineFilter = filter;
+      store.state.selectedSlug = null;
+    },
+    selectRepoFilter: (filter) => {
+      store.state.selectedRepoFilter = filter;
+      store.state.selectedSlug = null;
+    },
+    openMachinePicker: (request, notify) =>
+      openMachinePicker(store, repo, request, notify),
+    closeMachinePicker: () => closeMachinePicker(store),
+    promoteToMachine: (request, machineId, notify) =>
+      promoteToMachine(
+        store,
+        repo,
+        opts.client,
+        connection.refreshMachine,
+        request,
+        machineId,
+        notify,
+      ),
+    unlockFailedPromotion: (notify) =>
+      unlockFailedPromotion(store, repo, notify),
     selectFilter: (filter) => {
       store.state.filter = filter;
       store.state.page = 0;

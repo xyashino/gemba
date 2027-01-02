@@ -13,11 +13,16 @@ export const renderTabs = (
   p: Palette,
 ): ElementBuilder => {
   const { state } = facade;
+  const knownHosts = facade
+    .allMachines()
+    .map((m) => m.host)
+    .filter((h): h is string => typeof h === 'string' && h.length > 0);
   const { activeCount, history } = buildBoardColumns({
     inboxIssues: state.inbox?.issues,
     localOrders: facade.allOrders(),
     openPrs: state.openPrs,
     currentHost: state.currentHost,
+    knownHosts: knownHosts.length > 0 ? knownHosts : undefined,
   });
   const awaitingCount = awaitingInboxIssues(state.inbox?.issues).length;
   const incCount = facade.allIncidents().length;

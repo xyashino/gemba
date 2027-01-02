@@ -52,6 +52,12 @@ export const renderKanbanCard = (
   const hostBadge = renderHostBadge(orderHost, p, {
     claimedByOther: isForeignHost,
   });
+  const machineRepoLabel =
+    !isExternalPr && (order.machineLabel || order.projectName)
+      ? [order.machineLabel ?? order.machineId, order.projectName]
+          .filter(Boolean)
+          .join(' / ')
+      : null;
   const cardHeading =
     isExternalPr && order.prNumber ? `PR #${order.prNumber}` : order.slug;
   return v_flex()
@@ -200,6 +206,20 @@ export const renderKanbanCard = (
               .text_size(9.5)
               .text_color(p.muted)
               .child(order.mergeable ?? ''),
+          ),
+        )
+        .when(Boolean(machineRepoLabel), (el) =>
+          el.child(
+            div()
+              .id(`card-machine-repo-${order.slug}`)
+              .px(5)
+              .py(1)
+              .border_1()
+              .border_color(p.border)
+              .bg(p.inset)
+              .text_size(9.5)
+              .text_color(p.kin)
+              .child(machineRepoLabel ?? ''),
           ),
         )
         .when(hostBadge !== null, (el) => el.child(hostBadge!))

@@ -21,6 +21,10 @@ export const createDashboardStore = (): DashboardStore => ({
     machines: {},
     selectedTarget: null,
     targetPickerOpen: false,
+    selectedMachineFilter: 'all',
+    selectedRepoFilter: 'all',
+    machinePicker: null,
+    promotionError: null,
     tab: 'overall',
     filter: 'all',
     historyFilter: 'all',
@@ -116,10 +120,21 @@ export const orderedMachines = (state: DashboardState): MachineSession[] =>
 export const allOrders = (state: DashboardState): OrderItem[] => {
   const orders: OrderItem[] = [];
   for (const session of orderedMachines(state)) {
+    const projectById = new Map(
+      session.projects.map((project) => [project.id, project]),
+    );
     for (const order of session.orders) {
-      orders.push(
-        order.host ? order : { ...order, host: session.host ?? session.id },
-      );
+      const matchedProject = order.projectId
+        ? projectById.get(order.projectId)
+        : undefined;
+      orders.push({
+        ...order,
+        host: order.host ?? session.host ?? session.id,
+        machineId: order.machineId ?? session.id,
+        machineLabel: order.machineLabel ?? session.label,
+        projectName:
+          order.projectName ?? matchedProject?.name ?? order.projectId ?? null,
+      });
     }
   }
   return orders;

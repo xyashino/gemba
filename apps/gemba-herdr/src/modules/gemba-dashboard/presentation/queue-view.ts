@@ -6,9 +6,15 @@ import type { HerdrSpace } from 'herdr';
 import { KANBAN_COLUMNS } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
 import type { DashboardFacade } from '../core/facade.ts';
-import { awaitingInboxIssues, buildBoardColumns } from '../domain/board.ts';
+import {
+  availableRepoFilters,
+  awaitingInboxIssues,
+  buildBoardColumns,
+  filterBoardOrders,
+} from '../domain/board.ts';
 import { isImportableInboxIssue } from '../domain/format.ts';
 import type { OrderItem } from '../domain/models.ts';
+import { button } from './primitives.ts';
 import { renderAwaitingColumn } from './queue/awaiting-column.ts';
 import { renderSelectedInboxDetail } from './queue/inbox-detail.ts';
 import { renderKanbanColumn } from './queue/kanban-column.ts';
@@ -31,14 +37,30 @@ export const renderQueue = (
   onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
-  const { machine } = facade.target();
-  const orders = state.queue?.orders ?? [];
-  const cells = state.queue?.cells ?? [];
+  const machines = facade.allMachines();
+  const mergedOrders = facade.allOrders();
+  const repoFilters = availableRepoFilters(mergedOrders, machines);
+  const filteredOrders = filterBoardOrders(
+    mergedOrders,
+    state.selectedMachineFilter,
+    state.selectedRepoFilter,
+  );
+  const visibleMachines =
+    state.selectedMachineFilter === 'all'
+      ? machines
+      : machines.filter((m) => m.id === state.selectedMachineFilter);
+  const cells = visibleMachines.flatMap((m) =>
+    m.cells.map((cell) => ({ ...cell, machineName: m.name })),
+  );
+  const knownHosts = machines
+    .map((m) => m.host)
+    .filter((h): h is string => typeof h === 'string' && h.length > 0);
   const { columns } = buildBoardColumns({
     inboxIssues: state.inbox?.issues,
-    localOrders: orders,
+    localOrders: filteredOrders,
     openPrs: state.openPrs,
     currentHost: state.currentHost,
+    knownHosts: knownHosts.length > 0 ? knownHosts : undefined,
   });
   const allBoardItems = KANBAN_COLUMNS.flatMap((col) => columns[col.id]);
   const awaitingIssues = awaitingInboxIssues(state.inbox?.issues);
@@ -61,6 +83,81 @@ export const renderQueue = (
     .px(20)
     .py(16)
     .gap(12)
+    .child(
+      h_flex()
+        .id('queue-filter-bar')
+        .gap(8)
+        .items_center()
+        .flex_wrap()
+        .child(
+          h_flex()
+            .id('queue-machine-filters')
+            .gap(4)
+            .items_center()
+            .flex_wrap()
+            .child(
+              button(
+                'filter-machine-all',
+                'All',
+                p,
+                (_e, cx) => {
+                  facade.selectMachineFilter('all');
+                  cx.notify();
+                },
+                { active: state.selectedMachineFilter === 'all' },
+              ),
+            )
+            .children(
+              machines.map((m) =>
+                button(
+                  `filter-machine-${m.id}`,
+                  m.label,
+                  p,
+                  (_e, cx) => {
+                    facade.selectMachineFilter(m.id);
+                    cx.notify();
+                  },
+                  { active: state.selectedMachineFilter === m.id },
+                ),
+              ),
+            ),
+        )
+        .when(repoFilters.length > 0, (row) =>
+          row.child(div().w(1).h(14).bg(p.border)).child(
+            h_flex()
+              .id('queue-repo-filters')
+              .gap(4)
+              .items_center()
+              .flex_wrap()
+              .child(
+                button(
+                  'filter-repo-all',
+                  'All repos',
+                  p,
+                  (_e, cx) => {
+                    facade.selectRepoFilter('all');
+                    cx.notify();
+                  },
+                  { active: state.selectedRepoFilter === 'all' },
+                ),
+              )
+              .children(
+                repoFilters.map((repo) =>
+                  button(
+                    `filter-repo-${repo}`,
+                    repo,
+                    p,
+                    (_e, cx) => {
+                      facade.selectRepoFilter(repo);
+                      cx.notify();
+                    },
+                    { active: state.selectedRepoFilter === repo },
+                  ),
+                ),
+              ),
+          ),
+        ),
+    )
     .when(cells.length > 0, (el) =>
       el.child(
         h_flex()
@@ -68,9 +165,9 @@ export const renderQueue = (
           .flex_wrap()
           .children(
             cells.map((cell) => {
-              const space = spaceForCell(machine, cell.cellId);
+              const space = spaceForCell(cell.machineName, cell.cellId);
               return h_flex()
-                .id(`cell-${cell.cellId}`)
+                .id(`cell-${cell.machineName ?? 'local'}-${cell.cellId}`)
                 .px(10)
                 .py(5)
                 .gap(7)

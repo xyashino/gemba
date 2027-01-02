@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  availableRepoFilters,
   awaitingInboxIssues,
   buildBoardColumns,
+  filterBoardOrders,
   filterHistoryOrders,
   hasOpenPr,
   partitionOrdersForBoard,
   queuedAwaitingLabel,
 } from '../domain/board.ts';
-import type { InboxIssue, OpenPrItem, OrderItem } from '../domain/models.ts';
+import type {
+  InboxIssue,
+  MachineSession,
+  OpenPrItem,
+  OrderItem,
+} from '../domain/models.ts';
+import { createEmptyMachineSession } from '../domain/models.ts';
 
 const order = (
   slug: string,
@@ -321,5 +329,103 @@ describe('board domain', () => {
     expect(board.columns.delivered.map((o) => o.slug)).toEqual([
       'local-delivered',
     ]);
+  });
+
+  it('merges orders across connected machines, filters by machine and repo, and treats connected hosts as non-foreign', () => {
+    const localSession: MachineSession = {
+      ...createEmptyMachineSession({ machine: null, cwd: '/repo' }),
+      host: 'host-local',
+      projects: [
+        {
+          id: 'p-local',
+          name: 'gemba',
+          adapter: 'git-forge',
+          rootPath: '/repo',
+          maxCells: 1,
+        },
+      ],
+    };
+    const vpsSession: MachineSession = {
+      ...createEmptyMachineSession({ machine: 'vps-1', cwd: '/srv/app' }),
+      host: 'host-vps-1',
+      projects: [
+        {
+          id: 'p-vps',
+          name: 'billing',
+          adapter: 'git-forge',
+          rootPath: '/srv/app',
+          maxCells: 2,
+        },
+      ],
+    };
+    const orders: OrderItem[] = [
+      order('local-order', 'running', {
+        issueNumber: 101,
+        host: 'host-local',
+        machineId: 'local',
+        machineLabel: 'This computer',
+        projectId: 'p-local',
+        projectName: 'gemba',
+      }),
+      order('vps-order', 'queued', {
+        issueNumber: 202,
+        host: 'host-vps-1',
+        machineId: 'vps-1',
+        machineLabel: 'vps-1',
+        projectId: 'p-vps',
+        projectName: 'billing',
+      }),
+    ];
+    const inboxIssues: InboxIssue[] = [
+      {
+        issueNumber: 101,
+        issueUrl: null,
+        slug: 'local-order',
+        state: 'known',
+        status: 'running',
+        host: 'host-local',
+      },
+      {
+        issueNumber: 202,
+        issueUrl: null,
+        slug: 'vps-order',
+        state: 'known',
+        status: 'queued',
+        host: 'host-vps-1',
+      },
+    ];
+
+    expect(availableRepoFilters(orders, [localSession, vpsSession])).toEqual([
+      'billing',
+      'gemba',
+    ]);
+    expect(
+      filterBoardOrders(orders, 'vps-1', 'all').map((o) => o.slug),
+    ).toEqual(['vps-order']);
+    expect(
+      filterBoardOrders(orders, 'all', 'gemba').map((o) => o.slug),
+    ).toEqual(['local-order']);
+    expect(filterBoardOrders(orders, 'local', 'billing')).toEqual([]);
+
+    const board = buildBoardColumns({
+      inboxIssues,
+      localOrders: orders,
+      openPrs: [],
+      currentHost: 'host-local',
+      knownHosts: ['host-local', 'host-vps-1'],
+    });
+    expect(board.columns.queued[0]).toMatchObject({
+      slug: 'vps-order',
+      machineId: 'vps-1',
+      machineLabel: 'vps-1',
+      projectName: 'billing',
+      isForeignIssue: false,
+    });
+    expect(board.columns.running[0]).toMatchObject({
+      slug: 'local-order',
+      machineId: 'local',
+      projectName: 'gemba',
+      isForeignIssue: false,
+    });
   });
 });

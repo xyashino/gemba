@@ -36,6 +36,24 @@ const normalizeProjects = (parsed: unknown): ProjectSummary[] => {
     ) {
       continue;
     }
+    const configJson =
+      raw.configJson &&
+      typeof raw.configJson === 'object' &&
+      !Array.isArray(raw.configJson)
+        ? (raw.configJson as Record<string, unknown>)
+        : null;
+    const remoteUrl =
+      typeof raw.remoteUrl === 'string' && raw.remoteUrl.trim().length > 0
+        ? raw.remoteUrl.trim()
+        : configJson &&
+            typeof configJson.remoteUrl === 'string' &&
+            configJson.remoteUrl.trim().length > 0
+          ? configJson.remoteUrl.trim()
+          : configJson &&
+              typeof configJson.gitRemote === 'string' &&
+              configJson.gitRemote.trim().length > 0
+            ? configJson.gitRemote.trim()
+            : null;
     projects.push({
       id: raw.id.trim(),
       name: raw.name.trim(),
@@ -50,6 +68,8 @@ const normalizeProjects = (parsed: unknown): ProjectSummary[] => {
         raw.maxCells >= 1
           ? Math.floor(raw.maxCells)
           : 1,
+      ...(remoteUrl !== null ? { remoteUrl } : {}),
+      ...(configJson !== null ? { configJson } : {}),
     });
   }
   return projects;

@@ -31,6 +31,8 @@ export type ProjectSummary = {
   adapter: string;
   rootPath: string;
   maxCells: number;
+  remoteUrl?: string | null;
+  configJson?: Record<string, unknown> | null;
 };
 
 export type DashboardTarget = {
@@ -69,6 +71,10 @@ export type OrderItem = {
   waitingOn?: WaitingOnInfo | null;
   planId?: string | null;
   host?: string | null;
+  machineId?: MachineId | null;
+  machineLabel?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
   body?: string;
   isExternalPr?: boolean;
   isForeignIssue?: boolean;
@@ -299,10 +305,34 @@ export type MachineSession = {
   generation: number;
 };
 
+export type MachinePickerRequest =
+  | { kind: 'issue'; issue: InboxIssue }
+  | { kind: 'plan'; planId: string; issues: readonly InboxIssue[] };
+
+export type MachinePickerState = {
+  request: MachinePickerRequest;
+  localRemoteUrl: string | null;
+  localRepoAvailable: boolean;
+  loading: boolean;
+};
+
+export type PromotionErrorState = {
+  message: string;
+  machineId: MachineId;
+  host: string;
+  lockRefs: string[];
+  request: MachinePickerRequest;
+  remoteUrl?: string | null;
+};
+
 export type DashboardState = {
   machines: Record<MachineId, MachineSession>;
   selectedTarget: DashboardTarget | null;
   targetPickerOpen: boolean;
+  selectedMachineFilter: MachineId | 'all';
+  selectedRepoFilter: string | 'all';
+  machinePicker: MachinePickerState | null;
+  promotionError: PromotionErrorState | null;
   tab: DashboardTab;
   filter: StatusFilter;
   historyFilter: HistoryFilter;
