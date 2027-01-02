@@ -151,6 +151,7 @@ export type StatsTotals = {
   failedJobs?: number;
   retries?: number;
   envErrorJobs?: number;
+  flakyChecks?: number;
   durationMs?: number;
   costUsd?: number;
   ordersByStatus?: Record<string, number>;
@@ -160,8 +161,42 @@ export type StatsTotals = {
   };
 };
 
+export type LineStats = {
+  line: string;
+  orders?: number;
+  jobs?: number;
+  passRate?: number | null;
+  retries?: number;
+  flakyChecks?: number;
+  durationMs?: number;
+  costUsd?: number;
+};
+
+export type RunnerModelStats = {
+  runner?: string | null;
+  model?: string | null;
+  jobs?: number;
+  failures?: number;
+  envErrorJobs?: number;
+  durationMs?: number;
+  costUsd?: number;
+};
+
+export type TopOrderStats = {
+  slug: string;
+  line?: string;
+  status?: string;
+  jobs?: number;
+  retries?: number;
+  durationMs?: number;
+  costUsd?: number;
+};
+
 export type StatsData = {
   totals?: StatsTotals;
+  byLine?: LineStats[];
+  byRunnerModel?: RunnerModelStats[];
+  topOrders?: TopOrderStats[];
 };
 
 export type CheckRow = {

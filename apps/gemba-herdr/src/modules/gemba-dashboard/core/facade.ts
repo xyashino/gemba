@@ -1,5 +1,6 @@
 import type { SharedMachineEntry } from '../../../shared/domain/gemba-machine.ts';
 import {
+  isConnectionLive,
   isConnectionLoading,
   transitionConnection,
 } from '../domain/connection-fsm.ts';
@@ -349,9 +350,20 @@ export const createDashboardFacade = (
       store.state.historyPage = page;
       store.state.selectedSlug = null;
     },
-    selectStatsRange: (range, notify) => {
+    selectStatsRange: async (range, notify) => {
       store.state.statsRange = range;
-      return connection.refresh(notify, { forceSnapshot: true });
+      const liveIds = orderedMachines(store.state)
+        .filter((session) => isConnectionLive(session.connection))
+        .map((session) => session.id);
+      if (liveIds.length === 0) {
+        await connection.refresh(notify, { forceSnapshot: true });
+        return;
+      }
+      await Promise.allSettled(
+        liveIds.map((machineId) =>
+          connection.refreshMachine(machineId, notify, { forceSnapshot: true }),
+        ),
+      );
     },
     toggleOrder: async (slug, notify) => {
       const next = store.state.selectedSlug === slug ? null : slug;
