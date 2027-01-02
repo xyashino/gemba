@@ -1,30 +1,27 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { DATA_DIR } from './runtime-paths.ts';
 
 export const CELLS_DIR = `${DATA_DIR}/cells`;
 export const RUNS_DIR = `${DATA_DIR}/runs`;
 export const RUN_SUMMARY_FILE = 'summary.md';
 const RUN_FAILURES_FILE = 'failures.log';
-const CELL_ID = /^cell_([1-9]\d*)$/;
+const CELL_ID = /^cell_[0-9a-f]{8}$/;
+const CELL_ID_BYTES = 4;
 const ONCE_ID = /^once-[0-9a-f]+$/;
 const PLAIN_ARG = /^[A-Za-z0-9_./:=-]+$/;
 const HASH_CHARS = 6;
 
-/** Cells are named by slot, so a replacement takes over the same name. */
-export const cellIdOf = (slot: number): string => `cell_${slot}`;
+export const newCellId = (): string =>
+  `cell_${randomBytes(CELL_ID_BYTES).toString('hex')}`;
 
-export const slotOf = (cellId: string): number | null => {
-  const slot = CELL_ID.exec(cellId)?.[1];
-  return slot === undefined ? null : Number(slot);
-};
+export const isManagedCellId = (name: string): boolean => CELL_ID.test(name);
 
-/** The temporary Cell of `run --once`: it has no slot, so the daemon leaves it alone. */
 export const onceIdOf = (suffix: string): string => `once-${suffix}`;
 
 export const isOnceCellId = (name: string): boolean => ONCE_ID.test(name);
 
 export const isCellId = (name: string): boolean =>
-  slotOf(name) !== null || isOnceCellId(name);
+  isManagedCellId(name) || isOnceCellId(name);
 
 export const cellDirOf = (cellId: string): string => `${CELLS_DIR}/${cellId}`;
 

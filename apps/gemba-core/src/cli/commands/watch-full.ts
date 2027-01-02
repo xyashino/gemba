@@ -21,7 +21,9 @@ export const runWatchFull = async (
   options: WatchFullOptions = {},
 ): Promise<number> => {
   if (filter.cell !== undefined && !isCellId(filter.cell)) {
-    throw new CliError(`--cell takes a name like cell_1, found ${filter.cell}`);
+    throw new CliError(
+      `--cell takes a name like cell_a1b2c3d4, found ${filter.cell}`,
+    );
   }
   const root =
     options.project !== undefined

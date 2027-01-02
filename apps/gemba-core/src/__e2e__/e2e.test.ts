@@ -279,8 +279,12 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         expect(kept.some((path) => path.endsWith(`/${file}`))).toBe(true);
       }
       expect(kept.filter((path) => /\.sh(\.|$)/.test(path))).toEqual([]);
+      const [cellDir] = readdirSync(join(repo, '.genba-local', 'cells')).filter(
+        (name) => /^cell_[0-9a-f]{8}$/.test(name),
+      );
+      expect(cellDir).toBeDefined();
       const timeline = readFileSync(
-        join(repo, '.genba-local', 'cells', 'cell_1', 'events.jsonl'),
+        join(repo, '.genba-local', 'cells', cellDir!, 'events.jsonl'),
         'utf8',
       );
       for (const action of [
@@ -978,7 +982,7 @@ describe('standalone genba on a fresh non-Bun repo', () => {
   );
 
   it(
-    'names cells by slot and removes what a stopped cell left',
+    'names cells with random ids and removes what a stopped cell left',
     () => {
       const cellsDir = join(repo, '.genba-local', 'cells');
       const names = (): string[] =>
@@ -991,12 +995,18 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         rmSync(join(cellsDir, name), { recursive: true });
       }
       genba('start', '2');
-      expect(names()).toEqual(['cell_1', 'cell_2']);
-      expect(readdirSync(cellsDir).sort()).toEqual(['cell_1', 'cell_2']);
+      const initial = names();
+      expect(initial).toHaveLength(2);
+      for (const id of initial) {
+        expect(id).toMatch(/^cell_[0-9a-f]{8}$/);
+      }
+      expect(readdirSync(cellsDir).sort()).toEqual(initial);
 
       genba('scale', '1');
-      expect(names()).toEqual(['cell_1']);
-      expect(readdirSync(cellsDir)).toEqual(['cell_1']);
+      const remaining = names();
+      expect(remaining).toHaveLength(1);
+      expect(initial).toContain(remaining[0]);
+      expect(readdirSync(cellsDir)).toEqual(remaining);
 
       genba('scale', '0');
       expect(readdirSync(cellsDir)).toEqual([]);
@@ -1109,11 +1119,15 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         }[]
       ).find((entry) => entry.summary.includes('GitHub token in PR body'));
       expect(incident).toMatchObject({ reason: 'env_error' });
+      const [cellDir] = readdirSync(join(repo, '.genba-local', 'cells')).filter(
+        (name) => /^cell_[0-9a-f]{8}$/.test(name),
+      );
+      expect(cellDir).toBeDefined();
       const recorded = [
         genba('order', 'leak-token', '--json'),
         genba('incident', '--json'),
         readFileSync(
-          join(repo, '.genba-local', 'cells', 'cell_1', 'events.jsonl'),
+          join(repo, '.genba-local', 'cells', cellDir!, 'events.jsonl'),
           'utf8',
         ),
       ];

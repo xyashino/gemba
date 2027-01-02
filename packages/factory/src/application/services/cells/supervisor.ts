@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { cellIdOf, slotOf } from '@repo/line/cells';
+import { newCellId } from '@repo/line/cells';
 import {
   CELLS_FILE,
   CELL_TOKEN_ENV,
@@ -79,6 +79,7 @@ type Entry = {
   pid: number;
   runner: RunnerProcess | null;
   startedAt: string;
+  seq: number;
   stopping: boolean;
 };
 
@@ -90,8 +91,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
   let exits: number[] = [];
   let crashLoop = false;
   let nextSpawnAt = 0;
-  // Cells that died on their own: their replacement keeps the log.
-  const crashed = new Set<string>();
+  let spawnSeq = 0;
   const { homes } = deps;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -190,24 +190,22 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
   };
 
   const freeCellId = (): string => {
-    let slot = 1;
-    while (cells.has(cellIdOf(slot))) slot += 1;
-    return cellIdOf(slot);
+    let cellId = newCellId();
+    while (cells.has(cellId)) cellId = newCellId();
+    return cellId;
   };
 
-  // Removes everything left by Cells above the target, alive or not.
-  const purge = async (above: number): Promise<void> => {
+  const purge = async (): Promise<void> => {
     for (const cellId of await homes.known()) {
-      if (slotOf(cellId)! <= above || cells.has(cellId)) continue;
+      if (cells.has(cellId)) continue;
       await homes.close(cellId);
-      crashed.delete(cellId);
     }
   };
 
   const spawnCell = async (): Promise<void> => {
     const cellId = freeCellId();
     try {
-      await homes.open(cellId, { crashed: crashed.has(cellId) });
+      await homes.open(cellId);
     } catch (error) {
       noteExit();
       throw new InvalidState(
@@ -232,9 +230,9 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       pid,
       runner: null,
       startedAt: nowOf(context),
+      seq: (spawnSeq += 1),
       stopping: false,
     });
-    crashed.delete(cellId);
     await homes.note(cellId, 'cell start', `pid ${pid}`);
     await persist();
     changed();
@@ -249,7 +247,6 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
         'cell crash',
         'its job goes back to the queue',
       );
-      crashed.add(entry.cellId);
       await release(entry.cellId, false);
       noteExit();
     }
@@ -265,17 +262,20 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
     }
   };
 
-  const sortedAsc = (list: Entry[]): Entry[] =>
-    [...list].sort((a, b) => slotOf(a.cellId)! - slotOf(b.cellId)!);
+  const byAgeAsc = (a: Entry, b: Entry): number =>
+    a.startedAt.localeCompare(b.startedAt) || a.seq - b.seq;
+
+  const sortedAsc = (list: Entry[]): Entry[] => [...list].sort(byAgeAsc);
 
   const sortedDesc = (list: Entry[]): Entry[] =>
-    [...list].sort((a, b) => slotOf(b.cellId)! - slotOf(a.cellId)!);
+    [...list].sort((a, b) => byAgeAsc(b, a));
 
-  // Stops excess idle cells first, then drains (or force-kills) excess running cells.
   const trim = async (force: boolean): Promise<void> => {
     if (force) {
       for (const entry of sortedDesc([...cells.values()])) {
-        if (slotOf(entry.cellId)! > desired) await stopCell(entry);
+        if (cells.size <= desired) break;
+        await stopCell(entry);
+        await homes.close(entry.cellId);
       }
       return;
     }
@@ -286,7 +286,6 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       if (cells.size <= desired && !entry.stopping) continue;
       await stopCell(entry);
       await homes.close(entry.cellId);
-      crashed.delete(entry.cellId);
     }
     const running = [...cells.values()].filter(
       (entry) => jobOf(entry.cellId) !== undefined,
@@ -317,7 +316,6 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
       if (!entry.stopping || jobOf(entry.cellId) !== undefined) continue;
       await stopCell(entry);
       await homes.close(entry.cellId);
-      crashed.delete(entry.cellId);
     }
   };
 
@@ -336,7 +334,6 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
           if (await recorded(saved.pid, saved.cellId)) {
             await killProcess(saved.pid);
           }
-          crashed.add(saved.cellId);
           // A pid that now runs something else was reused: leave it alone.
           const { runner } = saved;
           if (runner !== null) {
@@ -359,7 +356,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
         nextSpawnAt = 0;
         await bury();
         await trim(options.force ?? false);
-        await purge(count);
+        await purge();
         await fill();
       }),
     reconcile: () =>
@@ -408,7 +405,7 @@ export const createSupervisor = (deps: SupervisorDeps): Supervisor => {
         desired = 0;
         await bury();
         await trim(true);
-        await purge(0);
+        await purge();
       }),
   };
 };

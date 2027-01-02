@@ -264,9 +264,7 @@ export const runOrderOnce = async (
     await cliApi.orders.import({
       orders: [order],
     });
-    await factory.homes.open(cellId, {
-      crashed: false,
-    });
+    await factory.homes.open(cellId);
     for (const signal of STOP_SIGNALS) {
       offSignals.push(onSignalOf(deps, signal, interrupt));
     }
