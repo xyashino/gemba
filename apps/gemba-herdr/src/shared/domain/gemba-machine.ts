@@ -13,6 +13,7 @@ export type SharedMachineState =
 
 export type SharedMachineEntry = {
   name: string | null;
+  host?: string;
   target: string | null;
   via?: boolean;
   state: SharedMachineState;

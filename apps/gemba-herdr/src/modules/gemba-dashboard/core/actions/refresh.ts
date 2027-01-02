@@ -248,13 +248,13 @@ export const refreshDashboard = async (
       !parsed.unchanged && parsed.inbox !== null && parsed.inbox !== undefined;
     if (!parsed.unchanged) {
       store.state.version = parsed.version ?? null;
-      store.state.currentHost = parsed.host ?? null;
+      store.state.currentHost = parsed.host ?? store.state.currentHost;
       store.state.queue = parsed.queue;
-      store.state.inbox = parsed.inbox ?? null;
       if (snapshotHasInbox) {
+        store.state.inbox = parsed.inbox ?? null;
         store.state.lastInboxAt = Date.now();
+        pruneSelectedInboxIssue(store);
       }
-      pruneSelectedInboxIssue(store);
       store.state.incidents = parsed.incidents ?? [];
       store.state.stats = parsed.stats ?? null;
       store.state.activity = parsed.activity ?? [];
@@ -270,7 +270,7 @@ export const refreshDashboard = async (
     session.error = null;
     if (!parsed.unchanged) {
       session.version = parsed.version ?? null;
-      session.host = parsed.host ?? null;
+      session.host = parsed.host ?? session.host;
       session.projects = parsed.projects ?? session.projects;
       session.orders = parsed.queue.orders ?? [];
       session.cells = parsed.queue.cells ?? [];

@@ -1,16 +1,13 @@
 import { View, div, image } from 'gpui-kit';
 import type { ElementBuilder, FocusHandle, ViewContext } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { checking, exec, props, shared, spaces, theme, window } from 'herdr';
-import {
-  SHARED_MACHINES_KEY,
-  readSharedMachines,
-  type SharedMachineEntry,
-} from '../../../shared/domain/gemba-machine.ts';
+import { checking, exec, props, spaces, theme, window } from 'herdr';
+import type { SharedMachineEntry } from '../../../shared/domain/gemba-machine.ts';
 import {
   createTargetExecutor,
   openExternalUrl,
 } from '../../../shared/integration/herdr-exec.ts';
+import type { ExecFn } from '../../../shared/integration/herdr-exec.ts';
 import {
   DEFAULT_TIMEOUT_MS,
   FALLBACK_REFRESH_MS,
@@ -30,8 +27,12 @@ import {
   type MachineId,
   type OrderItem,
 } from '../domain/models.ts';
-import { discoverTargets, resolveLocalRepoCwd } from '../domain/targets.ts';
+import { resolveLocalRepoCwd } from '../domain/targets.ts';
 import { createGembaClient } from '../integration/gemba-client.ts';
+import {
+  listHcMachines,
+  toSharedMachineEntries,
+} from '../integration/hc-machines.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
 import { renderActivity } from './activity-view.ts';
 import { renderHeader } from './header.ts';
@@ -64,18 +65,16 @@ const resolvePoolTargets = (
   machines: readonly SharedMachineEntry[],
 ): DashboardTarget[] => {
   const byId = new Map<MachineId, DashboardTarget>();
-  for (const item of discoverTargets(spaces())) {
-    const id = machineIdOf(item.machine);
-    if (!byId.has(id)) {
-      byId.set(id, { machine: item.machine, cwd: item.cwd });
-    }
-  }
+  byId.set(LOCAL_MACHINE_ID, {
+    machine: null,
+    cwd: defaultTarget.machine === null ? defaultTarget.cwd : null,
+  });
   const defaultId = machineIdOf(defaultTarget.machine);
   if (!byId.has(defaultId)) {
     byId.set(defaultId, defaultTarget);
   }
   for (const machine of machines) {
-    if (!machine.hasGemba) continue;
+    if (!machine.name) continue;
     const id = machineIdOf(machine.name);
     if (!byId.has(id)) {
       byId.set(id, { machine: machine.name, cwd: null });
@@ -86,6 +85,8 @@ const resolvePoolTargets = (
 
 export default class GembaDashboard extends View {
   private readonly facade: DashboardFacade;
+  private readonly localExec: ExecFn;
+  private hcMachines: SharedMachineEntry[] = [];
   private previewFocus: FocusHandle | null = null;
   private lastRefreshAt = 0;
   private hiddenSinceAt: number | null = null;
@@ -95,7 +96,7 @@ export default class GembaDashboard extends View {
     const store = createDashboardStore();
     const resolveTarget = (): DashboardTarget =>
       store.state.selectedTarget ?? resolveDefaultTarget();
-    const getMachines = () => readSharedMachines(shared(SHARED_MACHINES_KEY));
+    const getMachines = () => this.hcMachines;
     const client = createGembaClient({ execLocal: exec, getMachines });
     const resolveLocalCwd = () =>
       resolveLocalRepoCwd(
@@ -110,6 +111,7 @@ export default class GembaDashboard extends View {
       }),
       DEFAULT_TIMEOUT_MS,
     );
+    this.localExec = localExec;
     const execTarget = createTargetExecutor(() => {
       const target = resolveTarget();
       if (target.machine === null) {
@@ -145,14 +147,25 @@ export default class GembaDashboard extends View {
     });
   }
 
+  private async syncHcPool(notify: () => void): Promise<void> {
+    const result = await listHcMachines(this.localExec);
+    if (result.ok) {
+      this.hcMachines = toSharedMachineEntries(result.machines);
+    } else if (!this.facade.state.error) {
+      this.facade.state.notice = `hc machine ls failed: ${result.error}`;
+      this.facade.state.noticeUrl = null;
+    }
+    const poolTargets = resolvePoolTargets(
+      this.facade.target(),
+      this.hcMachines,
+    );
+    await this.facade.syncPool(poolTargets, notify);
+  }
+
   init(_props: unknown, cx: ViewContext): void {
     if (checking()) return;
     this.lastRefreshAt = Date.now();
-    const initialTargets = resolvePoolTargets(
-      this.facade.target(),
-      readSharedMachines(shared(SHARED_MACHINES_KEY)),
-    );
-    runAsync(cx, (notify) => this.facade.syncPool(initialTargets, notify));
+    runAsync(cx, (notify) => this.syncHcPool(notify));
     cx.timer.every(REFRESH_MS, (timerCx) => {
       const visible = window()?.visible !== false;
       if (!visible) {
@@ -187,14 +200,10 @@ export default class GembaDashboard extends View {
       if (this.facade.pendingRefresh || dueByTimer) {
         this.lastRefreshAt = Date.now();
         const forceSnapshot = this.facade.pendingRefresh;
-        const poolTargets = resolvePoolTargets(
-          this.facade.target(),
-          readSharedMachines(shared(SHARED_MACHINES_KEY)),
-        );
         runAsync(timerCx, async (notify) => {
           await this.facade.refresh(notify, { forceSnapshot });
           if (dueByTimer) {
-            await this.facade.syncPool(poolTargets, notify);
+            await this.syncHcPool(notify);
           }
         });
       }
