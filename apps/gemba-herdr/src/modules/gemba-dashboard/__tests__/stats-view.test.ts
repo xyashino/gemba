@@ -145,6 +145,7 @@ const createTestFacade = (sessions: MachineSession[]) => {
     scaleMachineCells: async () => {},
     stopMachine: async () => {},
     startMachine: async () => {},
+    updateMachine: async () => {},
     pause: async () => {},
     resume: async () => {},
     selectTarget: async () => {},

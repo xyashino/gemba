@@ -89,6 +89,17 @@ type MachineRuntime = {
 
 const defaultGetMachines = (): readonly SharedMachineEntry[] => [];
 
+const seedSessionHost = (
+  session: MachineSession,
+  machines: readonly SharedMachineEntry[],
+): void => {
+  if (session.host !== null || !session.name) return;
+  const entry = machines.find((m) => m.name === session.name);
+  if (entry?.host) {
+    session.host = entry.host;
+  }
+};
+
 const applySnapshotToSession = (
   session: MachineSession,
   body: string,
@@ -567,6 +578,7 @@ export const createConnectionController = (
   ): Promise<void> => {
     const session = ensureMachineSession(store, target);
     const runtime = getRuntime(target);
+    seedSessionHost(session, getMachines());
     const generation = session.generation;
     const targetGeneration = store.state.targetGeneration;
     runtime.reconnectAttempts = 0;
@@ -735,7 +747,14 @@ export const createConnectionController = (
     const toConnect: DashboardTarget[] = [];
     for (const [id, target] of desired.entries()) {
       const existing = store.state.machines[id];
-      ensureMachineSession(store, target);
+      const session = ensureMachineSession(store, target);
+      const runtime = getRuntime(target);
+      seedSessionHost(session, getMachines());
+      const blocked = evaluateMachineGate(target.machine, getMachines());
+      if (blocked) {
+        applyMachineGate(runtime, session, notify);
+        continue;
+      }
       if (
         !existing ||
         existing.connection.state === 'disconnected' ||

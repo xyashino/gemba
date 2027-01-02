@@ -543,4 +543,153 @@ describe('connection controller', () => {
     expect(store.state.machines['local']?.version).toBe('9.9.9');
     expect(store.state.machines['local']?.lastEventSeq).toBe(99);
   });
+
+  it('reconciles genba_2 going unreachable and back without affecting local or genba_1', async () => {
+    const store = createDashboardStore();
+    const connectedSet = new Set<string>();
+    let machines: Array<{
+      name: string;
+      host: string;
+      target: string;
+      state: 'connected' | 'unreachable';
+      why?: string;
+      hasGemba: boolean;
+    }> = [
+      {
+        name: 'genba_1',
+        host: 'factory-vps',
+        target: 'factory-vps',
+        state: 'connected',
+        hasGemba: true,
+      },
+      {
+        name: 'genba_2',
+        host: 'backup-vps',
+        target: 'backup-vps',
+        state: 'unreachable',
+        why: 'ssh: Connection timed out',
+        hasGemba: true,
+      },
+    ];
+    const client: GembaClient = {
+      get connected() {
+        return connectedSet.size > 0;
+      },
+      url: null,
+      connectedFor: (id) => connectedSet.has(id),
+      connect: vi.fn(async (target) => {
+        const id = target.machine ? target.machine.toLowerCase() : 'local';
+        connectedSet.add(id);
+        return {
+          status: 'connected' as const,
+          url: `http://127.0.0.1:41000/${id}`,
+          eventSeq: 1,
+        };
+      }),
+      disconnect: vi.fn(async (target) => {
+        if (target) {
+          connectedSet.delete(
+            target.machine ? target.machine.toLowerCase() : 'local',
+          );
+        }
+      }),
+      send: vi.fn(async () => ({ ok: true as const, status: 200, body: '{}' })),
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const repo = createMockRepo({
+      getSnapshot: vi.fn(async () =>
+        ok({
+          seq: 2,
+          health: { desired: 0, cells: [] },
+          orders: [],
+          incidents: [],
+          stats: { totals: { orders: 0, jobs: 0 } },
+          activity: [],
+        }),
+      ),
+    });
+    const controller = createConnectionController(store, repo, {
+      client,
+      currentTarget: () => ({ machine: null, cwd: '/local' }),
+      getMachines: () => machines,
+      markPendingRefresh: vi.fn(),
+      refreshRuntime: {},
+    });
+
+    await controller.syncTargets(
+      [
+        { machine: null, cwd: '/local' },
+        { machine: 'genba_1', cwd: null },
+        { machine: 'genba_2', cwd: null },
+      ],
+      () => {},
+    );
+
+    expect(store.state.machines['local']?.connection.state).toBe('live');
+    expect(store.state.machines['genba_1']?.connection.state).toBe('live');
+    expect(store.state.machines['genba_1']?.host).toBe('factory-vps');
+    expect(store.state.machines['genba_2']?.host).toBe('backup-vps');
+    expect(store.state.machines['genba_2']?.connection).toEqual({
+      state: 'machine_offline',
+      reason: 'ssh: Connection timed out',
+    });
+
+    machines = [
+      {
+        name: 'genba_1',
+        host: 'factory-vps',
+        target: 'factory-vps',
+        state: 'connected',
+        hasGemba: true,
+      },
+      {
+        name: 'genba_2',
+        host: 'backup-vps',
+        target: 'backup-vps',
+        state: 'connected',
+        hasGemba: true,
+      },
+    ];
+    await controller.syncTargets(
+      [
+        { machine: null, cwd: '/local' },
+        { machine: 'genba_1', cwd: null },
+        { machine: 'genba_2', cwd: null },
+      ],
+      () => {},
+    );
+    expect(store.state.machines['genba_2']?.connection.state).toBe('live');
+
+    machines = [
+      {
+        name: 'genba_1',
+        host: 'factory-vps',
+        target: 'factory-vps',
+        state: 'unreachable',
+        why: 'network dropped',
+        hasGemba: true,
+      },
+      {
+        name: 'genba_2',
+        host: 'backup-vps',
+        target: 'backup-vps',
+        state: 'connected',
+        hasGemba: true,
+      },
+    ];
+    await controller.syncTargets(
+      [
+        { machine: null, cwd: '/local' },
+        { machine: 'genba_1', cwd: null },
+        { machine: 'genba_2', cwd: null },
+      ],
+      () => {},
+    );
+    expect(store.state.machines['genba_1']?.connection).toEqual({
+      state: 'machine_offline',
+      reason: 'network dropped',
+    });
+    expect(store.state.machines['local']?.connection.state).toBe('live');
+    expect(store.state.machines['genba_2']?.connection.state).toBe('live');
+  });
 });

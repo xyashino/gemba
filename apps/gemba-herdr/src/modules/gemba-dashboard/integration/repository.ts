@@ -11,13 +11,8 @@ import {
   PR_SYNC_TIMEOUT_MS,
   PULL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
-import {
-  LOCAL_MACHINE_ID,
-  type MergeMethod,
-  type SnapshotOptions,
-} from '../domain/models.ts';
+import type { MergeMethod, SnapshotOptions } from '../domain/models.ts';
 import type { GembaClient } from './gemba-client.ts';
-import { parseJson, parseServerHost } from './mappers.ts';
 
 const LOCK_REF_PREFIX = 'refs/genba/locks/';
 const LOCK_CONFLICT_RE =
@@ -79,16 +74,27 @@ export const createDashboardRepository = (
 ): DashboardRepository => {
   const runGemba = (args: readonly string[], timeout = DEFAULT_TIMEOUT_MS) =>
     execTarget('gc', args, timeout);
+  const runLocalGemba = (
+    args: readonly string[],
+    timeout = DEFAULT_TIMEOUT_MS,
+  ) => execLocal('gc', args, timeout);
 
   return {
     runGemba,
     getChecks: () =>
-      runGemba(['pr', 'checks', '--json'], CHECKS_TIMEOUT_MS).catch(() => null),
-    getInbox: () => runGemba(['order', 'inbox', '--json']).catch(() => null),
+      runLocalGemba(['pr', 'checks', '--json'], CHECKS_TIMEOUT_MS).catch(
+        () => null,
+      ),
+    getInbox: () =>
+      runLocalGemba(['order', 'inbox', '--json']).catch(() => null),
     getOpenPrs: () =>
-      runGemba(['pr', 'list', '--state', 'open', '--json']).catch(() => null),
+      runLocalGemba(['pr', 'list', '--state', 'open', '--json']).catch(
+        () => null,
+      ),
     syncPrs: () =>
-      runGemba(['pr', 'sync', '--json'], PR_SYNC_TIMEOUT_MS).catch(() => null),
+      runLocalGemba(['pr', 'sync', '--json'], PR_SYNC_TIMEOUT_MS).catch(
+        () => null,
+      ),
     getSnapshot: async (opts) => {
       const isConnected = opts.machineId
         ? Boolean(
@@ -112,48 +118,18 @@ export const createDashboardRepository = (
           stderr: snap.reason,
         };
       }
-      const parsed = parseJson<Record<string, unknown>>(snap.body);
-      if (!parsed || parsed.unchanged === true) {
-        return { code: 0, stdout: snap.body, stderr: '' };
-      }
-      const isLocal = opts.machineId === LOCAL_MACHINE_ID;
-      if (!isLocal) {
-        return { code: 0, stdout: snap.body, stderr: '' };
-      }
-      const [inboxRes, serverRes] = await Promise.all([
-        runGemba(['order', 'inbox', '--json']).catch(() => null),
-        runGemba(['server', 'status', '--json']).catch(() => null),
-      ]);
-      const inbox =
-        inboxRes && inboxRes.code === 0 ? parseJson(inboxRes.stdout) : null;
-      const serverHost =
-        serverRes && serverRes.code === 0
-          ? parseServerHost(serverRes.stdout)
-          : null;
-      const host =
-        typeof parsed.host === 'string' && parsed.host.trim().length > 0
-          ? parsed.host
-          : serverHost;
-      return {
-        code: 0,
-        stdout: JSON.stringify({
-          ...parsed,
-          inbox,
-          ...(host !== null ? { host } : {}),
-        }),
-        stderr: '',
-      };
+      return { code: 0, stdout: snap.body, stderr: '' };
     },
     getOrderDetail: (slug) => runGemba(['order', 'show', slug, '--json']),
     getPrView: (slug) =>
-      runGemba(['pr', 'view', slug, '--json'], PR_ACTION_TIMEOUT_MS),
+      runLocalGemba(['pr', 'view', slug, '--json'], PR_ACTION_TIMEOUT_MS),
     mergePr: (slug, method) =>
-      runGemba(
+      runLocalGemba(
         ['pr', 'merge', slug, '--method', method, '--json'],
         PR_ACTION_TIMEOUT_MS,
       ),
     rebasePr: (slug) =>
-      runGemba(['pr', 'rebase', slug, '--json'], PR_REBASE_TIMEOUT_MS),
+      runLocalGemba(['pr', 'rebase', slug, '--json'], PR_REBASE_TIMEOUT_MS),
     pullRepo: () => execTarget('git', ['pull', '--ff-only'], PULL_TIMEOUT_MS),
     openUrl,
     getLocalRemoteUrl: async () => {
