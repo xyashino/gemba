@@ -5,20 +5,12 @@ import type {
   AgentRunRow,
   CompletedStation,
   DecisionEntry,
-  DeliveryFacts,
   StationRow,
 } from './pr-body.ts';
 
 const NONE = '_none_';
-const NO_CHECKS = 'No checks ran: nothing was verified automatically.';
-const SHORT_SHA = 7;
 const NEXT_HEADING = /^#{1,2}\s/m;
 const FRONTMATTER_KEYS = 40;
-
-const bulletsOf = (items: readonly string[]): string =>
-  items.length === 0 ? NONE : items.map((item) => `- ${item}`).join('\n');
-
-const shortShaOf = (sha: string): string => sha.slice(0, SHORT_SHA);
 
 const formatTokens = (count: number): string =>
   count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
@@ -71,20 +63,6 @@ export const frontmatterValue = (text: string, key: string): string | null => {
   const head = text.split('\n').slice(0, FRONTMATTER_KEYS).join('\n');
   const match = new RegExp(`^${key}:\\s*(.+?)\\s*$`, 'm').exec(head);
   return match === null ? null : (match[1] ?? '').replace(/^"(.*)"$/, '$1');
-};
-
-export const verificationOf = (facts: DeliveryFacts): string => {
-  const lines = facts.checks.map(
-    ({ command, commit }) =>
-      `\`${command.replaceAll('`', "'")}\` passed at \`${shortShaOf(commit)}\``,
-  );
-  const checks =
-    lines.length === 0
-      ? NO_CHECKS
-      : `These checks passed:\n\n${bulletsOf(lines)}`;
-  if (facts.audit === null) return checks;
-  const verdict = `Audit verdict: pass at \`${shortShaOf(facts.audit.commit)}\``;
-  return `${checks}\n\n${verdict}`;
 };
 
 export const stationsTable = (stations: readonly StationRow[]): string =>

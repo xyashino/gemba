@@ -260,9 +260,8 @@ describe('standalone genba on a fresh non-Bun repo', () => {
         title: 'feat(app): add greeting',
         draft: false,
       });
-      const tested = git(origin, 'rev-parse', 'genba/add-greeting').slice(0, 7);
-      expect(pr!.body).toContain(`\`make test\` passed at \`${tested}\``);
-      expect(pr!.body).toContain(`Audit verdict: pass at \`${tested}\``);
+      expect(pr!.body).not.toContain('## Verification');
+      expect(pr!.body).not.toContain('Audit verdict:');
       expect(pr!.body).toContain('<summary>Audit output</summary>');
       expect(order.prUrl).toBe(pr!.url);
       expect(forge().issues).toEqual([]);
@@ -1229,7 +1228,7 @@ describe('standalone genba on a fresh non-Bun repo', () => {
       async () => {
         writeFileSync(
           template,
-          '# Delivery notes\n\n{{summary}}\n\n## Checks\n\n{{verification}}\n',
+          '# Delivery notes\n\n{{summary}}\n\n## Checks\n\n{{changes}}\n',
         );
         genba(
           'orders',

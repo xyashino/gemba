@@ -18,7 +18,6 @@ import {
   runSummaryLine,
   sectionAfter,
   stationsTable,
-  verificationOf,
 } from './pr-body-format.ts';
 import { DEFAULT_PR_TEMPLATE, templateLayout } from './pr-template.ts';
 import type { Field } from './pr-template.ts';
@@ -320,7 +319,6 @@ export const deliverySections = (
       text: insertable(decisionsOf(facts.decisions)),
       shrink: 6,
     },
-    { name: 'verification', text: verificationOf(facts) },
     {
       name: 'audit_output',
       text: compact ? '' : insertable(facts.audit?.output?.trim() ?? ''),

@@ -10,7 +10,6 @@ const ALL_VALUES = {
   summary: 'a',
   changes: 'b',
   decision: 'c',
-  verification: 'd',
   audit_output: 'e',
   work_order: 'f',
   builder_report: 'g',
@@ -32,11 +31,11 @@ describe('template rendering', () => {
 
   it('leaves out a nested heading and the heading above it when nothing is left', () => {
     const template =
-      '## Summary\n\n{{summary}}\n\n## Notes\n\n### Testing\n\n{{verification}}';
+      '## Summary\n\n{{summary}}\n\n## Notes\n\n### Decision\n\n{{decision}}';
 
     const text = renderPrTemplate(template, {
       summary: 'Adds login.',
-      verification: '',
+      decision: '',
     });
 
     expect(text).toBe('## Summary\n\nAdds login.');
@@ -180,22 +179,12 @@ describe('template rendering', () => {
     expect(text).toContain('## Summary');
     expect(text).toContain('## Changes');
     expect(text).toContain('## Decision');
+    expect(text).not.toContain('## Verification');
     expect(text).toContain('<summary>Audit output</summary>');
     expect(text).toContain('<summary>Stations</summary>');
   });
 
-  it('appends the recorded runs as a Verification section when the template has no placeholder', () => {
-    const text = renderPrTemplate('## Summary\n\n{{summary}}', {
-      summary: 'Adds login.',
-      verification: '- `make test` passed at `abcdef1`',
-    });
-
-    expect(text).toBe(
-      '## Summary\n\nAdds login.\n\n## Verification\n\n- `make test` passed at `abcdef1`',
-    );
-  });
-
-  it('appends nothing when the template has no placeholder and no recorded runs', () => {
+  it('does not append a Verification section when the template has no placeholder', () => {
     const text = renderPrTemplate('## Summary\n\n{{summary}}', {
       summary: 'Adds login.',
     });
@@ -286,147 +275,24 @@ describe('template problems', () => {
     expect(templateProblemsOf(template)).toEqual([]);
   });
 
-  it('accepts the built-in collapsed labels in the verification section', () => {
-    const template =
-      '## Verification\n\n{{verification}}\n\n<details>\n<summary>Stations</summary>\n\n{{stations}}\n\n</details>';
+  it('accepts a custom template without a Verification heading or placeholder', () => {
+    const template = '## Summary\n\n{{summary}}\n\n## Changes\n\n{{changes}}';
 
     expect(templateProblemsOf(template)).toEqual([]);
   });
 
-  it('accepts a verification section with only its placeholder and a comment', () => {
+  it('accepts a static Verification heading without a placeholder', () => {
     const template =
-      '## Verification\n\n<!-- checks -->\n\n{{verification}}\n\n## Notes\n\nReviewed.';
+      '## Summary\n\n{{summary}}\n\n## Verification\n\nManual QA';
 
     expect(templateProblemsOf(template)).toEqual([]);
   });
 
-  it('accepts template text in a section without the verification placeholder', () => {
-    const template =
-      '## Summary\n\nFixed bugs.\n\n## Verification\n\n{{verification}}';
-
-    expect(templateProblemsOf(template)).toEqual([]);
-  });
-
-  it('accepts a parent heading whose subsection holds the verification placeholder', () => {
-    const template =
-      '# Delivery notes\n\n{{summary}}\n\n## Checks\n\n{{verification}}\n';
-
-    expect(templateProblemsOf(template)).toEqual([]);
-  });
-
-  it('refuses a passed check written under the verification heading', () => {
-    const template =
-      '## Verification\n\n- `bun test` passed at `abcdef1`\n\n{{verification}}';
+  it('refuses the removed verification placeholder as unknown', () => {
+    const template = '## Summary\n\n{{summary}}\n\n{{verification}}';
 
     expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(
-        /^line 3: verification section holds template text/,
-      ),
-    ]);
-  });
-
-  it('refuses a passed check under a CRLF verification heading', () => {
-    const template =
-      '## Verification\r\n\r\n- `bun test` passed at `abcdef1`\r\n\r\n{{verification}}';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(
-        /^line 3: verification section holds template text/,
-      ),
-    ]);
-  });
-
-  it('refuses template text beside the verification placeholder', () => {
-    const template = '## Checks\n\n{{verification}}\n\nAll green.';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(
-        /^line 5: verification section holds template text "All green."/,
-      ),
-    ]);
-  });
-
-  it('refuses a verification heading without a placeholder when it holds text', () => {
-    const template = '## Verification\n\nbun test passed';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(/^line 1: verification heading must hold/),
-      expect.stringMatching(
-        /^line 3: verification section holds template text/,
-      ),
-    ]);
-  });
-
-  it('refuses a passed check under a subsection of the verification section', () => {
-    const template =
-      '## Verification\n\n{{verification}}\n\n### Extra\n\n- `bun test` passed at `abcdef1`';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(/^line 5: verification section holds a heading/),
-      expect.stringMatching(
-        /^line 7: verification section holds template text/,
-      ),
-    ]);
-  });
-
-  it('refuses a summary tag in the verification section', () => {
-    const template =
-      '## Verification\n\n<summary>bun test passed</summary>\n\n{{verification}}';
-
-    expect(templateProblemsOf(template)).toEqual([
-      'line 3: raw HTML is not allowed: <summary>bun test passed</summary>',
-    ]);
-  });
-
-  it('refuses extra text in a verification heading', () => {
-    const template = '## Verification - bun test passed\n\n{{verification}}';
-
-    expect(templateProblemsOf(template)).toEqual([
-      'line 1: verification heading must be exactly "Verification", found "Verification - bun test passed"',
-    ]);
-  });
-
-  it('refuses a lowercase verification heading', () => {
-    const template = '## verification\n\n{{verification}}';
-
-    expect(templateProblemsOf(template)).toEqual([
-      'line 1: verification heading must be exactly "Verification", found "verification"',
-    ]);
-  });
-
-  it('refuses a passed check in a static collapsed block of the verification section', () => {
-    const template =
-      '## Verification\n\n{{verification}}\n\n<details>\n<summary>Notes</summary>\n\n- `bun test` passed at `abcdef1`\n\n</details>';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(/^line 5: collapsed block must be <details>/),
-    ]);
-  });
-
-  it('refuses a passed check under a subsection of a collapsed block in the verification section', () => {
-    const template =
-      '## Verification\n\n{{verification}}\n\n<details>\n<summary>Audit output</summary>\n\n{{audit_output}}\n\n### Extra\n\n- bun test passed\n\n</details>';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(/^line 5: collapsed block must be <details>/),
-    ]);
-  });
-
-  it('refuses a passed check under a collapsed label that is not built in', () => {
-    const template =
-      '## Verification\n\n{{verification}}\n\n<details>\n<summary>`bun test` passed at `abcdef1`</summary>\n\n{{stations}}\n\n</details>';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(/^line 5: collapsed block must be <details>/),
-    ]);
-  });
-
-  it('refuses a collapsed block that holds the verification placeholder', () => {
-    const template =
-      '<details>\n<summary>Stations</summary>\n\n{{verification}}\n\n</details>';
-
-    expect(templateProblemsOf(template)).toEqual([
-      expect.stringMatching(/^line 1: collapsed block must be <details>/),
+      'line 5: unknown placeholder {{verification}}',
     ]);
   });
 });
@@ -469,29 +335,9 @@ describe('refused templates', () => {
       /^line 1: code fences are not allowed/,
     ],
     [
-      'a raw HTML heading in the verification section',
-      '<h2>Verification</h2>\n\n{{verification}}',
+      'a raw HTML heading',
+      '<h2>Notes</h2>\n\n{{summary}}',
       /^line 1: raw HTML is not allowed/,
-    ],
-    [
-      'a verification heading with only a builder report',
-      '## Verification\n\n{{builder_report}}',
-      /^line 1: verification heading must hold/,
-    ],
-    [
-      'a builder report beside the verification placeholder',
-      '## Verification\n\n{{verification}}\n\n{{builder_report}}',
-      /^line 5: verification section holds placeholder \{\{builder_report\}\}/,
-    ],
-    [
-      'a summary before the verification placeholder with no heading',
-      '{{summary}}\n\n{{verification}}',
-      /^line 1: verification section holds placeholder \{\{summary\}\}/,
-    ],
-    [
-      'a verification heading with no placeholder',
-      '## Verification',
-      /^line 1: verification heading must hold/,
     ],
   ])('refuses %s', (_, template, message) => {
     expect(templateProblemsOf(template)).toEqual(
