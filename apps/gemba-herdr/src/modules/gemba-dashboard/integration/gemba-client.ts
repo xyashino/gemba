@@ -6,7 +6,12 @@ import {
   TUNNEL_POLL_MS,
   TUNNEL_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
-import type { DashboardTarget } from '../domain/models.ts';
+import {
+  LOCAL_MACHINE_ID,
+  machineIdOf,
+  type DashboardTarget,
+  type MachineId,
+} from '../domain/models.ts';
 import { parseJson } from './mappers.ts';
 
 const RECOVERABLE_ERROR_RE = /401|unauthori|econnrefused|connection refused/i;
@@ -43,13 +48,20 @@ export type EventStreamHandlers = {
 export type GembaClient = {
   readonly connected: boolean;
   readonly url: string | null;
+  connectedFor?: (machineId: MachineId) => boolean;
+  urlFor?: (machineId: MachineId) => string | null;
   connect: (target: DashboardTarget) => Promise<TunnelConnectOutcome>;
   disconnect: (target?: DashboardTarget | null) => Promise<void>;
-  send: (path: string, init?: RequestInit) => Promise<SendOutcome>;
+  send: (
+    path: string,
+    init?: RequestInit,
+    machineId?: MachineId,
+  ) => Promise<SendOutcome>;
   subscribeEvents: (
     sinceSeq: number,
     handlers: EventStreamHandlers,
     signal: AbortSignal,
+    machineId?: MachineId,
   ) => Promise<void>;
 };
 
@@ -67,6 +79,13 @@ type RawTunnelResponse = {
   url?: unknown;
   token?: unknown;
   eventSeq?: unknown;
+};
+
+type MachineEndpointState = {
+  url: string;
+  token: string;
+  target: DashboardTarget;
+  streamController: AbortController | null;
 };
 
 const defaultFetch = (): FetchLike | null => {
@@ -125,41 +144,83 @@ const isUnsupportedCommand = (
   return code === 2;
 };
 
+const authHeadersFor = (
+  token: string,
+  extra?: HeadersInit,
+): Record<string, string> => {
+  const headers: Record<string, string> = {};
+  if (extra && typeof extra === 'object' && !Array.isArray(extra)) {
+    Object.assign(headers, extra as Record<string, string>);
+  }
+  headers.Authorization = `Bearer ${token}`;
+  return headers;
+};
+
 export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
   const timeoutMs = deps.timeoutMs ?? TUNNEL_TIMEOUT_MS;
   const pollMs = deps.pollMs ?? TUNNEL_POLL_MS;
   const sleep = deps.sleep ?? defaultSleep;
   const fetchFn = deps.fetchFn === undefined ? defaultFetch() : deps.fetchFn;
 
-  let activeUrl: string | null = null;
-  let activeToken: string | null = null;
-  let activeTarget: DashboardTarget | null = null;
+  const sessions = new Map<MachineId, MachineEndpointState>();
+  let defaultMachineId: MachineId | null = null;
   let tunnelSupported: boolean | null = null;
-  let streamController: AbortController | null = null;
 
-  const abortStream = (): void => {
-    if (streamController) {
-      streamController.abort();
-      streamController = null;
+  const resolveEndpoint = (
+    machineId?: MachineId,
+  ): { id: MachineId; entry: MachineEndpointState } | null => {
+    if (machineId !== undefined) {
+      const entry = sessions.get(machineId);
+      return entry ? { id: machineId, entry } : null;
+    }
+    if (defaultMachineId !== null) {
+      const entry = sessions.get(defaultMachineId);
+      if (entry) return { id: defaultMachineId, entry };
+    }
+    const local = sessions.get(LOCAL_MACHINE_ID);
+    if (local) return { id: LOCAL_MACHINE_ID, entry: local };
+    const first = sessions.entries().next();
+    if (!first.done) {
+      return { id: first.value[0], entry: first.value[1] };
+    }
+    return null;
+  };
+
+  const abortSessionStream = (entry: MachineEndpointState): void => {
+    if (entry.streamController) {
+      entry.streamController.abort();
+      entry.streamController = null;
     }
   };
 
-  const clearSession = (): void => {
-    abortStream();
-    activeUrl = null;
-    activeToken = null;
-    activeTarget = null;
+  const clearSession = (machineId: MachineId): MachineEndpointState | null => {
+    const existing = sessions.get(machineId);
+    if (!existing) return null;
+    abortSessionStream(existing);
+    sessions.delete(machineId);
+    if (defaultMachineId === machineId) {
+      const next = sessions.keys().next();
+      defaultMachineId = next.done ? null : next.value;
+    }
+    return existing;
   };
 
-  const authHeaders = (extra?: HeadersInit): Record<string, string> => {
-    const headers: Record<string, string> = {};
-    if (extra && typeof extra === 'object' && !Array.isArray(extra)) {
-      Object.assign(headers, extra as Record<string, string>);
+  const disconnectTarget = async (target: DashboardTarget): Promise<void> => {
+    const machineId = machineIdOf(target.machine);
+    const shouldCloseTunnel =
+      tunnelSupported === true && sessions.has(machineId);
+    const removed = clearSession(machineId);
+    if (!shouldCloseTunnel) return;
+    const closeTarget = removed?.target ?? target;
+    try {
+      await deps.execLocal(
+        'gc',
+        buildTunnelArgs('disconnect', closeTarget, deps.getMachines),
+        { timeout: timeoutMs },
+      );
+    } catch {
+      return;
     }
-    if (activeToken) {
-      headers.Authorization = `Bearer ${activeToken}`;
-    }
-    return headers;
   };
 
   const connect = async (
@@ -168,6 +229,7 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
     if (tunnelSupported === false) {
       return { status: 'unsupported' };
     }
+    const machineId = machineIdOf(target.machine);
     try {
       const res = await deps.execLocal(
         'gc',
@@ -193,7 +255,7 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
       }
       if (parsed.state === 'no_daemon') {
         tunnelSupported = true;
-        clearSession();
+        clearSession(machineId);
         return { status: 'no_daemon' };
       }
       if (
@@ -203,18 +265,27 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
         typeof parsed.token === 'string'
       ) {
         tunnelSupported = true;
-        activeUrl = parsed.url.replace(/\/+$/, '');
-        activeToken = parsed.token;
-        activeTarget = {
-          machine: target.machine ?? null,
-          cwd: target.cwd ?? null,
-        };
+        const previous = sessions.get(machineId);
+        if (previous) {
+          abortSessionStream(previous);
+        }
+        const url = parsed.url.replace(/\/+$/, '');
+        sessions.set(machineId, {
+          url,
+          token: parsed.token,
+          target: {
+            machine: target.machine ?? null,
+            cwd: target.cwd ?? null,
+          },
+          streamController: null,
+        });
+        defaultMachineId = machineId;
         const eventSeq =
           typeof parsed.eventSeq === 'number' &&
           Number.isFinite(parsed.eventSeq)
             ? parsed.eventSeq
             : 0;
-        return { status: 'connected', url: activeUrl, eventSeq };
+        return { status: 'connected', url, eventSeq };
       }
       return {
         status: 'error',
@@ -227,29 +298,21 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
   };
 
   const disconnect = async (target?: DashboardTarget | null): Promise<void> => {
-    const targetToClose = target ?? activeTarget;
-    const shouldCloseTunnel =
-      tunnelSupported === true && targetToClose !== null;
-    clearSession();
-    if (!shouldCloseTunnel || !targetToClose) return;
-    try {
-      await deps.execLocal(
-        'gc',
-        buildTunnelArgs('disconnect', targetToClose, deps.getMachines),
-        {
-          timeout: timeoutMs,
-        },
-      );
-    } catch {
+    if (target) {
+      await disconnectTarget(target);
       return;
     }
+    const targets = [...sessions.values()].map((entry) => entry.target);
+    await Promise.allSettled(targets.map((entry) => disconnectTarget(entry)));
   };
 
   const send = async (
     path: string,
     init: RequestInit = {},
+    machineId?: MachineId,
   ): Promise<SendOutcome> => {
-    if (!activeUrl || !fetchFn) {
+    const resolved = resolveEndpoint(machineId);
+    if (!resolved || !fetchFn) {
       return {
         ok: false,
         recoverable: true,
@@ -257,9 +320,9 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
       };
     }
     try {
-      const response = await fetchFn(`${activeUrl}${path}`, {
+      const response = await fetchFn(`${resolved.entry.url}${path}`, {
         ...init,
-        headers: authHeaders(init.headers),
+        headers: authHeadersFor(resolved.entry.token, init.headers),
       });
       const body = await response.text();
       if (response.status === 401) {
@@ -288,14 +351,17 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
   };
 
   const pollSnapshot = async (
+    machineId: MachineId,
     initialSeq: number,
     handlers: EventStreamHandlers,
     signal: AbortSignal,
   ): Promise<void> => {
     let cursorSeq = initialSeq;
-    while (!signal.aborted && activeUrl) {
+    while (!signal.aborted && sessions.has(machineId)) {
       const snap = await send(
         `/api/v1/snapshot?sinceSeq=${encodeURIComponent(String(cursorSeq))}`,
+        {},
+        machineId,
       );
       if (signal.aborted) return;
       if (!snap.ok) {
@@ -322,11 +388,14 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
     sinceSeq: number,
     handlers: EventStreamHandlers,
     signal: AbortSignal,
+    machineId?: MachineId,
   ): Promise<void> => {
-    if (!activeUrl || !activeToken || !fetchFn) return;
-    abortStream();
+    const resolved = resolveEndpoint(machineId);
+    if (!resolved || !fetchFn) return;
+    const { id, entry } = resolved;
+    abortSessionStream(entry);
     const localAbort = new AbortController();
-    streamController = localAbort;
+    entry.streamController = localAbort;
     const onParentAbort = () => localAbort.abort();
     signal.addEventListener('abort', onParentAbort, { once: true });
 
@@ -334,8 +403,8 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
     let bodyMissing = false;
     let lastFetchReason: string | null = null;
     const api = createCliFactoryClient({
-      url: activeUrl,
-      token: activeToken,
+      url: entry.url,
+      token: entry.token,
       fetch: async (input, init) => {
         try {
           const response = await fetchFn(input, init);
@@ -363,7 +432,7 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
       }
       if (localAbort.signal.aborted) return;
       if (!receivedStream && bodyMissing) {
-        await pollSnapshot(cursorSeq, handlers, localAbort.signal);
+        await pollSnapshot(id, cursorSeq, handlers, localAbort.signal);
       }
     } catch (err) {
       if (localAbort.signal.aborted) return;
@@ -379,19 +448,21 @@ export const createGembaClient = (deps: GembaClientDeps): GembaClient => {
       handlers.onRecoverableError(reason);
     } finally {
       signal.removeEventListener('abort', onParentAbort);
-      if (streamController === localAbort) {
-        streamController = null;
+      if (entry.streamController === localAbort) {
+        entry.streamController = null;
       }
     }
   };
 
   return {
     get connected() {
-      return activeUrl !== null && activeToken !== null;
+      return resolveEndpoint() !== null;
     },
     get url() {
-      return activeUrl;
+      return resolveEndpoint()?.entry.url ?? null;
     },
+    connectedFor: (machineId) => sessions.has(machineId),
+    urlFor: (machineId) => sessions.get(machineId)?.url ?? null,
     connect,
     disconnect,
     send,

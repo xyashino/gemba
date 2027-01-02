@@ -1,30 +1,41 @@
 import type { SharedMachineEntry } from '../../../shared/domain/gemba-machine.ts';
 import {
+  ACTIVITY_LIMIT,
   RECONNECT_BACKOFF_MS,
   RECONNECT_MAX_ATTEMPTS,
 } from '../configuration/constraints.ts';
-import { transitionConnection } from '../domain/connection-fsm.ts';
-import type { DashboardTarget } from '../domain/models.ts';
+import {
+  evaluateMachineGate,
+  transitionConnection,
+} from '../domain/connection-fsm.ts';
+import { applyLiveEvents } from '../domain/events.ts';
+import {
+  LOCAL_MACHINE_ID,
+  machineIdOf,
+  type DashboardTarget,
+  type MachineId,
+  type MachineSession,
+} from '../domain/models.ts';
 import type { GembaClient } from '../integration/gemba-client.ts';
+import { errorOutputOf, parseSnapshot } from '../integration/mappers.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
 import {
   refreshDashboard,
   type RefreshOptions,
   type RefreshRuntime,
 } from './actions/refresh.ts';
-import type { DashboardStore } from './store.ts';
+import {
+  ensureMachineSession,
+  projectMachineToState,
+  type DashboardStore,
+} from './store.ts';
 import {
   applySnapshotBody,
+  gateErrorMessage,
   handleTunnelEvents,
   sleepWithAbort,
 } from './tunnel-events.ts';
-import {
-  applyMachineGate as gateMachine,
-  createTunnelReconnect,
-  setConnectionFailure,
-  setConnectionNoDaemon,
-  type TunnelConnectOutcome,
-} from './tunnel-reconnect.ts';
+import type { TunnelConnectOutcome } from './tunnel-reconnect.ts';
 
 export type ConnectionControllerOptions = {
   client?: GembaClient;
@@ -43,13 +54,68 @@ export type ConnectionController = {
   abortStream: () => void;
   resetForTargetSwitch: () => Promise<void>;
   connect: (notify: () => void) => Promise<void>;
+  connectMachine: (
+    target: DashboardTarget,
+    notify: () => void,
+  ) => Promise<void>;
   disconnect: (notify?: () => void) => Promise<void>;
+  disconnectMachine: (
+    machineId: MachineId,
+    notify?: () => void,
+  ) => Promise<void>;
   pause: (notify?: () => void) => Promise<void>;
   resume: (notify: () => void) => Promise<void>;
   refresh: (notify: () => void, opts?: RefreshOptions) => Promise<void>;
+  refreshMachine: (
+    machineId: MachineId,
+    notify: () => void,
+    opts?: RefreshOptions,
+  ) => Promise<void>;
+  syncTargets: (
+    targets: readonly DashboardTarget[],
+    notify: () => void,
+  ) => Promise<void>;
+};
+
+type MachineRuntime = {
+  id: MachineId;
+  target: DashboardTarget;
+  streamAbort: AbortController | null;
+  reconnectAbort: AbortController | null;
+  reconnectAttempts: number;
+  reconnecting: boolean;
+  paused: boolean;
 };
 
 const defaultGetMachines = (): readonly SharedMachineEntry[] => [];
+
+const applySnapshotToSession = (
+  session: MachineSession,
+  body: string,
+  paused: boolean,
+): boolean => {
+  const parsed = parseSnapshot(body);
+  if (!parsed) return false;
+  session.lastEventSeq = Math.max(session.lastEventSeq ?? 0, parsed.seq);
+  if (!parsed.unchanged) {
+    session.version = parsed.version ?? null;
+    session.host = parsed.host ?? session.host;
+    if (parsed.projects) session.projects = parsed.projects;
+    session.orders = parsed.queue.orders ?? [];
+    session.cells = parsed.queue.cells ?? [];
+    session.desiredCells = parsed.queue.desired ?? 0;
+    session.incidents = parsed.incidents ?? [];
+    session.stats = parsed.stats ?? null;
+    session.activity = parsed.activity ?? [];
+  }
+  session.error = null;
+  session.connection = transitionConnection(session.connection, {
+    type: 'connected',
+    seq: session.lastEventSeq,
+    activity: paused ? 'paused' : 'streaming',
+  });
+  return true;
+};
 
 export const createConnectionController = (
   store: DashboardStore,
@@ -63,23 +129,75 @@ export const createConnectionController = (
     opts.maxReconnectAttempts ?? RECONNECT_MAX_ATTEMPTS;
   const sleep = opts.sleep ?? sleepWithAbort;
 
-  let paused = false;
-  let streamAbort: AbortController | null = null;
+  const runtimes = new Map<MachineId, MachineRuntime>();
+  let globalPaused = false;
 
-  const abortOnlyStream = (): void => {
-    if (streamAbort) {
-      streamAbort.abort();
-      streamAbort = null;
+  const activeMachineId = (): MachineId =>
+    machineIdOf(opts.currentTarget().machine);
+
+  const isActive = (machineId: MachineId): boolean =>
+    activeMachineId() === machineId;
+
+  const getRuntime = (target: DashboardTarget): MachineRuntime => {
+    const id = machineIdOf(target.machine);
+    const existing = runtimes.get(id);
+    if (existing) {
+      if (target.cwd && existing.target.cwd !== target.cwd) {
+        existing.target = { ...existing.target, cwd: target.cwd };
+      }
+      return existing;
+    }
+    const created: MachineRuntime = {
+      id,
+      target: { machine: target.machine ?? null, cwd: target.cwd ?? null },
+      streamAbort: null,
+      reconnectAbort: null,
+      reconnectAttempts: 0,
+      reconnecting: false,
+      paused: globalPaused,
+    };
+    runtimes.set(id, created);
+    return created;
+  };
+
+  const abortRuntimeStream = (runtime: MachineRuntime): void => {
+    if (runtime.streamAbort) {
+      runtime.streamAbort.abort();
+      runtime.streamAbort = null;
     }
   };
 
-  const setFailure = (message: string, notify: () => void): void => {
-    setConnectionFailure(store, message, notify);
+  const abortRuntimeWait = (runtime: MachineRuntime): void => {
+    if (runtime.reconnectAbort) {
+      runtime.reconnectAbort.abort();
+      runtime.reconnectAbort = null;
+    }
   };
 
-  const setNoDaemon = (notify: () => void): void => {
-    reconnect?.reset();
-    setConnectionNoDaemon(store, notify);
+  const abortRuntimeAll = (runtime: MachineRuntime): void => {
+    abortRuntimeStream(runtime);
+    abortRuntimeWait(runtime);
+  };
+
+  const syncActiveProjection = (machineId: MachineId): void => {
+    if (isActive(machineId)) {
+      projectMachineToState(store, machineId);
+    }
+  };
+
+  const applyMachineGate = (
+    runtime: MachineRuntime,
+    session: MachineSession,
+    notify: () => void,
+  ): boolean => {
+    const blocked = evaluateMachineGate(runtime.target.machine, getMachines());
+    if (!blocked) return true;
+    abortRuntimeAll(runtime);
+    session.connection = blocked;
+    session.error = gateErrorMessage(blocked);
+    syncActiveProjection(runtime.id);
+    notify();
+    return false;
   };
 
   const refreshFull = (notify: () => void): Promise<void> =>
@@ -91,195 +209,570 @@ export const createConnectionController = (
       opts.refreshRuntime,
     );
 
-  const applyMachineGate = (notify: () => void): boolean =>
-    gateMachine(
-      store,
-      opts.currentTarget(),
-      getMachines(),
-      abortStream,
-      notify,
-    );
+  const refreshMachine = async (
+    machineId: MachineId,
+    notify: () => void,
+    refreshOpts?: RefreshOptions,
+  ): Promise<void> => {
+    const session = store.state.machines[machineId];
+    if (!session) return;
+    const runtime = getRuntime(session.target);
+    if (!applyMachineGate(runtime, session, notify)) return;
+
+    if (isActive(machineId) && !refreshOpts?.forceSnapshot && !client) {
+      await refreshDashboard(
+        store,
+        repo,
+        notify,
+        refreshOpts,
+        opts.refreshRuntime,
+      );
+      return;
+    }
+
+    if (isActive(machineId) && machineId === LOCAL_MACHINE_ID) {
+      await refreshDashboard(
+        store,
+        repo,
+        notify,
+        refreshOpts,
+        opts.refreshRuntime,
+      );
+      return;
+    }
+
+    const generation = session.generation;
+    session.connection =
+      session.connection.state === 'live'
+        ? transitionConnection(session.connection, {
+            type: 'set_activity',
+            activity: 'sending',
+          })
+        : transitionConnection(session.connection, {
+            type: 'machine_ready',
+          });
+    session.error = null;
+    syncActiveProjection(machineId);
+    notify();
+
+    try {
+      const res = await repo.getSnapshot({
+        machineId,
+        sinceSeq: refreshOpts?.forceSnapshot ? null : session.lastEventSeq,
+        statsRange: store.state.statsRange,
+        activityLimit: ACTIVITY_LIMIT,
+      });
+      if (session.generation !== generation) return;
+      if (res.code !== 0) {
+        throw new Error(
+          errorOutputOf(
+            res.stdout,
+            res.stderr,
+            `gemba snapshot exited ${res.code}`,
+          ),
+        );
+      }
+      if (!applySnapshotToSession(session, res.stdout, runtime.paused)) {
+        throw new Error('Failed to parse gemba snapshot --json output');
+      }
+      syncActiveProjection(machineId);
+    } catch (err) {
+      if (session.generation !== generation) return;
+      const message = err instanceof Error ? err.message : String(err);
+      session.error = message;
+      session.connection = transitionConnection(session.connection, {
+        type: 'fail',
+        message,
+      });
+      syncActiveProjection(machineId);
+    } finally {
+      if (session.generation === generation) {
+        notify();
+      }
+    }
+  };
+
+  const recoverMachine = async (
+    runtime: MachineRuntime,
+    session: MachineSession,
+    reason: string,
+    generation: number,
+    targetGeneration: number,
+    notify: () => void,
+  ): Promise<void> => {
+    if (
+      !client ||
+      runtime.paused ||
+      runtime.reconnecting ||
+      session.generation !== generation ||
+      (isActive(runtime.id) &&
+        store.state.targetGeneration !== targetGeneration)
+    ) {
+      return;
+    }
+    abortRuntimeStream(runtime);
+    abortRuntimeWait(runtime);
+    runtime.reconnectAttempts += 1;
+    if (runtime.reconnectAttempts > maxReconnectAttempts) {
+      session.error = reason;
+      session.connection = transitionConnection(session.connection, {
+        type: 'fail',
+        message: reason,
+      });
+      syncActiveProjection(runtime.id);
+      notify();
+      return;
+    }
+    runtime.reconnecting = true;
+    const waitAbort = new AbortController();
+    runtime.reconnectAbort = waitAbort;
+    try {
+      session.connection = {
+        state: 'reconnecting',
+        attempt: runtime.reconnectAttempts,
+        reason,
+      };
+      syncActiveProjection(runtime.id);
+      notify();
+      await sleep(
+        reconnectBackoffMs * runtime.reconnectAttempts,
+        waitAbort.signal,
+      );
+      if (
+        waitAbort.signal.aborted ||
+        session.generation !== generation ||
+        runtime.paused ||
+        (isActive(runtime.id) &&
+          store.state.targetGeneration !== targetGeneration)
+      ) {
+        return;
+      }
+      if (!applyMachineGate(runtime, session, notify)) return;
+      session.connection = transitionConnection(session.connection, {
+        type: 'machine_ready',
+      });
+      syncActiveProjection(runtime.id);
+      notify();
+      const outcome = await client.connect(runtime.target);
+      if (
+        session.generation !== generation ||
+        runtime.paused ||
+        (isActive(runtime.id) &&
+          store.state.targetGeneration !== targetGeneration)
+      ) {
+        return;
+      }
+      await applyOutcome(
+        runtime,
+        session,
+        outcome,
+        generation,
+        targetGeneration,
+        false,
+        notify,
+      );
+    } finally {
+      if (runtime.reconnectAbort === waitAbort) {
+        runtime.reconnectAbort = null;
+      }
+      runtime.reconnecting = false;
+    }
+  };
 
   const startTunnelStream = (
+    runtime: MachineRuntime,
+    session: MachineSession,
     sinceSeq: number,
     generation: number,
+    targetGeneration: number,
     notify: () => void,
   ): void => {
-    if (!client || paused) return;
-    abortStream();
+    if (!client || runtime.paused) return;
+    abortRuntimeAll(runtime);
     const controller = new AbortController();
-    streamAbort = controller;
+    runtime.streamAbort = controller;
     void client.subscribeEvents(
       sinceSeq,
       {
         onEvent: (seq, event) => {
-          reconnect?.reset();
-          handleTunnelEvents(
-            store,
-            repo,
-            seq,
-            event,
+          if (session.generation !== generation) return;
+          runtime.reconnectAttempts = 0;
+          if (isActive(runtime.id)) {
+            handleTunnelEvents(
+              store,
+              repo,
+              seq,
+              event,
+              targetGeneration,
+              opts.refreshRuntime,
+              opts.markPendingRefresh,
+              notify,
+            );
+            session.lastEventSeq = Math.max(
+              session.lastEventSeq ?? 0,
+              store.state.lastEventSeq ?? 0,
+            );
+            session.activity = store.state.activity;
+            session.connection = store.state.connection;
+            return;
+          }
+          if (seq !== null) {
+            session.lastEventSeq = Math.max(session.lastEventSeq ?? 0, seq);
+            session.connection = transitionConnection(session.connection, {
+              type: 'update_seq',
+              seq: session.lastEventSeq,
+            });
+          }
+          const effect = applyLiveEvents(session.activity, {}, [event]);
+          session.activity = effect.activity;
+          if (effect.shouldReloadQueue || effect.shouldReloadInboxAndStats) {
+            void refreshMachine(runtime.id, notify, { forceSnapshot: true });
+          }
+          notify();
+        },
+        onSnapshot: (body) => {
+          if (session.generation !== generation) return;
+          runtime.reconnectAttempts = 0;
+          if (isActive(runtime.id)) {
+            if (store.state.targetGeneration !== targetGeneration) return;
+            applySnapshotBody(store, body, runtime.paused, notify);
+            applySnapshotToSession(session, body, runtime.paused);
+            return;
+          }
+          applySnapshotToSession(session, body, runtime.paused);
+          notify();
+        },
+        onRecoverableError: (reason) => {
+          if (session.generation !== generation) return;
+          void recoverMachine(
+            runtime,
+            session,
+            reason,
             generation,
-            opts.refreshRuntime,
-            opts.markPendingRefresh,
+            targetGeneration,
             notify,
           );
         },
-        onSnapshot: (body) => {
-          if (store.state.targetGeneration !== generation) return;
-          reconnect?.reset();
-          applySnapshotBody(store, body, paused, notify);
-        },
-        onRecoverableError: (reason) => {
-          if (store.state.targetGeneration !== generation) return;
-          void reconnect?.recover(reason, generation, notify);
-        },
       },
       controller.signal,
+      runtime.id,
     );
   };
 
-  const startConnectedTunnel = async (
-    eventSeq: number,
-    generation: number,
-    refreshFirst: boolean,
-    notify: () => void,
-  ): Promise<void> => {
-    const seq = Math.max(store.state.lastEventSeq ?? 0, eventSeq);
-    store.state.lastEventSeq = seq;
-    store.state.error = null;
-    if (refreshFirst) {
-      store.state.connection = transitionConnection(store.state.connection, {
-        type: 'tunnel_started',
-      });
-      notify();
-      await refreshFull(notify);
-      if (
-        store.state.targetGeneration !== generation ||
-        paused ||
-        store.state.connection.state === 'error' ||
-        store.state.error !== null
-      ) {
-        return;
-      }
-    }
-    const nextSeq = store.state.lastEventSeq ?? seq;
-    store.state.connection = transitionConnection(store.state.connection, {
-      type: 'connected',
-      seq: nextSeq,
-      activity: 'streaming',
-    });
-    notify();
-    startTunnelStream(nextSeq, generation, notify);
-  };
-
   const applyOutcome = async (
+    runtime: MachineRuntime,
+    session: MachineSession,
     outcome: TunnelConnectOutcome,
     generation: number,
+    targetGeneration: number,
     refreshFirst: boolean,
     notify: () => void,
   ): Promise<void> => {
     if (outcome.status === 'no_daemon') {
-      setNoDaemon(notify);
+      runtime.reconnectAttempts = 0;
+      session.orders = [];
+      session.cells = [];
+      session.error = null;
+      session.connection = transitionConnection(session.connection, {
+        type: 'no_daemon',
+      });
+      if (isActive(runtime.id)) {
+        store.state.queue = null;
+        store.state.error = null;
+        store.state.connection = session.connection;
+      }
+      notify();
       return;
     }
     if (outcome.status === 'error') {
-      setFailure(outcome.message, notify);
+      session.error = outcome.message;
+      session.connection = transitionConnection(session.connection, {
+        type: 'fail',
+        message: outcome.message,
+      });
+      syncActiveProjection(runtime.id);
+      notify();
       return;
     }
     if (outcome.status === 'connected') {
-      await startConnectedTunnel(
-        outcome.eventSeq,
+      session.url = outcome.url;
+      const seq = Math.max(session.lastEventSeq ?? 0, outcome.eventSeq);
+      session.lastEventSeq = seq;
+      session.error = null;
+      if (isActive(runtime.id)) {
+        store.state.lastEventSeq = Math.max(store.state.lastEventSeq ?? 0, seq);
+        store.state.error = null;
+      }
+      if (refreshFirst) {
+        session.connection = transitionConnection(session.connection, {
+          type: 'tunnel_started',
+        });
+        syncActiveProjection(runtime.id);
+        notify();
+        if (isActive(runtime.id)) {
+          await refreshFull(notify);
+          if (
+            store.state.targetGeneration !== targetGeneration ||
+            runtime.paused ||
+            store.state.connection.state === 'error' ||
+            store.state.error !== null
+          ) {
+            return;
+          }
+          session.lastEventSeq = Math.max(
+            session.lastEventSeq ?? 0,
+            store.state.lastEventSeq ?? 0,
+          );
+        } else {
+          await refreshMachine(runtime.id, notify, { forceSnapshot: true });
+          if (
+            session.generation !== generation ||
+            runtime.paused ||
+            session.connection.state === 'error' ||
+            session.error !== null
+          ) {
+            return;
+          }
+        }
+      }
+      const nextSeq = session.lastEventSeq ?? seq;
+      session.connection = transitionConnection(session.connection, {
+        type: 'connected',
+        seq: nextSeq,
+        activity: 'streaming',
+      });
+      syncActiveProjection(runtime.id);
+      notify();
+      startTunnelStream(
+        runtime,
+        session,
+        nextSeq,
         generation,
-        refreshFirst,
+        targetGeneration,
         notify,
       );
       return;
     }
-    reconnect?.reset();
-    await refreshFull(notify);
+    runtime.reconnectAttempts = 0;
+    if (isActive(runtime.id)) {
+      await refreshFull(notify);
+    } else {
+      await refreshMachine(runtime.id, notify, { forceSnapshot: true });
+    }
   };
 
-  const reconnect = client
-    ? createTunnelReconnect(store, {
-        client,
-        backoffMs: reconnectBackoffMs,
-        maxAttempts: maxReconnectAttempts,
-        sleep,
-        getMachines,
-        currentTarget: opts.currentTarget,
-        isPaused: () => paused,
-        abortStream: abortOnlyStream,
-        applyOutcome,
-      })
-    : null;
-
-  const abortStream = (): void => {
-    abortOnlyStream();
-    reconnect?.abortWait();
-  };
-
-  const connect = async (notify: () => void): Promise<void> => {
-    const generation = store.state.targetGeneration;
-    reconnect?.reset();
-    store.state.connection = transitionConnection(store.state.connection, {
+  const connectMachine = async (
+    target: DashboardTarget,
+    notify: () => void,
+  ): Promise<void> => {
+    const session = ensureMachineSession(store, target);
+    const runtime = getRuntime(target);
+    const generation = session.generation;
+    const targetGeneration = store.state.targetGeneration;
+    runtime.reconnectAttempts = 0;
+    runtime.paused = false;
+    session.paused = false;
+    session.connection = transitionConnection(session.connection, {
       type: 'check_machine',
     });
+    syncActiveProjection(runtime.id);
     notify();
-    if (!applyMachineGate(notify)) return;
+
+    if (!applyMachineGate(runtime, session, notify)) return;
+
     if (!client) {
-      await refreshFull(notify);
+      if (isActive(runtime.id)) {
+        await refreshFull(notify);
+      } else {
+        await refreshMachine(runtime.id, notify, { forceSnapshot: true });
+      }
       return;
     }
-    store.state.connection = transitionConnection(store.state.connection, {
+
+    session.connection = transitionConnection(session.connection, {
       type: 'machine_ready',
     });
+    syncActiveProjection(runtime.id);
     notify();
-    const outcome = await client.connect(opts.currentTarget());
-    if (store.state.targetGeneration !== generation) return;
-    await applyOutcome(outcome, generation, true, notify);
+
+    const outcome = await client.connect(runtime.target);
+    if (
+      session.generation !== generation ||
+      (isActive(runtime.id) &&
+        store.state.targetGeneration !== targetGeneration)
+    ) {
+      return;
+    }
+    await applyOutcome(
+      runtime,
+      session,
+      outcome,
+      generation,
+      targetGeneration,
+      true,
+      notify,
+    );
   };
 
-  const disconnect = async (notify?: () => void): Promise<void> => {
-    const previousTarget = opts.currentTarget();
-    reconnect?.reset();
-    abortStream();
-    store.state.connection = transitionConnection(store.state.connection, {
-      type: 'disconnect',
-    });
+  const disconnectMachine = async (
+    machineId: MachineId,
+    notify?: () => void,
+  ): Promise<void> => {
+    const runtime = runtimes.get(machineId);
+    const session = store.state.machines[machineId];
+    if (runtime) {
+      runtime.reconnectAttempts = 0;
+      abortRuntimeAll(runtime);
+    }
+    if (session) {
+      session.generation += 1;
+      session.url = null;
+      session.connection = transitionConnection(session.connection, {
+        type: 'disconnect',
+      });
+    }
+    syncActiveProjection(machineId);
     notify?.();
-    if (client) {
-      await client.disconnect(previousTarget);
+    if (client && (runtime || session)) {
+      const target = runtime?.target ?? session?.target;
+      if (target) {
+        await client.disconnect(target);
+      }
     }
   };
 
   const pause = async (notify?: () => void): Promise<void> => {
-    if (paused) return;
-    paused = true;
-    abortStream();
+    if (globalPaused) return;
+    globalPaused = true;
+    const disconnects: Promise<void>[] = [];
+    for (const runtime of runtimes.values()) {
+      runtime.paused = true;
+      abortRuntimeAll(runtime);
+      const session = store.state.machines[runtime.id];
+      if (session) {
+        session.paused = true;
+        if (session.connection.state === 'live') {
+          session.connection = transitionConnection(session.connection, {
+            type: 'set_activity',
+            activity: 'paused',
+          });
+        }
+      }
+      if (client) {
+        disconnects.push(client.disconnect(runtime.target));
+      }
+    }
+    const activeId = activeMachineId();
     if (store.state.connection.state === 'live') {
       store.state.connection = transitionConnection(store.state.connection, {
         type: 'set_activity',
         activity: 'paused',
       });
-      notify?.();
+    } else if (store.state.machines[activeId]) {
+      projectMachineToState(store, activeId);
     }
-    if (client) {
-      await client.disconnect(opts.currentTarget());
-    }
+    notify?.();
+    await Promise.allSettled(disconnects);
   };
 
   const resume = async (notify: () => void): Promise<void> => {
-    if (!paused) return;
-    paused = false;
-    await connect(notify);
+    if (!globalPaused) return;
+    globalPaused = false;
+    const targets: DashboardTarget[] = [];
+    for (const runtime of runtimes.values()) {
+      runtime.paused = false;
+      const session = store.state.machines[runtime.id];
+      if (session) {
+        session.paused = false;
+      }
+      targets.push(runtime.target);
+    }
+    if (targets.length === 0) {
+      await connectMachine(opts.currentTarget(), notify);
+      return;
+    }
+    await Promise.allSettled(
+      targets.map((target) => connectMachine(target, notify)),
+    );
+  };
+
+  const syncTargets = async (
+    targets: readonly DashboardTarget[],
+    notify: () => void,
+  ): Promise<void> => {
+    const desired = new Map<MachineId, DashboardTarget>();
+    for (const target of targets) {
+      const id = machineIdOf(target.machine);
+      if (!desired.has(id)) {
+        desired.set(id, {
+          machine: target.machine ?? null,
+          cwd: target.cwd ?? null,
+        });
+      }
+    }
+    if (!desired.has(LOCAL_MACHINE_ID)) {
+      const current = opts.currentTarget();
+      desired.set(LOCAL_MACHINE_ID, {
+        machine: null,
+        cwd: current.machine === null ? current.cwd : null,
+      });
+    }
+
+    const removedIds: MachineId[] = [];
+    for (const id of runtimes.keys()) {
+      if (!desired.has(id)) {
+        removedIds.push(id);
+      }
+    }
+    await Promise.allSettled(
+      removedIds.map((id) => disconnectMachine(id, notify)),
+    );
+    for (const id of removedIds) {
+      runtimes.delete(id);
+      delete store.state.machines[id];
+    }
+
+    const toConnect: DashboardTarget[] = [];
+    for (const [id, target] of desired.entries()) {
+      const existing = store.state.machines[id];
+      ensureMachineSession(store, target);
+      if (
+        !existing ||
+        existing.connection.state === 'disconnected' ||
+        existing.connection.state === 'machine_offline' ||
+        existing.connection.state === 'needs_login' ||
+        existing.connection.state === 'no_daemon' ||
+        existing.connection.state === 'error'
+      ) {
+        toConnect.push(target);
+      }
+    }
+
+    if (toConnect.length === 0) return;
+    await Promise.allSettled(
+      toConnect.map((target) => connectMachine(target, notify)),
+    );
+  };
+
+  const connect = (notify: () => void): Promise<void> =>
+    connectMachine(opts.currentTarget(), notify);
+
+  const disconnect = (notify?: () => void): Promise<void> =>
+    disconnectMachine(activeMachineId(), notify);
+
+  const abortStream = (): void => {
+    for (const runtime of runtimes.values()) {
+      abortRuntimeAll(runtime);
+    }
   };
 
   const refresh = async (
     notify: () => void,
     refreshOpts?: RefreshOptions,
   ): Promise<void> => {
-    if (!applyMachineGate(notify)) return;
+    const session = ensureMachineSession(store, opts.currentTarget());
+    const runtime = getRuntime(session.target);
+    if (!applyMachineGate(runtime, session, notify)) return;
     await refreshDashboard(
       store,
       repo,
@@ -290,13 +783,12 @@ export const createConnectionController = (
   };
 
   const resetForTargetSwitch = async (): Promise<void> => {
-    const previousTarget = opts.currentTarget();
-    abortStream();
-    if (client) {
-      await client.disconnect(previousTarget);
+    const runtime = runtimes.get(activeMachineId());
+    if (runtime) {
+      abortRuntimeWait(runtime);
+      runtime.reconnectAttempts = 0;
     }
-    paused = false;
-    reconnect?.reset();
+    globalPaused = false;
   };
 
   return {
@@ -304,14 +796,18 @@ export const createConnectionController = (
       return Boolean(client?.connected);
     },
     get isPaused() {
-      return paused;
+      return globalPaused;
     },
     abortStream,
     resetForTargetSwitch,
     connect,
+    connectMachine,
     disconnect,
+    disconnectMachine,
     pause,
     resume,
     refresh,
+    refreshMachine,
+    syncTargets,
   };
 };

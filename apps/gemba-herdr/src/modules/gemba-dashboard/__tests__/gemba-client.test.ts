@@ -253,4 +253,64 @@ describe('gemba client', () => {
     );
     expect(onRecoverableError).not.toHaveBeenCalled();
   });
+
+  it('maintains independent endpoints, tokens, and SSE streams for multiple machines', async () => {
+    const execLocal = vi.fn(async (_cmd: string, args: readonly string[]) => {
+      if (args[1] === 'disconnect') {
+        return ok({ state: 'disconnected', targetKey: 'k' });
+      }
+      if (args.some((arg) => arg.toLowerCase() === 'vps-1')) {
+        return ok({
+          state: 'connected',
+          url: 'http://127.0.0.1:41001',
+          token: 'tok-vps-1',
+          eventSeq: 10,
+        });
+      }
+      if (args.includes('vps-2')) {
+        return ok({
+          state: 'connected',
+          url: 'http://127.0.0.1:41002',
+          token: 'tok-vps-2',
+          eventSeq: 20,
+        });
+      }
+      return ok({
+        state: 'connected',
+        url: 'http://127.0.0.1:41000',
+        token: 'tok-local',
+        eventSeq: 5,
+      });
+    });
+    const fetchFn = vi.fn(async (input: string, init?: RequestInit) => {
+      const auth = (init?.headers as Record<string, string>)?.Authorization;
+      return new Response(JSON.stringify({ input, auth }), { status: 200 });
+    });
+    const client = createGembaClient({ execLocal, fetchFn });
+
+    await client.connect({ machine: null, cwd: '/local' });
+    await client.connect({ machine: 'VPS-1', cwd: '/srv/1' });
+    await client.connect({ machine: 'vps-2', cwd: '/srv/2' });
+
+    expect(client.connectedFor?.('local')).toBe(true);
+    expect(client.connectedFor?.('vps-1')).toBe(true);
+    expect(client.connectedFor?.('vps-2')).toBe(true);
+    expect(client.urlFor?.('local')).toBe('http://127.0.0.1:41000');
+    expect(client.urlFor?.('vps-1')).toBe('http://127.0.0.1:41001');
+    expect(client.urlFor?.('vps-2')).toBe('http://127.0.0.1:41002');
+
+    const localRes = await client.send('/api/v1/health', {}, 'local');
+    const vps1Res = await client.send('/api/v1/health', {}, 'vps-1');
+    expect(localRes.ok && JSON.parse(localRes.body).auth).toBe(
+      'Bearer tok-local',
+    );
+    expect(vps1Res.ok && JSON.parse(vps1Res.body).auth).toBe(
+      'Bearer tok-vps-1',
+    );
+
+    await client.disconnect({ machine: 'vps-1', cwd: '/srv/1' });
+    expect(client.connectedFor?.('vps-1')).toBe(false);
+    expect(client.connectedFor?.('local')).toBe(true);
+    expect(client.connectedFor?.('vps-2')).toBe(true);
+  });
 });

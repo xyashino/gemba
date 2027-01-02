@@ -10,6 +10,8 @@ import type {
   TABS,
 } from '../configuration/constraints.ts';
 
+export const LOCAL_MACHINE_ID = 'local';
+
 export type DashboardTab = (typeof TABS)[number]['id'];
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
@@ -19,6 +21,17 @@ export type StatsRange = (typeof STATS_RANGES)[number]['id'];
 export type OrderPriority = (typeof ORDER_PRIORITIES)[number];
 export type ModalField = (typeof MODAL_FIELDS)[number];
 export type MergeMethod = (typeof MERGE_METHODS)[number];
+
+export type MachineId = string;
+export type MachineKind = 'local' | 'vps';
+
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  adapter: string;
+  rootPath: string;
+  maxCells: number;
+};
 
 export type DashboardTarget = {
   machine: string | null;
@@ -163,11 +176,13 @@ export type SnapshotOptions = {
   sinceSeq?: number | null;
   statsRange: StatsRange;
   activityLimit?: number;
+  machineId?: MachineId;
 };
 
 export type SnapshotData = {
   version?: string | null;
   host?: string | null;
+  projects?: ProjectSummary[];
   seq: number;
   queue: QueueData;
   inbox?: InboxData | null;
@@ -261,7 +276,31 @@ export type ConnectionState =
   | { state: 'reconnecting'; attempt: number; reason: string }
   | { state: 'error'; message: string };
 
+export type MachineSession = {
+  id: MachineId;
+  kind: MachineKind;
+  name: string | null;
+  label: string;
+  target: DashboardTarget;
+  connection: ConnectionState;
+  url: string | null;
+  version: string | null;
+  host: string | null;
+  projects: ProjectSummary[];
+  orders: OrderItem[];
+  incidents: IncidentItem[];
+  cells: CellSummary[];
+  desiredCells: number;
+  stats: StatsData | null;
+  activity: ActivityEvent[];
+  lastEventSeq: number | null;
+  error: string | null;
+  paused: boolean;
+  generation: number;
+};
+
 export type DashboardState = {
+  machines: Record<MachineId, MachineSession>;
   selectedTarget: DashboardTarget | null;
   targetPickerOpen: boolean;
   tab: DashboardTab;
@@ -302,4 +341,58 @@ export type DashboardState = {
   newOrderField: ModalField;
   newOrderError: string | null;
   newOrderDraft: OrderDraft;
+};
+
+export const machineIdOf = (machine: string | null | undefined): MachineId => {
+  if (typeof machine !== 'string') return LOCAL_MACHINE_ID;
+  const normalized = machine.trim().toLowerCase();
+  return normalized.length > 0 ? normalized : LOCAL_MACHINE_ID;
+};
+
+export const machineKindOf = (id: MachineId): MachineKind =>
+  id === LOCAL_MACHINE_ID ? 'local' : 'vps';
+
+export const compareMachineSessions = (
+  a: Pick<MachineSession, 'id' | 'kind' | 'name'>,
+  b: Pick<MachineSession, 'id' | 'kind' | 'name'>,
+): number => {
+  if (a.kind !== b.kind) return a.kind === 'local' ? -1 : 1;
+  return (a.name ?? a.id).localeCompare(b.name ?? b.id);
+};
+
+export const sortMachineSessions = (
+  sessions: readonly MachineSession[],
+): MachineSession[] => [...sessions].sort(compareMachineSessions);
+
+export const createEmptyMachineSession = (
+  target: DashboardTarget,
+): MachineSession => {
+  const name =
+    typeof target.machine === 'string' && target.machine.trim().length > 0
+      ? target.machine.trim()
+      : null;
+  const id = machineIdOf(name);
+  const kind = machineKindOf(id);
+  return {
+    id,
+    kind,
+    name,
+    label: name ?? 'This computer',
+    target: { machine: name, cwd: target.cwd ?? null },
+    connection: { state: 'disconnected' },
+    url: null,
+    version: null,
+    host: null,
+    projects: [],
+    orders: [],
+    incidents: [],
+    cells: [],
+    desiredCells: 0,
+    stats: null,
+    activity: [],
+    lastEventSeq: null,
+    error: null,
+    paused: false,
+    generation: 0,
+  };
 };

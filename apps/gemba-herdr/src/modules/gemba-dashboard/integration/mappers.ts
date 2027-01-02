@@ -8,6 +8,7 @@ import type {
   IncidentItem,
   OpenPrItem,
   OrderDetail,
+  ProjectSummary,
   PrViewData,
   QueueData,
   SnapshotResult,
@@ -17,6 +18,41 @@ import type {
 export type RebaseEntry = {
   status?: string;
   reason?: string;
+};
+
+const normalizeProjects = (parsed: unknown): ProjectSummary[] => {
+  if (!Array.isArray(parsed)) return [];
+  const projects: ProjectSummary[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    if (
+      typeof raw.id !== 'string' ||
+      raw.id.trim().length === 0 ||
+      typeof raw.name !== 'string' ||
+      raw.name.trim().length === 0 ||
+      typeof raw.rootPath !== 'string' ||
+      raw.rootPath.trim().length === 0
+    ) {
+      continue;
+    }
+    projects.push({
+      id: raw.id.trim(),
+      name: raw.name.trim(),
+      adapter:
+        typeof raw.adapter === 'string' && raw.adapter.trim().length > 0
+          ? raw.adapter.trim()
+          : 'git-forge',
+      rootPath: raw.rootPath.trim(),
+      maxCells:
+        typeof raw.maxCells === 'number' &&
+        Number.isFinite(raw.maxCells) &&
+        raw.maxCells >= 1
+          ? Math.floor(raw.maxCells)
+          : 1,
+    });
+  }
+  return projects;
 };
 
 const normalizeActivityEvents = (parsed: unknown): ActivityEvent[] => {
@@ -310,10 +346,12 @@ export const parseSnapshot = (stdout: string): SnapshotResult | null => {
         ? rawHealth.host
         : null,
   );
+  const projects = normalizeProjects(raw.projects);
   return {
     unchanged: false,
     version,
     ...(host !== null ? { host } : {}),
+    ...(projects.length > 0 ? { projects } : {}),
     seq: raw.seq,
     queue,
     inbox,

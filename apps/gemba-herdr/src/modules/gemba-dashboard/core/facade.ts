@@ -9,7 +9,10 @@ import type {
   DashboardTab,
   DashboardTarget,
   HistoryFilter,
+  IncidentItem,
   KeyInput,
+  MachineId,
+  MachineSession,
   MergeMethod,
   ModalField,
   OrderItem,
@@ -17,6 +20,7 @@ import type {
   StatsRange,
   StatusFilter,
 } from '../domain/models.ts';
+import { machineIdOf } from '../domain/models.ts';
 import type { GembaClient } from '../integration/gemba-client.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
 import {
@@ -43,7 +47,15 @@ import {
   type RefreshRuntime,
 } from './actions/refresh.ts';
 import { createConnectionController } from './connection-controller.ts';
-import type { DashboardStore } from './store.ts';
+import {
+  allIncidents,
+  allOrders,
+  localMachine,
+  onlineCount,
+  projectMachineToState,
+  vpsMachines,
+  type DashboardStore,
+} from './store.ts';
 
 export type FacadeOptions = {
   client?: GembaClient;
@@ -60,9 +72,26 @@ export type DashboardFacade = {
   readonly usesTunnel: boolean;
   readonly isPaused: boolean;
   readonly target: () => DashboardTarget;
+  localMachine: () => MachineSession | null;
+  vpsMachines: () => MachineSession[];
+  allOrders: () => OrderItem[];
+  allIncidents: () => IncidentItem[];
+  onlineCount: () => number;
+  syncPool: (
+    targets: readonly DashboardTarget[],
+    notify: () => void,
+  ) => Promise<void>;
   refresh: (notify: () => void, opts?: RefreshOptions) => Promise<void>;
   connect: (notify: () => void) => Promise<void>;
+  connectMachine: (
+    target: DashboardTarget,
+    notify: () => void,
+  ) => Promise<void>;
   disconnect: (notify?: () => void) => Promise<void>;
+  disconnectMachine: (
+    machineId: MachineId,
+    notify?: () => void,
+  ) => Promise<void>;
   pause: (notify?: () => void) => Promise<void>;
   resume: (notify: () => void) => Promise<void>;
   selectTarget: (target: DashboardTarget, notify: () => void) => Promise<void>;
@@ -155,9 +184,17 @@ export const createDashboardFacade = (
       return connection.isPaused;
     },
     target: currentTarget,
+    localMachine: () => localMachine(store.state),
+    vpsMachines: () => vpsMachines(store.state),
+    allOrders: () => allOrders(store.state),
+    allIncidents: () => allIncidents(store.state),
+    onlineCount: () => onlineCount(store.state),
+    syncPool: connection.syncTargets,
     refresh: connection.refresh,
     connect: connection.connect,
+    connectMachine: connection.connectMachine,
     disconnect: connection.disconnect,
+    disconnectMachine: connection.disconnectMachine,
     pause: connection.pause,
     resume: connection.resume,
     selectTarget: async (target, notify) => {
@@ -197,6 +234,10 @@ export const createDashboardFacade = (
         type: 'disconnect',
       });
       pendingRefresh = false;
+      const nextMachineId = machineIdOf(target.machine);
+      if (store.state.machines[nextMachineId]) {
+        projectMachineToState(store, nextMachineId);
+      }
       await connection.connect(notify);
     },
     toggleTargetPicker: () => {
