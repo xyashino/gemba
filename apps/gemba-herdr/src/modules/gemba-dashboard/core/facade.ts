@@ -10,13 +10,10 @@ import type {
   DashboardTarget,
   HistoryFilter,
   IncidentItem,
-  KeyInput,
   MachineId,
   MachineSession,
   MergeMethod,
-  ModalField,
   OrderItem,
-  OrderPriority,
   StatsRange,
   StatusFilter,
 } from '../domain/models.ts';
@@ -24,12 +21,11 @@ import { machineIdOf } from '../domain/models.ts';
 import type { GembaClient } from '../integration/gemba-client.ts';
 import type { DashboardRepository } from '../integration/repository.ts';
 import {
-  applyClipboardPaste,
-  applyModalKey,
-  closeNewOrder,
-  openNewOrder,
-  submitNewOrder,
-} from './actions/new-order.ts';
+  scaleMachineCells,
+  startMachine,
+  stopMachine,
+  type StartServerFn,
+} from './actions/machine-actions.ts';
 import type { CliActionOptions } from './actions/order-actions.ts';
 import { pullRepo, runCliAction } from './actions/order-actions.ts';
 import {
@@ -60,6 +56,7 @@ import {
 export type FacadeOptions = {
   client?: GembaClient;
   getMachines?: () => readonly SharedMachineEntry[];
+  startServer?: StartServerFn;
   reconnectBackoffMs?: number;
   maxReconnectAttempts?: number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -92,6 +89,13 @@ export type DashboardFacade = {
     machineId: MachineId,
     notify?: () => void,
   ) => Promise<void>;
+  scaleMachineCells: (
+    machineId: MachineId,
+    count: number,
+    notify: () => void,
+  ) => Promise<void>;
+  stopMachine: (machineId: MachineId, notify: () => void) => Promise<void>;
+  startMachine: (machineId: MachineId, notify: () => void) => Promise<void>;
   pause: (notify?: () => void) => Promise<void>;
   resume: (notify: () => void) => Promise<void>;
   selectTarget: (target: DashboardTarget, notify: () => void) => Promise<void>;
@@ -117,15 +121,6 @@ export type DashboardFacade = {
   togglePlanCollapsed: (key: string) => void;
   selectInboxIssue: (issueNumber: number) => void;
   armConfirm: (key: string | null) => void;
-  openNewOrder: () => void;
-  closeNewOrder: () => void;
-  setNewOrderField: (field: ModalField) => void;
-  setNewOrderLine: (line: string) => void;
-  setNewOrderPriority: (priority: OrderPriority) => void;
-  setNewOrderParent: (parent: string) => void;
-  handleModalKey: (e: KeyInput) => ReturnType<typeof applyModalKey>;
-  pasteIntoModal: (value: string | null | undefined) => void;
-  submitNewOrder: (notify: () => void) => Promise<void>;
   openPrPreview: (order: OrderItem, notify: () => void) => Promise<void>;
   closePrPreview: () => void;
   setPreviewMergeMethod: (method: MergeMethod) => void;
@@ -195,6 +190,34 @@ export const createDashboardFacade = (
     connectMachine: connection.connectMachine,
     disconnect: connection.disconnect,
     disconnectMachine: connection.disconnectMachine,
+    scaleMachineCells: (machineId, count, notify) =>
+      scaleMachineCells(
+        store,
+        opts.client,
+        currentTarget,
+        machineId,
+        count,
+        (refreshNotify, refreshOpts) =>
+          connection.refreshMachine(machineId, refreshNotify, refreshOpts),
+        notify,
+      ),
+    stopMachine: (machineId, notify) =>
+      stopMachine(
+        store,
+        opts.client,
+        currentTarget,
+        connection.disconnectMachine,
+        machineId,
+        notify,
+      ),
+    startMachine: (machineId, notify) =>
+      startMachine(
+        store,
+        opts.startServer ?? (() => repo.runGemba(['server', 'start'])),
+        connection.connectMachine,
+        machineId,
+        notify,
+      ),
     pause: connection.pause,
     resume: connection.resume,
     selectTarget: async (target, notify) => {
@@ -314,24 +337,6 @@ export const createDashboardFacade = (
     armConfirm: (key) => {
       store.state.confirmKey = key;
     },
-    openNewOrder: () => openNewOrder(store),
-    closeNewOrder: () => closeNewOrder(store),
-    setNewOrderField: (field) => {
-      store.state.newOrderField = field;
-    },
-    setNewOrderLine: (line) => {
-      store.state.newOrderDraft.line = line;
-      store.state.newOrderError = null;
-    },
-    setNewOrderPriority: (priority) => {
-      store.state.newOrderDraft.priority = priority;
-    },
-    setNewOrderParent: (parent) => {
-      store.state.newOrderDraft.parent = parent;
-    },
-    handleModalKey: (e) => applyModalKey(store, e),
-    pasteIntoModal: (value) => applyClipboardPaste(store, value),
-    submitNewOrder: (notify) => submitNewOrder(store, repo, notify),
     openPrPreview: (order, notify) => openPrPreview(store, repo, order, notify),
     closePrPreview: () => closePrPreview(store),
     setPreviewMergeMethod: (method) => setPreviewMergeMethod(store, method),

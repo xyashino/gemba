@@ -32,10 +32,10 @@ import { discoverTargets } from '../domain/targets.ts';
 import { createGembaClient } from '../integration/gemba-client.ts';
 import { createDashboardRepository } from '../integration/repository.ts';
 import { renderActivity } from './activity-view.ts';
-import { renderHeader, renderTargetPopover } from './header.ts';
+import { renderHeader } from './header.ts';
 import { renderHistory } from './history-view.ts';
 import { renderIncidents } from './incidents-view.ts';
-import { renderNewOrderModal } from './new-order-modal.ts';
+import { renderOverall } from './overall-view.ts';
 import { renderPrPreview } from './pr-preview-modal.ts';
 import { button, runAsync } from './primitives.ts';
 import { renderQueue } from './queue-view.ts';
@@ -83,7 +83,6 @@ const resolvePoolTargets = (
 
 export default class GembaDashboard extends View {
   private readonly facade: DashboardFacade;
-  private modalFocus: FocusHandle | null = null;
   private previewFocus: FocusHandle | null = null;
   private lastRefreshAt = 0;
   private hiddenSinceAt: number | null = null;
@@ -100,9 +99,18 @@ export default class GembaDashboard extends View {
       openExternalUrl,
       client,
     );
+    const startServer = (target: DashboardTarget) => {
+      const opts: { timeout: number; on?: string; cwd?: string } = {
+        timeout: DEFAULT_TIMEOUT_MS,
+      };
+      if (target.machine) opts.on = target.machine;
+      if (target.cwd) opts.cwd = target.cwd;
+      return exec('gc', ['server', 'start'], opts);
+    };
     this.facade = createDashboardFacade(store, repo, resolveTarget, {
       client,
       getMachines,
+      startServer,
     });
   }
 
@@ -135,7 +143,7 @@ export default class GembaDashboard extends View {
       }
 
       const { state } = this.facade;
-      if (this.facade.isLoading || state.busy || state.newOrderOpen) return;
+      if (this.facade.isLoading || state.busy) return;
       if (
         state.connection.state === 'machine_offline' ||
         state.connection.state === 'needs_login' ||
@@ -160,15 +168,6 @@ export default class GembaDashboard extends View {
         });
       }
     });
-  }
-
-  private openNewOrder(cx: ViewContext): void {
-    this.facade.openNewOrder();
-    if (!this.modalFocus && typeof cx.focus_handle === 'function') {
-      this.modalFocus = cx.focus_handle();
-    }
-    this.modalFocus?.focus?.();
-    cx.notify();
   }
 
   private openPrPreview(order: OrderItem, cx: ViewContext): void {
@@ -344,19 +343,21 @@ export default class GembaDashboard extends View {
     const { state } = this.facade;
     const banner = this.renderConnectionBanner();
     const activeView =
-      state.tab === 'queue'
-        ? renderQueue(this.facade, p, (order, cx) =>
-            this.openPrPreview(order, cx),
-          )
-        : state.tab === 'history'
-          ? renderHistory(this.facade, p, (order, cx) =>
+      state.tab === 'overall'
+        ? renderOverall(this.facade, p)
+        : state.tab === 'queue'
+          ? renderQueue(this.facade, p, (order, cx) =>
               this.openPrPreview(order, cx),
             )
-          : state.tab === 'activity'
-            ? renderActivity(this.facade, p)
-            : state.tab === 'incidents'
-              ? renderIncidents(this.facade, p)
-              : renderStats(this.facade, p);
+          : state.tab === 'history'
+            ? renderHistory(this.facade, p, (order, cx) =>
+                this.openPrPreview(order, cx),
+              )
+            : state.tab === 'activity'
+              ? renderActivity(this.facade, p)
+              : state.tab === 'incidents'
+                ? renderIncidents(this.facade, p)
+                : renderStats(this.facade, p);
 
     return div()
       .relative()
@@ -375,22 +376,14 @@ export default class GembaDashboard extends View {
               .flex_1()
               .min_w(0)
               .h_full()
-              .child(
-                renderHeader(this.facade, p, (cx) => this.openNewOrder(cx)),
-              )
+              .child(renderHeader(this.facade, p))
               .child(renderTabs(this.facade, p))
               .when(Boolean(banner), (el) => el.child(banner))
               .child(activeView),
           ),
       )
-      .when(state.targetPickerOpen, (el) =>
-        el.child(renderTargetPopover(this.facade, p)),
-      )
       .when(Boolean(state.prPreview), (el) =>
         el.child(renderPrPreview(this.facade, this.previewFocus, p)),
-      )
-      .when(state.newOrderOpen, (el) =>
-        el.child(renderNewOrderModal(this.facade, this.modalFocus, p)),
       );
   }
 }

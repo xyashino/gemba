@@ -15,12 +15,12 @@ export const renderTabs = (
   const { state } = facade;
   const { activeCount, history } = buildBoardColumns({
     inboxIssues: state.inbox?.issues,
-    localOrders: state.queue?.orders ?? [],
+    localOrders: facade.allOrders(),
     openPrs: state.openPrs,
     currentHost: state.currentHost,
   });
   const awaitingCount = awaitingInboxIssues(state.inbox?.issues).length;
-  const incCount = state.incidents.length;
+  const incCount = facade.allIncidents().length;
 
   return h_flex()
     .w_full()

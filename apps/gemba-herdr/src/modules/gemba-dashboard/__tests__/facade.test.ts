@@ -161,51 +161,167 @@ describe('dashboard facade', () => {
     expect(repo.getChecks).toHaveBeenCalledTimes(1);
   });
 
-  it('creates and queues a new issue order via modal keyboard typing and submit', async () => {
+  it('scales, stops, and starts a machine via client HTTP and startServer', async () => {
     const store = createDashboardStore();
-    const runGemba = vi.fn(async () =>
-      ok({
-        issueNumber: 77,
-        issueUrl: 'https://github.com/xyashino/gemba/issues/77',
-        slug: 'new-order',
-      }),
-    );
-    const repo = createMockRepo({ runGemba });
-    const facade = createDashboardFacade(store, repo, () => ({
-      machine: null,
-      cwd: '/repo',
+    const send = vi.fn(async () => ({
+      ok: true as const,
+      status: 200,
+      body: '{}',
     }));
-
-    await facade.refresh(() => {});
-    facade.openNewOrder();
-    for (const ch of 'New Order') {
-      facade.handleModalKey({ key: ch });
-    }
-    facade.setNewOrderField('parent');
-    for (const ch of '12') {
-      facade.handleModalKey({ key: ch });
-    }
-    await facade.submitNewOrder(() => {});
-
-    expect(runGemba).toHaveBeenCalledWith([
-      'order',
-      'create',
-      '--title',
-      'New Order',
-      '--line',
-      'standard',
-      '--priority',
-      'medium',
-      '--parent',
-      '#12',
-      '--import',
-      '--json',
-    ]);
-    expect(facade.state.newOrderOpen).toBe(false);
-    expect(facade.state.notice).toBe('Created #77 (new-order)');
-    expect(facade.state.noticeUrl).toBe(
-      'https://github.com/xyashino/gemba/issues/77',
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 1,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send,
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const startServer = vi.fn(async () => ok('started'));
+    const repo = createMockRepo({
+      getSnapshot: vi.fn(async () =>
+        ok(
+          snapshotPayload({
+            queue: {
+              desired: 3,
+              cells: [{ cellId: 'cell-1', state: 'idle' }],
+              orders: [],
+            },
+          }),
+        ),
+      ),
+    });
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: null, cwd: '/repo' }),
+      { client, startServer },
     );
+
+    await facade.connect(() => {});
+    await facade.scaleMachineCells('local', 3, () => {});
+    expect(send).toHaveBeenCalledWith(
+      '/api/v1/cells/scale',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ count: 3 }),
+      },
+      'local',
+    );
+    expect(facade.state.machines.local?.desiredCells).toBe(3);
+
+    await facade.stopMachine('local', () => {});
+    expect(send).toHaveBeenCalledWith(
+      '/api/v1/shutdown',
+      { method: 'POST' },
+      'local',
+    );
+    expect(facade.state.machines.local?.connection).toEqual({
+      state: 'no_daemon',
+    });
+
+    await facade.startMachine('local', () => {});
+    expect(startServer).toHaveBeenCalledWith({ machine: null, cwd: '/repo' });
+    expect(client.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes the scaled non-active machine instead of the active target', async () => {
+    const store = createDashboardStore();
+    const send = vi.fn(async () => ({
+      ok: true as const,
+      status: 200,
+      body: '{}',
+    }));
+    const client = {
+      connected: true,
+      url: 'http://127.0.0.1:41234',
+      connect: vi.fn(async () => ({
+        status: 'connected' as const,
+        url: 'http://127.0.0.1:41234',
+        eventSeq: 1,
+      })),
+      disconnect: vi.fn(async () => {}),
+      send,
+      subscribeEvents: vi.fn(async () => {}),
+    };
+    const getSnapshot = vi.fn<DashboardRepository['getSnapshot']>(
+      async (arg) => {
+        if (arg.machineId === 'vps-eu') {
+          return ok(
+            snapshotPayload({
+              seq: 7,
+              queue: {
+                desired: 4,
+                cells: [{ cellId: 'vps-cell-1', state: 'running' }],
+                orders: [{ slug: 'vps-order', status: 'running' }],
+              },
+            }),
+          );
+        }
+        return ok(
+          snapshotPayload({
+            seq: 1,
+            queue: {
+              desired: 1,
+              cells: [{ cellId: 'local-cell-1', state: 'idle' }],
+              orders: [{ slug: 'local-order', status: 'queued' }],
+            },
+          }),
+        );
+      },
+    );
+    const repo = createMockRepo({ getSnapshot });
+    const facade = createDashboardFacade(
+      store,
+      repo,
+      () => ({ machine: null, cwd: '/repo' }),
+      {
+        client,
+        getMachines: () => [
+          {
+            name: 'vps-eu',
+            target: 'vps-eu',
+            state: 'connected',
+            hasGemba: true,
+          },
+        ],
+      },
+    );
+
+    await facade.connect(() => {});
+    await facade.connectMachine(
+      { machine: 'vps-eu', cwd: '/srv/eu' },
+      () => {},
+    );
+    getSnapshot.mockClear();
+
+    await facade.scaleMachineCells('vps-eu', 4, () => {});
+
+    expect(send).toHaveBeenCalledWith(
+      '/api/v1/cells/scale',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ count: 4 }),
+      },
+      'vps-eu',
+    );
+    expect(getSnapshot).toHaveBeenCalledTimes(1);
+    expect(getSnapshot).toHaveBeenCalledWith({
+      machineId: 'vps-eu',
+      sinceSeq: null,
+      statsRange: 'all',
+      activityLimit: 50,
+    });
+    expect(facade.state.machines['vps-eu']?.desiredCells).toBe(4);
+    expect(facade.state.machines['vps-eu']?.orders?.[0]?.slug).toBe(
+      'vps-order',
+    );
+    expect(facade.state.queue?.orders?.[0]?.slug).toBe('local-order');
   });
 
   it('requires two-step merge confirmation in PR preview and reports merge failure', async () => {
