@@ -178,8 +178,9 @@ describe.each(FORGES)('$binary forge', (forge) => {
 
       const body = fake.read().prs[0]!.body;
       expect(headingsOf(body)).toContain('## Decision');
-      expect(body).toContain(
-        '- `decisions/20261128-120000-genba-add-login.md`\n  - Add login form\n  - why: Users need accounts',
+      expect(body).toContain('- **Add login form** - Users need accounts');
+      expect(body).not.toContain(
+        'decisions/20261128-120000-genba-add-login.md',
       );
       expect(body).toContain('<summary>Builder report</summary>');
       expect(body).toContain('Built the form in `src/login.ts`.');

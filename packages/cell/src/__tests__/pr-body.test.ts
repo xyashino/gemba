@@ -208,13 +208,19 @@ describe('builder report', () => {
   });
 });
 
-describe('agent runs in delivery body', () => {
-  it('renders each step with agent, session id/url/command, cost and usage', () => {
+describe('agent runs and decisions in delivery body', () => {
+  it('renders agent runs as a compact table with session id only and total cost', () => {
     const body = deliverySections({
       title: 'Add login',
       objective: 'Let users sign in.',
       changes: '- Add login route',
-      decisions: [],
+      decisions: [
+        {
+          path: '.genba/memory/decisions/20261128-100000-genba-add-login.md',
+          summary: 'Add login route',
+          why: 'Users need to sign in before orders run',
+        },
+      ],
       report: '',
       checks: [],
       audit: null,
@@ -251,32 +257,29 @@ describe('agent runs in delivery body', () => {
             id: 'cop_1',
             command: 'copilot --resume=cop_1',
           },
-          costUsd: null,
+          costUsd: 0.06,
           usage: null,
         },
       ],
     });
 
     expect(body.full).toContain('<summary>Agent runs</summary>');
-    expect(body.full).toContain('### Step 1 - `plan` (attempt 1, completed)');
-    expect(body.full).toContain('- **Agent:** `claude` / `claude-sonnet-4-6`');
     expect(body.full).toContain(
-      '  - **ID:** `e0db879c-69c3-4646-9056-ef0c399a92e6`',
+      '| Step | Station | Status | Agent | Session | Cost | Usage | Duration |',
     );
     expect(body.full).toContain(
-      '  - **URL:** https://claude.ai/code/session_01FPtawZtgpyoezzVzypvGyB',
+      '| 1 | `plan` (#1) | completed | `claude` / `claude-sonnet-4-6` | `e0db879c-69c3-4646-9056-ef0c399a92e6` | `$0.14` | `12.4k` in, `3.1k` out, `48.2k` cache read | 42s |',
     );
     expect(body.full).toContain(
-      '  - **Command:** `claude --resume e0db879c-69c3-4646-9056-ef0c399a92e6`',
+      '| 2 | `build` (#1) | completed | `copilot` | `cop_1` | `$0.06` | _none_ | 1m 15s |',
     );
-    expect(body.full).toContain('- **Cost:** `$0.14`');
+    expect(body.full).toContain('**Total cost:** `$0.20` (1m 57s)');
+    expect(body.full).not.toContain('claude --resume');
+    expect(body.full).not.toContain('https://claude.ai/code/');
     expect(body.full).toContain(
-      '- **Usage:** `12.4k` in, `3.1k` out, `48.2k` cache read (42s)',
+      '- **Add login route** - Users need to sign in before orders run',
     );
-    expect(body.full).toContain('### Step 2 - `build` (attempt 1, completed)');
-    expect(body.full).toContain('- **Agent:** `copilot`');
-    expect(body.full).toContain('  - **Command:** `copilot --resume=cop_1`');
-    expect(body.full).toContain('- **Usage:** (1m 15s)');
+    expect(body.full).not.toContain('.genba/memory/decisions/');
   });
 
   it('omits the Agent runs block when there are no agent runs', () => {
