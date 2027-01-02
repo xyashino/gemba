@@ -132,5 +132,39 @@ describe('remote-url matching and machine eligibility', () => {
       queuedCount: 2,
       host: 'vps-eu',
     });
+
+    const fallbackWithoutRemoteUrl = machineEligibilityOf(
+      {
+        ...base,
+        host: 'factory-vps',
+        connection: { state: 'live', seq: 2, activity: 'streaming' },
+        projects: [
+          {
+            id: 'default',
+            name: 'default',
+            adapter: 'git-forge',
+            rootPath: '__default__',
+            maxCells: 1,
+            configJson: null,
+          },
+          {
+            id: 'proj-07608ffe',
+            name: 'genba',
+            adapter: 'git-forge',
+            rootPath: '/home/xyashino/genba',
+            maxCells: 1,
+            configJson: null,
+          },
+        ],
+      },
+      'https://github.com/xyashino/gemba.git',
+    );
+    expect(fallbackWithoutRemoteUrl).toMatchObject({
+      eligible: true,
+      reason: null,
+      projectId: 'proj-07608ffe',
+      projectName: 'genba',
+      host: 'factory-vps',
+    });
   });
 });
