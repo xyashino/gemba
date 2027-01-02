@@ -64,6 +64,9 @@ export const createSqliteStore = (sqlitePath: string): StorePort => {
     },
     listProjects: () =>
       db.select().from(projects).orderBy(inserted).all().map(toProject),
+    updateProject: (id, patch) => {
+      db.update(projects).set(patch).where(eq(projects.id, id)).run();
+    },
     deleteProject: (id) =>
       db
         .delete(projects)

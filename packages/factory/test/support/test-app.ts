@@ -56,7 +56,7 @@ export const createTestApp = (
     { port: PORT },
   );
   const call = async (
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     { token = CLI_TOKEN, body, headers, signal }: CallOptions = {},
   ): Promise<Response> =>

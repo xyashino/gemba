@@ -2,6 +2,7 @@ import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
 import { ensureDaemon, findDaemon } from '../daemon-link.ts';
+import { backfillProjectRemoteUrls } from './projects.ts';
 
 const STOP_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
@@ -43,6 +44,7 @@ export const runServerStart = async (
     deps,
     port !== undefined ? { port } : {},
   );
+  await backfillProjectRemoteUrls(deps, api);
   if (cells !== undefined) {
     await api.cells.scale({ count: cells });
   }

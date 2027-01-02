@@ -343,6 +343,15 @@ describe('createCliFactoryClient', () => {
       if (url.endsWith('/projects/proj-1') && init.method === 'GET') {
         return jsonResponse({ code: 200, project });
       }
+      if (url.endsWith('/projects/proj-1') && init.method === 'PATCH') {
+        return jsonResponse({
+          code: 200,
+          project: {
+            ...project,
+            configJson: { remoteUrl: 'https://github.com/org/genba.git' },
+          },
+        });
+      }
       if (init.method === 'DELETE') {
         return jsonResponse({ code: 200, deleted: true });
       }
@@ -361,6 +370,9 @@ describe('createCliFactoryClient', () => {
     await client.projects.create({ name: 'genba', rootPath: '/srv/genba' });
     await client.projects.list();
     await client.projects.get('proj-1');
+    await client.projects.update('proj-1', {
+      configJson: { remoteUrl: 'https://github.com/org/genba.git' },
+    });
     await client.projects.delete('proj-1', { force: true });
     await client.orders.list({ projectId: 'proj-1' });
     await client.incidents.list({ projectId: 'proj-1' });
@@ -368,13 +380,15 @@ describe('createCliFactoryClient', () => {
     await client.snapshot({ projectId: 'proj-1' });
 
     expect(calls[0]?.init.method).toBe('POST');
-    expect(calls[3]?.url).toBe(
+    expect(calls[3]?.init.method).toBe('PATCH');
+    expect(calls[3]?.url).toBe('http://127.0.0.1:9999/api/v1/projects/proj-1');
+    expect(calls[4]?.url).toBe(
       'http://127.0.0.1:9999/api/v1/projects/proj-1?force=true',
     );
-    expect(calls[3]?.init.method).toBe('DELETE');
-    expect(calls[4]?.url).toContain('projectId=proj-1');
+    expect(calls[4]?.init.method).toBe('DELETE');
     expect(calls[5]?.url).toContain('projectId=proj-1');
     expect(calls[6]?.url).toContain('projectId=proj-1');
     expect(calls[7]?.url).toContain('projectId=proj-1');
+    expect(calls[8]?.url).toContain('projectId=proj-1');
   });
 });

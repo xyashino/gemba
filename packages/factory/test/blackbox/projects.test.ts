@@ -4,6 +4,7 @@ import {
   createProjectContract,
   getProjectContract,
   listProjectsContract,
+  updateProjectContract,
 } from '@repo/contracts/projects.contract';
 import { factoryEventSchema } from '@repo/contracts/events.contract';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +83,23 @@ describe('projects API and project-scoped store', () => {
 
     const missing = await replyOf(app.call('GET', '/projects/does-not-exist'));
     expect(missing.status).toBe(404);
+
+    const updated = await replyOf(
+      app.call('PATCH', `/projects/${project.id}`, {
+        body: { configJson: { remoteUrl: 'https://github.com/org/alpha.git' } },
+      }),
+    );
+    expect(updated.status).toBe(200);
+    expect(
+      updateProjectContract.out[200].parse(updated.body).project.configJson,
+    ).toEqual({ remoteUrl: 'https://github.com/org/alpha.git' });
+
+    const missingPatch = await replyOf(
+      app.call('PATCH', '/projects/does-not-exist', {
+        body: { configJson: { remoteUrl: 'https://github.com/org/none.git' } },
+      }),
+    );
+    expect(missingPatch.status).toBe(404);
 
     const deleted = await replyOf(
       app.call('DELETE', `/projects/${project.id}`),

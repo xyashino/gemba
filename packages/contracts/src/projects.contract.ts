@@ -28,6 +28,10 @@ export const createProjectInputSchema = z.object({
   configJson: z.record(z.string(), z.unknown()).nullable().default(null),
 });
 
+export const updateProjectInputSchema = z.object({
+  configJson: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+
 export const listProjectsOutputSchema = z.object({
   code: z.literal(200),
   items: z.array(projectSchema),
@@ -61,6 +65,17 @@ export const getProjectContract = {
   },
 } satisfies ZodContract;
 
+export const updateProjectContract = {
+  in: { params: idParams, body: updateProjectInputSchema },
+  out: {
+    200: z.object({
+      code: z.literal(200),
+      project: projectSchema,
+    }),
+    404: errorResponse(404, 'not_found'),
+  },
+} satisfies ZodContract;
+
 export const deleteProjectContract = {
   in: {
     params: idParams,
@@ -84,4 +99,5 @@ export const deleteProjectContract = {
 export type ProjectAdapter = z.infer<typeof projectAdapterSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type CreateProjectInput = z.infer<typeof createProjectInputSchema>;
+export type UpdateProjectInput = z.infer<typeof updateProjectInputSchema>;
 export type ListProjectsOutput = z.infer<typeof listProjectsOutputSchema>;
