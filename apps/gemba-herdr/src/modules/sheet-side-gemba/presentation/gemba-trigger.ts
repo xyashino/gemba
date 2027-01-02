@@ -65,6 +65,6 @@ export const renderGembaTopTrigger = ({
         .child('現場'),
     )
     .child(
-      div().flex_1().truncate().text_size(12.5).font_semibold().child('GENBA'),
+      div().flex_1().truncate().text_size(12.5).font_semibold().child('GEMBA'),
     );
 };
