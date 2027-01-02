@@ -1,13 +1,10 @@
 import type { Part } from './description.ts';
 import {
-  VERIFICATION,
-  VERIFICATION_TITLE,
   isBlank,
   normalizedOf,
   parsePrTemplate,
   sectionEndOf,
   sizeOf,
-  verificationProblemsOf,
 } from './pr-template-parser.ts';
 import type { Item } from './pr-template-parser.ts';
 
@@ -15,7 +12,6 @@ export const PLACEHOLDERS = [
   'summary',
   'changes',
   'decision',
-  'verification',
   'audit_output',
   'work_order',
   'builder_report',
@@ -36,10 +32,6 @@ export const DEFAULT_PR_TEMPLATE = `## Summary
 ## Decision
 
 {{decision}}
-
-## Verification
-
-{{verification}}
 
 <details>
 <summary>Audit output</summary>
@@ -103,10 +95,7 @@ export const renderPrTemplate = (
   template: string,
   values: Partial<Record<Placeholder, string>>,
 ): string => {
-  const { items, names } = parsePrTemplate(
-    normalizedOf(template),
-    isPlaceholder,
-  );
+  const { items } = parsePrTemplate(normalizedOf(template), isPlaceholder);
   const removed = items.map(
     (item) =>
       (item.kind === 'placeholder' || item.kind === 'collapsed') &&
@@ -117,24 +106,26 @@ export const renderPrTemplate = (
     if (item?.kind !== 'heading') continue;
     const end = sectionEndOf(items, index + 1, item.level);
     let held = false;
+    let hasBare = false;
     let empty = true;
     for (let at = index + 1; at < end; at += 1) {
       const member = items[at];
-      if (member?.kind === 'placeholder' || member?.kind === 'collapsed') {
+      if (member?.kind === 'placeholder') {
+        held = true;
+        hasBare = true;
+      } else if (member?.kind === 'collapsed') {
         held = true;
       }
-      if (!(
-        removed[at] ||
-        member?.kind === 'blank' ||
-        member?.kind === 'rule'
-      )) {
+      const ignorable =
+        removed[at] || member?.kind === 'blank' || member?.kind === 'rule';
+      if (!ignorable && !(hasBare && member?.kind === 'collapsed')) {
         empty = false;
       }
     }
     if (held && empty) removed[index] = true;
   }
   const kept = items.filter((_, index) => !removed[index]);
-  const body = kept
+  return kept
     .filter(
       (item, index) =>
         !(item.kind === 'blank' && kept[index - 1]?.kind === 'blank'),
@@ -142,12 +133,6 @@ export const renderPrTemplate = (
     .map((item) => renderedOf(item, values))
     .join('\n')
     .trim();
-  const verification = (values.verification ?? '').trim();
-  const appended =
-    names.includes(VERIFICATION) || verification === ''
-      ? []
-      : [`## ${VERIFICATION_TITLE}\n\n${verification}`];
-  return [body, ...appended].filter((part) => part !== '').join('\n\n');
 };
 
 export const templateLayout =
@@ -164,12 +149,10 @@ export const templateProblemsOf = (raw: string): string[] => {
     return [`template is larger than ${TEMPLATE_LIMIT} bytes`];
   }
   if (isBlank(template)) return ['template is empty'];
-  const { items, problems, names } = parsePrTemplate(template, isPlaceholder);
+  const { problems, names } = parsePrTemplate(template, isPlaceholder);
   const counts = new Map<Placeholder, number>();
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-  const lineProblems = [...problems, ...verificationProblemsOf(items)].sort(
-    (a, b) => a.line - b.line,
-  );
+  const lineProblems = [...problems].sort((a, b) => a.line - b.line);
   return [
     ...lineProblems.map(({ line, message }) => `line ${line}: ${message}`),
     ...[...counts]

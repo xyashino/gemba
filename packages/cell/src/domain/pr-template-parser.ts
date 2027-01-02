@@ -7,10 +7,6 @@ const COLLAPSED_LABELS: readonly string[] = [
   'Stations',
   'Agent runs',
 ];
-export const VERIFICATION = 'verification';
-export const VERIFICATION_TITLE = 'Verification';
-const VERIFICATION_LABEL = /verification/i;
-const ANY_LEVEL = 6;
 const DETAILS_OPEN = '<details>';
 const DETAILS_CLOSE = '</details>';
 const SUMMARY_LINE = /^<summary>(.*)<\/summary>$/;
@@ -112,7 +108,6 @@ const nextContentAt = (lines: readonly string[], from: number): number => {
   return -1;
 };
 
-// A collapsed block is exactly: <details>, <summary> with a built-in label, one placeholder other than verification, </details>. Blank lines may sit between.
 const collapsedAt = (
   lines: readonly string[],
   open: number,
@@ -126,7 +121,6 @@ const collapsedAt = (
   const name = PLACEHOLDER_LINE.exec(trimmedAt(lines, body))?.[1] ?? '';
   if (
     !COLLAPSED_LABELS.includes(label) ||
-    name === VERIFICATION ||
     !isPlaceholder(name) ||
     trimmedAt(lines, close) !== DETAILS_CLOSE
   ) {
@@ -216,15 +210,6 @@ const classify = (
   return { kind: 'text', ...base };
 };
 
-const holdsVerification = (
-  items: readonly Item[],
-  from: number,
-  to: number,
-): boolean =>
-  items
-    .slice(from, to)
-    .some((item) => item.kind === 'placeholder' && item.name === VERIFICATION);
-
 export const isBlank = (text: string): boolean => text.trim() === '';
 
 export const sizeOf = (text: string): number =>
@@ -266,7 +251,7 @@ export const parsePrTemplate = (
     if (block === null) {
       problems.push({
         line: index + 1,
-        message: `collapsed block must be ${DETAILS_OPEN}, <summary>LABEL</summary> with LABEL one of ${COLLAPSED_LABELS.join(', ')}, one placeholder other than {{verification}}, ${DETAILS_CLOSE}`,
+        message: `collapsed block must be ${DETAILS_OPEN}, <summary>LABEL</summary> with LABEL one of ${COLLAPSED_LABELS.join(', ')}, one built-in placeholder, ${DETAILS_CLOSE}`,
       });
       index = skipBlockAt(lines, index, problems, isPlaceholder);
     } else {
@@ -275,68 +260,4 @@ export const parsePrTemplate = (
     }
   }
   return { items, problems, names: namesIn(lines, isPlaceholder) };
-};
-
-export const verificationProblemsOf = (items: readonly Item[]): Problem[] => {
-  const covered = new Set<number>();
-  const cover = (from: number, to: number): void => {
-    for (let index = from; index < to; index += 1) covered.add(index);
-  };
-  let holder = -1;
-  let holderLevel = ANY_LEVEL;
-  items.forEach((item, index) => {
-    if (item.kind === 'heading') {
-      holder = index;
-      holderLevel = item.level;
-      if (VERIFICATION_LABEL.test(item.text)) {
-        cover(index + 1, sectionEndOf(items, index + 1, item.level));
-      }
-    }
-    if (item.kind === 'placeholder' && item.name === VERIFICATION) {
-      cover(holder + 1, sectionEndOf(items, holder + 1, holderLevel));
-    }
-  });
-  const problems: Problem[] = [];
-  items.forEach((item, index) => {
-    if (item.kind === 'heading' && VERIFICATION_LABEL.test(item.text)) {
-      if (item.text !== VERIFICATION_TITLE) {
-        problems.push({
-          line: item.line,
-          message: `verification heading must be exactly "${VERIFICATION_TITLE}", found "${item.text}"`,
-        });
-      }
-      if (
-        !holdsVerification(
-          items,
-          index + 1,
-          sectionEndOf(items, index + 1, item.level),
-        )
-      ) {
-        problems.push({
-          line: item.line,
-          message: `verification heading must hold {{${VERIFICATION}}}`,
-        });
-      }
-    }
-    if (!covered.has(index)) return;
-    if (item.kind === 'placeholder' && item.name !== VERIFICATION) {
-      problems.push({
-        line: item.line,
-        message: `verification section holds placeholder {{${item.name}}}, only {{${VERIFICATION}}} may stand bare there; put others in a built-in collapsed block`,
-      });
-    }
-    if (item.kind === 'text') {
-      problems.push({
-        line: item.line,
-        message: `verification section holds template text "${item.raw.trim()}", only placeholders, rules, blank lines and built-in collapsed blocks are allowed`,
-      });
-    }
-    if (item.kind === 'heading') {
-      problems.push({
-        line: item.line,
-        message: `verification section holds a heading "${item.text}"`,
-      });
-    }
-  });
-  return problems;
 };

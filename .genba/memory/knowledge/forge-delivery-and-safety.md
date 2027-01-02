@@ -59,21 +59,20 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 
 Read from repo root (never worktree). Missing file uses built-in `DEFAULT_PR_TEMPLATE` (the only built-in fallback for repo files).
 
-Placeholders (`{{name}}`, trimmed alone on a line, max once each): `{{summary}}`, `{{changes}}`, `{{decision}}`, `{{verification}}`, `{{audit_output}}`, `{{work_order}}`, `{{builder_report}}`, `{{stations}}`, `{{agent_runs}}`.
+Placeholders (`{{name}}`, trimmed alone on a line, max once each): `{{summary}}`, `{{changes}}`, `{{decision}}`, `{{audit_output}}`, `{{work_order}}`, `{{builder_report}}`, `{{stations}}`, `{{agent_runs}}`.
 
 Grammar (`pr-template.ts`, <= 16 KiB after LF normalization):
 - Every non-comment line is: blank, `{{name}}`, static ATX heading, thematic break (`---`/`***`/`___` after blank or file start), built-in `<details><summary>LABEL</summary>{{...}}</details>` (`Audit output`, `Work order`, `Builder report`, `Stations`, `Agent runs`), or static text (no `{{`, `}}`, `<`, code fences, setext underlines, or bare list/quote markers).
 - Empty values drop their line/collapsed block and empty headings.
-- Verification guard: any heading containing `Verification` must read `Verification` and hold `{{verification}}`; only `{{verification}}` may stand bare in verification sections; no `{{verification}}` in template appends `## Verification` automatically.
 - Invalid template stops delivery with `env_error` before push; `genba doctor` checks `pr template`.
 
 ## Delivered Body, Human Edits & Size Limits
 
-Default sections: `Summary` (`## Objective` else first paragraph else title), `Changes` (`commit.txt` body), `Decision` (`**summary** - why`, no raw ADR file path), `Verification` (recorded gate commits + audit verdict, never faked), and collapsed `Work order`, `Builder report` (scrubbed of `.cell/`), `Audit output`, `Stations`, `Agent runs` (Markdown table with session ID only plus total cost/duration summary line). Inserted text cannot inject headings, fences, `<details>`, or genba markers.
+Default sections: `Summary` (`## Objective` else first paragraph else title), `Changes` (`commit.txt` body), `Decision` (`**summary** - why`, no raw ADR file path), and collapsed `Work order`, `Builder report` (scrubbed of `.cell/`), `Audit output`, `Stations`, `Agent runs` (Markdown table with session ID only plus total cost/duration summary line). Inserted text cannot inject headings, fences, `<details>`, or genba markers.
 
 - Linked order PRs (`order.issueNumber` set): `deliverySections` uses `compact: true`, omitting verbose `audit_output`, `work_order`, `builder_report`, `stations`, and `agent_runs` blocks in favor of a single `Run:` footer line. After `publishPr` succeeds, `postRunRecordComments` posts the full run record (line, PR link, tables, collapsible report/audit, and scrubbed per-station prompts) as order issue comments, chunking oversized records within `BODY_LIMITS` (`github: 65536`, `gitlab: 131000`). Secret findings or `commentIssue` errors log warnings instead of failing delivery. Orphan PRs keep the full PR body.
 - Human edits: Genba writes only between `<!-- genba:start -->` and `<!-- genba:end -->`. Missing/broken markers preserve existing description with warning. Hand-edited titles stay (`genba:title` marker tracks Genba-set titles). Only `open` PR/MR is reused.
-- Size limits: GitHub 65536 chars, GitLab 1 MB (`BODY_LIMITS` in `pr-body.ts`), Linux argv `< 131000` bytes, title `<= 255` chars. Shortens collapsed sections first, then Changes/Decision, then `Summary`; markers, `Summary`, and `Verification` survive.
+- Size limits: GitHub 65536 chars, GitLab 1 MB (`BODY_LIMITS` in `pr-body.ts`), Linux argv `< 131000` bytes, title `<= 255` chars. Shortens collapsed sections first, then Changes/Decision, then `Summary`; markers and `Summary` survive.
 
 ## Blocked-Work Handoff (`Escalate`)
 

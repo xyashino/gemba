@@ -87,50 +87,20 @@ const headingsOf = (body: string): string[] =>
 
 describe.each(FORGES)('$binary forge', (forge) => {
   describe('layout', () => {
-    it('shows summary, changes and verification before the collapsed blocks', async () => {
+    it('shows summary and changes before the collapsed blocks', async () => {
       const { fake, port, pr } = setup(forge);
 
       await port.publishPr({ ...pr, body: delivery() });
 
       const body = fake.read().prs[0]!.body;
-      expect(headingsOf(body)).toEqual([
-        '## Summary',
-        '## Changes',
-        '## Verification',
-      ]);
-      expect(body.indexOf('## Verification')).toBeLessThan(
+      expect(headingsOf(body)).toEqual(['## Summary', '## Changes']);
+      expect(body.indexOf('## Changes')).toBeLessThan(
         body.indexOf('<details>'),
       );
+      expect(body).not.toContain('## Verification');
     });
 
-    it('says nothing ran when no check has a recorded run', async () => {
-      const { fake, port, pr } = setup(forge);
-
-      await port.publishPr({ ...pr, body: delivery({ checks: [] }) });
-
-      const body = fake.read().prs[0]!.body;
-      expect(body).toContain(
-        'No checks ran: nothing was verified automatically.',
-      );
-      expect(body).not.toContain('passed at');
-    });
-
-    it('lists each recorded check with the commit it passed at', async () => {
-      const { fake, port, pr } = setup(forge);
-
-      await port.publishPr({
-        ...pr,
-        body: delivery({
-          checks: [{ command: 'make test', commit: 'abcdef1234567' }],
-        }),
-      });
-
-      expect(fake.read().prs[0]!.body).toContain(
-        '`make test` passed at `abcdef1`',
-      );
-    });
-
-    it('shows the audit verdict and collapses the audit output', async () => {
+    it('collapses the audit output without a verification section', async () => {
       const { fake, port, pr } = setup(forge);
 
       await port.publishPr({
@@ -141,7 +111,8 @@ describe.each(FORGES)('$binary forge', (forge) => {
       });
 
       const body = fake.read().prs[0]!.body;
-      expect(body).toContain('Audit verdict: pass at `abcdef1`');
+      expect(body).not.toContain('## Verification');
+      expect(body).not.toContain('Audit verdict:');
       expect(body).toContain('<summary>Audit output</summary>');
       expect(body).toContain('Scope matches.');
     });
@@ -232,7 +203,7 @@ describe.each(FORGES)('$binary forge', (forge) => {
       const lines = fake.read().prs[0]!.body.split('\n');
       expect(
         lines.filter((line) => /^[\s>*+\-\d.)]*#{1,6}\s/.test(line)),
-      ).toEqual(['## Summary', '## Changes', '## Verification']);
+      ).toEqual(['## Summary', '## Changes']);
       expect(lines).not.toContain('---');
       expect(lines).not.toContain('===');
       expect(lines.join('\n')).not.toContain('<h2>');
@@ -281,7 +252,6 @@ describe.each(FORGES)('$binary forge', (forge) => {
       const order = [
         '## Summary',
         '## Changes',
-        '## Verification',
         '<summary>Audit output</summary>',
         '<summary>Work order</summary>',
         '<summary>Stations</summary>',
@@ -316,12 +286,9 @@ describe.each(FORGES)('$binary forge', (forge) => {
       });
 
       const body = fake.read().prs[0]!.body;
-      expect(headingsOf(body)).toEqual([
-        '## Summary',
-        '## Changes',
-        '## Verification',
-      ]);
+      expect(headingsOf(body)).toEqual(['## Summary', '## Changes']);
       expect(body).toContain('Run: 1 step | 1m 30s | $0.35');
+      expect(body).not.toContain('## Verification');
       expect(body).not.toContain('<details>');
     });
   });
@@ -519,7 +486,7 @@ describe.each(FORGES)('$binary forge', (forge) => {
   });
 
   describe('size', () => {
-    it('fits a huge report and order within the forge limit, keeping summary and verification', async () => {
+    it('fits a huge report and order within the forge limit, keeping summary', async () => {
       const { fake, port, pr } = setup(forge);
 
       await port.publishPr({
@@ -537,7 +504,6 @@ describe.each(FORGES)('$binary forge', (forge) => {
       );
       expect(body).toContain('_Shortened to fit the forge limit._');
       expect(body).toContain('Ship the login.');
-      expect(body).toContain('`make test` passed at `abcdef1`');
       expect(body).toContain(GENBA_START);
       expect(body).toContain(GENBA_END);
     });
@@ -559,7 +525,7 @@ describe.each(FORGES)('$binary forge', (forge) => {
       );
       expect(body).toContain('## Summary');
       expect(body).toContain('_Shortened to fit the forge limit._');
-      expect(body).toContain('`make test` passed at `abcdef1`');
+      expect(body).not.toContain('## Verification');
     });
 
     it('shortens a huge andon failure and keeps its marker', async () => {
@@ -835,7 +801,7 @@ describe.each(FORGES)('$binary custom template', (forge) => {
     '',
     '## Tests',
     '',
-    '{{verification}}',
+    '{{decision}}',
     '',
   ].join('\n');
 
@@ -845,7 +811,15 @@ describe.each(FORGES)('$binary custom template', (forge) => {
     await port.publishPr({
       ...pr,
       body: delivery(
-        { checks: [{ command: 'make test', commit: 'abcdef1234567' }] },
+        {
+          decisions: [
+            {
+              path: 'decisions/20261128-120000-genba-add-login.md',
+              summary: 'Add login form',
+              why: 'Users need accounts',
+            },
+          ],
+        },
         custom,
       ),
     });
@@ -853,13 +827,14 @@ describe.each(FORGES)('$binary custom template', (forge) => {
     const body = fake.read().prs[0]!.body;
     expect(body).toContain('# Delivery notes');
     expect(headingsOf(body)).toEqual(['## Tests']);
-    expect(body).toContain('`make test` passed at `abcdef1`');
+    expect(body).toContain('- **Add login form** - Users need accounts');
     expect(body).not.toContain('## Changes');
+    expect(body).not.toContain('## Verification');
     expect(body).toContain(GENBA_START);
     expect(body).toContain(GENBA_END);
   });
 
-  it('appends the recorded runs when the template has no verification placeholder', async () => {
+  it('does not append a Verification section when the template has no verification placeholder', async () => {
     const { fake, port, pr } = setup(forge);
 
     await port.publishPr({
@@ -871,8 +846,8 @@ describe.each(FORGES)('$binary custom template', (forge) => {
     });
 
     const body = fake.read().prs[0]!.body;
-    expect(headingsOf(body)).toContain('## Verification');
-    expect(body).toContain('`make test` passed at `abcdef1`');
+    expect(headingsOf(body)).not.toContain('## Verification');
+    expect(body).not.toContain('`make test` passed at `abcdef1`');
   });
 
   it('keeps a genba marker written into the template out of the body', async () => {
@@ -904,7 +879,19 @@ describe.each(FORGES)('$binary custom template', (forge) => {
 
     await port.publishPr({
       ...pr,
-      body: delivery({ objective: 'o'.repeat(140_000) }, custom),
+      body: delivery(
+        {
+          objective: 'o'.repeat(140_000),
+          decisions: [
+            {
+              path: 'decisions/20261128-120000-genba-add-login.md',
+              summary: 'Add login form',
+              why: 'Users need accounts',
+            },
+          ],
+        },
+        custom,
+      ),
     });
 
     const body = fake.read().prs[0]!.body;

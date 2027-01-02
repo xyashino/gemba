@@ -355,8 +355,8 @@ describe('compact delivery body and run summary line', () => {
       '- **Add login route** - Users need to sign in before orders run',
     );
     expect(body.full).not.toContain('.genba/memory/decisions/');
-    expect(body.full).toContain('## Verification');
-    expect(body.full).toContain('Audit verdict: pass at `abcdef1`');
+    expect(body.full).not.toContain('## Verification');
+    expect(body.full).not.toContain('Audit verdict:');
     expect(body.full).toContain('Run: 3 steps | 7m 35s | $0.86');
     expect(body.full).not.toContain('<summary>Work order</summary>');
     expect(body.full).not.toContain('<summary>Stations</summary>');
