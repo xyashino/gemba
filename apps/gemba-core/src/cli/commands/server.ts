@@ -1,12 +1,9 @@
 import { EXIT } from '#domain/exit-codes.ts';
 import type { CliDeps } from '../context.ts';
 import { CliError } from '../context.ts';
+import { parseCellCount, waitForProcessExit } from '../daemon-helpers.ts';
 import { ensureDaemon, findDaemon } from '../daemon-link.ts';
 import { backfillProjectRemoteUrls } from './projects.ts';
-
-const STOP_TIMEOUT_MS = 10_000;
-const POLL_MS = 100;
-const MAX_CELLS = 32;
 
 export type ServerStartOptions = {
   cells?: string;
@@ -15,14 +12,6 @@ export type ServerStartOptions = {
 
 export type ServerStatusOptions = {
   json: boolean;
-};
-
-const parseCells = (value: string): number => {
-  const count = Number(value);
-  if (!/^\d+$/.test(value) || count > MAX_CELLS) {
-    throw new CliError(`cell count must be 0-${MAX_CELLS}, found "${value}"`);
-  }
-  return count;
 };
 
 const parsePort = (value: string): number => {
@@ -39,7 +28,7 @@ export const runServerStart = async (
 ): Promise<number> => {
   const port = options.port !== undefined ? parsePort(options.port) : undefined;
   const cells =
-    options.cells !== undefined ? parseCells(options.cells) : undefined;
+    options.cells !== undefined ? parseCellCount(options.cells) : undefined;
   const { api, url } = await ensureDaemon(
     deps,
     port !== undefined ? { port } : {},
@@ -60,13 +49,7 @@ export const runServerStop = async (deps: CliDeps): Promise<number> => {
     return EXIT.ok;
   }
   await link.api.shutdown();
-  const deadline = Date.now() + STOP_TIMEOUT_MS;
-  while (deps.process.isAlive(link.health.pid)) {
-    if (Date.now() > deadline) {
-      throw new CliError(`gc server ${link.health.pid} did not exit`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
+  await waitForProcessExit(deps, link.health.pid, 'gc server');
   deps.out('gc server stopped');
   return EXIT.ok;
 };

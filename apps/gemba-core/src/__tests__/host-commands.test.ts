@@ -13,12 +13,12 @@ import { ApiError } from '@repo/factory-client/errors';
 import { createGitAdapter } from '@repo/cell/probes';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runCellList, runCellScale } from '../cli/commands/cells.ts';
+import { cellListCommand, cellScaleCommand } from '../cli/commands/cells.ts';
 import { runImport, runRun } from '../cli/commands/orders.ts';
 import {
-  runProjectAdd,
-  runProjectList,
-  runProjectRm,
+  projectAddCommand,
+  projectListCommand,
+  projectRmCommand,
 } from '../cli/commands/projects.ts';
 import {
   runServerStart,
@@ -404,13 +404,16 @@ describe('gc project commands', () => {
     const out: string[] = [];
 
     expect(
-      await runProjectAdd(depsOf(tmpdir(), out), {
-        path: dir,
-        adapter: 'dir',
-        name: 'docs',
-        maxCells: '2',
-        json: true,
-      }),
+      await projectAddCommand.runRaw(depsOf(tmpdir(), out), [
+        dir,
+        '--adapter',
+        'dir',
+        '--name',
+        'docs',
+        '--max-cells',
+        '2',
+        '--json',
+      ]),
     ).toBe(EXIT.ok);
     expect(JSON.parse(out.join('\n'))).toMatchObject({
       name: 'docs',
@@ -421,16 +424,17 @@ describe('gc project commands', () => {
 
     const listOut: string[] = [];
     expect(
-      await runProjectList(depsOf(tmpdir(), listOut), { json: true }),
+      await projectListCommand.runRaw(depsOf(tmpdir(), listOut), ['--json']),
     ).toBe(EXIT.ok);
     expect(JSON.parse(listOut.join('\n'))).toHaveLength(1);
 
     const rmOut: string[] = [];
     expect(
-      await runProjectRm(depsOf(tmpdir(), rmOut), 'proj-docs', {
-        force: true,
-        json: true,
-      }),
+      await projectRmCommand.runRaw(depsOf(tmpdir(), rmOut), [
+        'proj-docs',
+        '--force',
+        '--json',
+      ]),
     ).toBe(EXIT.ok);
     expect(state.calls).toContainEqual({
       op: 'projects.delete',
@@ -440,20 +444,19 @@ describe('gc project commands', () => {
 
   it('rejects invalid adapter, max-cells, or missing path', async () => {
     await expect(
-      runProjectAdd(depsOf(tmpdir(), []), { adapter: 'bogus', json: false }),
+      projectAddCommand.runRaw(depsOf(tmpdir(), []), ['--adapter', 'bogus']),
     ).rejects.toBeInstanceOf(CliError);
     await expect(
-      runProjectAdd(depsOf(tmpdir(), []), {
-        path: tmpdir(),
-        maxCells: '0',
-        json: false,
-      }),
+      projectAddCommand.runRaw(depsOf(tmpdir(), []), [
+        tmpdir(),
+        '--max-cells',
+        '0',
+      ]),
     ).rejects.toBeInstanceOf(CliError);
     await expect(
-      runProjectAdd(depsOf(tmpdir(), []), {
-        path: join(tmpdir(), 'does-not-exist-xyz'),
-        json: false,
-      }),
+      projectAddCommand.runRaw(depsOf(tmpdir(), []), [
+        join(tmpdir(), 'does-not-exist-xyz'),
+      ]),
     ).rejects.toBeInstanceOf(CliError);
   });
 
@@ -466,12 +469,14 @@ describe('gc project commands', () => {
     );
     const out: string[] = [];
 
-    const code = await runProjectAdd(depsOf(tmpdir(), out), {
-      path: repo,
-      adapter: 'git-forge',
-      name: 'genba',
-      json: true,
-    });
+    const code = await projectAddCommand.runRaw(depsOf(tmpdir(), out), [
+      repo,
+      '--adapter',
+      'git-forge',
+      '--name',
+      'genba',
+      '--json',
+    ]);
 
     expect(code).toBe(EXIT.ok);
     expect(JSON.parse(out.join('\n'))).toMatchObject({
@@ -488,12 +493,10 @@ describe('gc project commands', () => {
     const processes = createProcessAdapter();
     const git = { ...createGitAdapter(processes), remoteUrl };
 
-    const code = await runProjectAdd(depsOf(tmpdir(), out, { git }), {
-      path: dir,
-      adapter: 'dir',
-      name: 'notes',
-      json: true,
-    });
+    const code = await projectAddCommand.runRaw(
+      depsOf(tmpdir(), out, { git }),
+      [dir, '--adapter', 'dir', '--name', 'notes', '--json'],
+    );
 
     expect(code).toBe(EXIT.ok);
     expect(remoteUrl).not.toHaveBeenCalled();
@@ -504,12 +507,14 @@ describe('gc project commands', () => {
     const repo = makeRepo();
     const out: string[] = [];
 
-    const code = await runProjectAdd(depsOf(tmpdir(), out), {
-      path: repo,
-      adapter: 'git-forge',
-      name: 'no-remote',
-      json: true,
-    });
+    const code = await projectAddCommand.runRaw(depsOf(tmpdir(), out), [
+      repo,
+      '--adapter',
+      'git-forge',
+      '--name',
+      'no-remote',
+      '--json',
+    ]);
 
     expect(code).toBe(EXIT.ok);
     expect(JSON.parse(out.join('\n')).configJson).toBeNull();
@@ -590,12 +595,14 @@ describe('gc project commands', () => {
     ];
     const out: string[] = [];
 
-    const code = await runProjectAdd(depsOf(tmpdir(), out), {
-      path: repo,
-      adapter: 'git-forge',
-      name: 'readded',
-      json: true,
-    });
+    const code = await projectAddCommand.runRaw(depsOf(tmpdir(), out), [
+      repo,
+      '--adapter',
+      'git-forge',
+      '--name',
+      'readded',
+      '--json',
+    ]);
 
     expect(code).toBe(EXIT.ok);
     expect(JSON.parse(out.join('\n'))).toMatchObject({
@@ -628,7 +635,9 @@ describe('gc project commands', () => {
     ];
     const out: string[] = [];
 
-    const code = await runProjectList(depsOf(tmpdir(), out), { json: true });
+    const code = await projectListCommand.runRaw(depsOf(tmpdir(), out), [
+      '--json',
+    ]);
 
     expect(code).toBe(EXIT.ok);
     expect(JSON.parse(out.join('\n'))).toMatchObject([
@@ -652,9 +661,9 @@ describe('gc cell commands', () => {
       },
     ];
     const jsonOut: string[] = [];
-    expect(await runCellList(depsOf(tmpdir(), jsonOut), { json: true })).toBe(
-      EXIT.ok,
-    );
+    expect(
+      await cellListCommand.runRaw(depsOf(tmpdir(), jsonOut), ['--json']),
+    ).toBe(EXIT.ok);
     expect(JSON.parse(jsonOut.join('\n'))).toMatchObject({
       desired: 1,
       crashLoop: false,
@@ -662,7 +671,7 @@ describe('gc cell commands', () => {
     });
 
     const textOut: string[] = [];
-    expect(await runCellList(depsOf(tmpdir(), textOut), { json: false })).toBe(
+    expect(await cellListCommand.runRaw(depsOf(tmpdir(), textOut), [])).toBe(
       EXIT.ok,
     );
     expect(textOut.join('\n')).toContain('cell-1');
@@ -671,7 +680,7 @@ describe('gc cell commands', () => {
   it('scales cells with optional force flag and rejects invalid counts', async () => {
     const out: string[] = [];
     expect(
-      await runCellScale(depsOf(tmpdir(), out), '2', { force: true }),
+      await cellScaleCommand.runRaw(depsOf(tmpdir(), out), ['2', '--force']),
     ).toBe(EXIT.ok);
     expect(state.calls).toContainEqual({
       op: 'cells.scale',
@@ -679,7 +688,7 @@ describe('gc cell commands', () => {
     });
 
     await expect(
-      runCellScale(depsOf(tmpdir(), []), 'nope'),
+      cellScaleCommand.runRaw(depsOf(tmpdir(), []), ['nope']),
     ).rejects.toBeInstanceOf(CliError);
   });
 });
