@@ -36,7 +36,7 @@ stations:
     operator: builder
 deliver:
   to: new-pr
-  report: .cell/build/report.md
+  report: build.report
   requireAdr: false
 `,
   MANIFEST.operators,
@@ -293,17 +293,46 @@ const makeJob = (
 };
 
 describe('issue delivery and escalation', () => {
-  it('adds Closes #N to delivered PR body, skips orders/*.md deletion, and syncs delivered labels', async () => {
-    const { forge, publishCalls, labelCalls } = makeForge();
-    const { job, git } = makeJob(forge, { issueNumber: 42 });
+  it('adds Closes #N to compact delivered PR body, posts run record comment on issue, skips orders/*.md deletion, and syncs delivered labels', async () => {
+    const { forge, publishCalls, commentCalls, labelCalls } = makeForge();
+    const { job, git } = makeJob(forge, {
+      issueNumber: 42,
+      files: {
+        '/repo/.worktrees/42-demo/.cell/build/prompt.md':
+          '# Role: Builder\n\nWork in /repo/src/index.ts',
+        '/repo/.worktrees/42-demo/.cell/build/report.md':
+          'Implemented demo in /repo/src/index.ts',
+      },
+    });
 
     const run = await runDeliverStation(job, WORKSPACE);
 
     expect(run.outcome.kind).toBe('passed');
     expect(git.removeTracked).not.toHaveBeenCalled();
     expect(publishCalls).toHaveLength(1);
-    expect(publishCalls[0]!.body.full).toContain('Closes #42');
+    const prBody = publishCalls[0]!.body.full;
+    expect(prBody).toContain('Closes #42');
+    expect(prBody).toContain('Run: 1 step | 12s');
+    expect(prBody).not.toContain('<summary>Work order</summary>');
+    expect(prBody).not.toContain('<summary>Stations</summary>');
+    expect(prBody).not.toContain('<summary>Agent runs</summary>');
+    expect(prBody).not.toContain('<summary>Builder report</summary>');
+    expect(prBody).not.toContain('<summary>Audit output</summary>');
     expect(publishCalls[0]!.body.fit(500)).toContain('Closes #42');
+    expect(commentCalls).toHaveLength(1);
+    expect(commentCalls[0]!.issueNumber).toBe(42);
+    expect(commentCalls[0]!.body).toContain('- Line: `standard`');
+    expect(commentCalls[0]!.body).toContain('## Stations');
+    expect(commentCalls[0]!.body).toContain('## Agent runs');
+    expect(commentCalls[0]!.body).toContain(
+      '<summary>Prompt: `build`</summary>',
+    );
+    expect(commentCalls[0]!.body).toContain('<repo>/src/index.ts');
+    expect(commentCalls[0]!.body).not.toContain('/repo/src/index.ts');
+    expect(commentCalls[0]!.body).not.toContain('\\#');
+    expect(commentCalls[0]!.body).toContain(
+      '<summary>Builder report</summary>',
+    );
     expect(labelCalls).toEqual([
       {
         cwd: '/repo',
@@ -316,6 +345,60 @@ describe('issue delivery and escalation', () => {
       '/repo',
       'refs/genba/locks/order-42',
     );
+  });
+
+  it('skips run record comment with a warning when a secret appears in a prompt', async () => {
+    const { forge, publishCalls, commentCalls } = makeForge();
+    const { job, notes } = makeJob(forge, {
+      issueNumber: 42,
+      files: {
+        '/repo/.worktrees/42-demo/.cell/build/prompt.md': `token=${FAKE_GITHUB_TOKEN}`,
+      },
+    });
+
+    const run = await runDeliverStation(job, WORKSPACE);
+
+    expect(run.outcome).toMatchObject({
+      kind: 'passed',
+      warning: expect.stringContaining('secret found'),
+    });
+    expect(publishCalls).toHaveLength(1);
+    expect(commentCalls).toHaveLength(0);
+    expect(notes.some((note) => note.includes('comment warning'))).toBe(true);
+  });
+
+  it('records a warning instead of failing delivery when run record commentIssue throws', async () => {
+    const { forge } = makeForge();
+    forge.commentIssue = vi.fn(async () => {
+      throw new Error('comment API down');
+    });
+    const { job, notes } = makeJob(forge, { issueNumber: 42 });
+
+    const run = await runDeliverStation(job, WORKSPACE);
+
+    expect(run.outcome).toMatchObject({
+      kind: 'passed',
+      warning: expect.stringContaining('comment API down'),
+    });
+    expect(notes.some((note) => note.includes('comment warning'))).toBe(true);
+  });
+
+  it('splits oversized prompts across multiple comments on delivery', async () => {
+    const { forge, commentCalls } = makeForge();
+    const { job } = makeJob(forge, {
+      issueNumber: 42,
+      files: {
+        '/repo/.worktrees/42-demo/.cell/build/prompt.md': 'x'.repeat(70_000),
+      },
+    });
+
+    const run = await runDeliverStation(job, WORKSPACE);
+
+    expect(run.outcome.kind).toBe('passed');
+    expect(commentCalls.length).toBeGreaterThan(1);
+    for (const call of commentCalls) {
+      expect(Buffer.byteLength(call.body)).toBeLessThanOrEqual(65_536);
+    }
   });
 
   it('keeps the plan lock until all open plan issues are delivered', async () => {

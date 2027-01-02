@@ -140,6 +140,30 @@ export const agentRunsSection = (runs: readonly AgentRunRow[]): string => {
   return `${table}\n\n${totalLine}`;
 };
 
+export const runSummaryLine = (
+  stations: readonly StationRow[],
+  runs: readonly AgentRunRow[],
+): string => {
+  const stepCount = stations.length > 0 ? stations.length : runs.length;
+  const parts: string[] = [];
+  if (stepCount > 0) {
+    parts.push(`${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`);
+  }
+  const durations = runs
+    .map((run) => run.durationMs)
+    .filter((ms): ms is number => ms !== null);
+  if (durations.length > 0) {
+    parts.push(formatDuration(durations.reduce((sum, ms) => sum + ms, 0)));
+  }
+  const costs = runs
+    .map((run) => run.costUsd)
+    .filter((cost): cost is number => cost !== null);
+  if (costs.length > 0) {
+    parts.push(formatCost(costs.reduce((sum, cost) => sum + cost, 0)));
+  }
+  return parts.length === 0 ? '' : `Run: ${parts.join(' | ')}`;
+};
+
 export const decisionsOf = (entries: readonly DecisionEntry[]): string =>
   entries
     .map((entry) => {

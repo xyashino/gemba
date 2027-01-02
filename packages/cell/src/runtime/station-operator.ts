@@ -55,7 +55,7 @@ import type { GuardTarget } from './guard-validator.ts';
 import { operatorCommandOf } from './prompt.ts';
 import type { StationInput } from './prompt.ts';
 
-const PROMPT_FILE = 'prompt.md';
+export const PROMPT_FILE = 'prompt.md';
 const LOG_FILE = 'step.log';
 export const CHECKPOINT_FILE = 'checkpoint';
 

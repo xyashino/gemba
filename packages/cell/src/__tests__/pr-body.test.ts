@@ -3,10 +3,12 @@ import {
   decisionOf,
   deliverySections,
   prTitleOf,
+  runRecordComments,
   scrubLocalPaths,
   stripCellPaths,
   summaryOf,
 } from '../domain/pr-body.ts';
+import { runSummaryLine } from '../domain/pr-body-format.ts';
 
 describe('delivery summary', () => {
   it('takes the Objective section of the order', () => {
@@ -296,5 +298,208 @@ describe('agent runs and decisions in delivery body', () => {
     });
 
     expect(body.full).not.toContain('Agent runs');
+  });
+});
+
+describe('compact delivery body and run summary line', () => {
+  it('omits verbose sections and adds a compact Run footer when compact is true', () => {
+    const body = deliverySections({
+      title: 'Add login',
+      objective: 'Let users sign in.',
+      changes: '- Add login route',
+      decisions: [
+        {
+          path: '.genba/memory/decisions/20261128-100000-genba-add-login.md',
+          summary: 'Add login route',
+          why: 'Users need to sign in before orders run',
+        },
+      ],
+      report: 'Built the login route.',
+      checks: [{ command: 'bun run test', commit: 'abcdef1234567' }],
+      audit: { commit: 'abcdef1234567', output: 'All good.' },
+      stations: [
+        { stationId: 'plan', status: 'passed', attemptsUsed: 1 },
+        { stationId: 'build', status: 'passed', attemptsUsed: 1 },
+        { stationId: 'audit', status: 'passed', attemptsUsed: 1 },
+      ],
+      agentRuns: [
+        {
+          stationId: 'plan',
+          attempt: 1,
+          status: 'completed',
+          runner: 'claude',
+          model: 'sonnet',
+          durationMs: 120_000,
+          session: { id: 'sess_1' },
+          costUsd: 0.25,
+          usage: null,
+        },
+        {
+          stationId: 'build',
+          attempt: 1,
+          status: 'completed',
+          runner: 'claude',
+          model: 'sonnet',
+          durationMs: 335_000,
+          session: { id: 'sess_2' },
+          costUsd: 0.61,
+          usage: null,
+        },
+      ],
+      compact: true,
+    });
+
+    expect(body.full).toContain('## Summary');
+    expect(body.full).toContain('## Changes');
+    expect(body.full).toContain(
+      '- **Add login route** - Users need to sign in before orders run',
+    );
+    expect(body.full).not.toContain('.genba/memory/decisions/');
+    expect(body.full).toContain('## Verification');
+    expect(body.full).toContain('Audit verdict: pass at `abcdef1`');
+    expect(body.full).toContain('Run: 3 steps | 7m 35s | $0.86');
+    expect(body.full).not.toContain('<summary>Work order</summary>');
+    expect(body.full).not.toContain('<summary>Stations</summary>');
+    expect(body.full).not.toContain('<summary>Agent runs</summary>');
+    expect(body.full).not.toContain('<summary>Builder report</summary>');
+    expect(body.full).not.toContain('<summary>Audit output</summary>');
+  });
+
+  it('omits unavailable duration or cost from the run summary line', () => {
+    const stations = [
+      { stationId: 'build', status: 'passed', attemptsUsed: 1 },
+    ];
+    expect(
+      runSummaryLine(stations, [
+        {
+          stationId: 'build',
+          attempt: 1,
+          status: 'completed',
+          runner: 'claude',
+          model: null,
+          durationMs: null,
+          session: null,
+          costUsd: 0.12,
+          usage: null,
+        },
+      ]),
+    ).toBe('Run: 1 step | $0.12');
+    expect(
+      runSummaryLine(stations, [
+        {
+          stationId: 'build',
+          attempt: 1,
+          status: 'completed',
+          runner: 'claude',
+          model: null,
+          durationMs: 45_000,
+          session: null,
+          costUsd: null,
+          usage: null,
+        },
+      ]),
+    ).toBe('Run: 1 step | 45s');
+    expect(runSummaryLine(stations, [])).toBe('Run: 1 step');
+    expect(runSummaryLine([], [])).toBe('');
+  });
+});
+
+describe('run record issue comments', () => {
+  it('renders line name, tables, collapsible prompts without backslash headings, report, and audit output', () => {
+    const comments = runRecordComments({
+      lineName: 'standard',
+      prNumber: 99,
+      prUrl: 'https://github.com/acme/app/pull/99',
+      stations: [{ stationId: 'build', status: 'passed', attemptsUsed: 1 }],
+      agentRuns: [
+        {
+          stationId: 'build',
+          attempt: 1,
+          status: 'completed',
+          runner: 'claude',
+          model: 'sonnet',
+          durationMs: 65_000,
+          session: {
+            id: 'sess_build',
+            url: 'https://claude.ai/code/sess_build',
+            command: 'claude --resume sess_build',
+          },
+          costUsd: 0.42,
+          usage: {
+            inputTokens: 1000,
+            outputTokens: 500,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+          },
+        },
+      ],
+      prompts: [
+        {
+          stationId: 'build',
+          text: '# Role: Builder\n\n## Objective\n\nBuild it.\n\n```bash\n# shell comment\necho hi\n```\n\n</details>',
+        },
+      ],
+      report: '# Report\n\nSee .cell/build/report.md',
+      audit: { commit: 'abcdef1', output: '## Findings\n\nNone.' },
+    });
+
+    expect(comments).toHaveLength(1);
+    const comment = comments[0]!;
+    expect(comment).toContain('- Line: `standard`');
+    expect(comment).toContain(
+      '- PR: [#99](https://github.com/acme/app/pull/99)',
+    );
+    expect(comment).toContain('## Stations');
+    expect(comment).toContain('| build | passed | 1 |');
+    expect(comment).toContain('## Agent runs');
+    expect(comment).toContain('`sess_build`');
+    expect(comment).not.toContain('claude --resume');
+    expect(comment).not.toContain('https://claude.ai/code/');
+    expect(comment).toContain('**Total cost:** `$0.42` (1m 5s)');
+    expect(comment).toContain('<summary>Prompt: `build`</summary>');
+    expect(comment).toContain('#### Role: Builder');
+    expect(comment).toContain('##### Objective');
+    expect(comment).toContain('# shell comment');
+    expect(comment).not.toContain('\\##');
+    expect(comment).not.toContain('\\#');
+    expect(comment).toContain('&lt;/details>');
+    expect(comment).toContain('<summary>Builder report</summary>');
+    expect(comment).toContain('genba run file');
+    expect(comment).not.toContain('.cell/');
+    expect(comment).toContain('<summary>Audit output</summary>');
+    expect(comment).toContain('##### Findings');
+  });
+
+  it('splits oversized prompts into multiple comments within the byte limit', () => {
+    const limit = 1_200;
+    const comments = runRecordComments(
+      {
+        lineName: 'standard',
+        stations: [
+          { stationId: 'plan', status: 'passed', attemptsUsed: 1 },
+          { stationId: 'build', status: 'passed', attemptsUsed: 1 },
+        ],
+        agentRuns: [],
+        prompts: [
+          { stationId: 'plan', text: 'p'.repeat(900) },
+          { stationId: 'build', text: 'b'.repeat(2_000) },
+        ],
+        report: 'Short report.',
+        audit: null,
+      },
+      limit,
+    );
+
+    expect(comments.length).toBeGreaterThan(1);
+    for (const comment of comments) {
+      expect(Buffer.byteLength(comment)).toBeLessThanOrEqual(limit);
+    }
+    expect(comments[0]).toContain('## Stations');
+    expect(comments[0]).toContain('Short report.');
+    expect(comments.slice(1).join('\n')).toContain('Prompt: `plan`');
+    expect(comments.slice(1).join('\n')).toContain('Prompt: `build`');
+    expect(comments.slice(1).join('\n')).toContain(
+      '_Truncated to fit the forge limit._',
+    );
   });
 });
