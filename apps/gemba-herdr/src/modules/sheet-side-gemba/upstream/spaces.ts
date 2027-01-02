@@ -28,11 +28,10 @@ import {
 } from '../../../shared/domain/gemba-machine.ts';
 import { createGembaProbeController } from '../core/gemba-probe.ts';
 import {
-  dashboardSpaceNameFor,
+  GLOBAL_DASHBOARD_SPACE_NAME,
   isDashboardSpace,
   parseGembaSpace,
   partitionMachineRows,
-  resolveGembaDashboardTarget,
 } from '../domain/gemba-spaces.ts';
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -330,23 +329,12 @@ export class SpaceList {
   }
 
   openDashboard(cx) {
-    const allSpaces = spaces();
-    const target = resolveGembaDashboardTarget(allSpaces, this.machines, (m) =>
-      this.hasGemba(
-        m,
-        allSpaces.filter((s) => (s.machine ?? null) === m).map((w) => ({ w })),
-      ),
-    );
-    const mine = allSpaces
-      .filter((s) => (s.machine ?? null) === target.machine)
-      .map((w) => ({ w }));
-    this.openGembaDashboard(target.machine, mine, cx, target.folder);
+    this.openGembaDashboard(cx);
   }
 
-  openGembaDashboard(m, mine, cx, preferredFolder = null) {
-    const gembaSpace = mine.find((r) => Boolean(parseGembaSpace(r.w.name)));
-    const target = gembaSpace?.w ?? mine[0]?.w;
-    const folder = preferredFolder ?? target?.folder ?? null;
+  openGembaDashboard(cx) {
+    const allSpaces = spaces();
+    const dashboardName = GLOBAL_DASHBOARD_SPACE_NAME;
     const attachTab = (space) => {
       const initialTabId = space.tabs?.[0]?.id;
       run('tab.new', {
@@ -354,39 +342,35 @@ export class SpaceList {
         space: space.id,
         mod: 'gemba-dashboard',
         props: {
-          machine: m ?? null,
-          cwd: folder ?? space.folder ?? null,
+          machine: null,
+          cwd: space.folder ?? null,
         },
       });
       if (initialTabId) {
         run('tab.close', { id: initialTabId });
       }
     };
-    const existing = mine.find(
-      (r) => parseGembaSpace(r.w.name)?.cell === 'dashboard',
+    const existing = allSpaces.find(
+      (s) => (s.machine ?? null) === null && s.name === dashboardName,
     );
     if (existing) {
-      run('space.select', { id: existing.w.id });
-      const hasDashboardTab = (existing.w.tabs ?? []).some(
+      run('space.select', { id: existing.id });
+      const dashboardTab = (existing.tabs ?? []).find(
         (tab) => tab.name === 'dashboard',
       );
-      if (!hasDashboardTab) {
-        attachTab(existing.w);
+      if (dashboardTab) {
+        run('tab.select', { id: dashboardTab.id });
+      } else {
+        attachTab(existing);
       }
       return;
     }
-    const dashboardName = dashboardSpaceNameFor(gembaSpace?.w.name, m);
-    const beforeIds = new Set(spaces().map((s) => s.id));
     run('space.new', {
       name: dashboardName,
-      ...(folder ? { folder } : {}),
-      ...(m ? { machine: m } : {}),
     });
     const waitForSpace = (attempt, timerCx) => {
       const created = spaces().find(
-        (s) =>
-          (s.machine ?? null) === (m ?? null) &&
-          (s.name === dashboardName || !beforeIds.has(s.id)),
+        (s) => (s.machine ?? null) === null && s.name === dashboardName,
       );
       if (created) {
         attachTab(created);
@@ -739,25 +723,19 @@ export class SpaceList {
         .child(collapsed ? '…' : 'Loading…');
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
-      const { soloRows, gembaRows, dashboardActive } =
-        partitionMachineRows(rows);
-      const showLocalHead = this.hasGemba(null, rows);
-      const localHead = collapsed
-        ? railCell(this.gembaTrigger(null, rows, dashboardActive))
-        : h_flex()
-            .id('machine-local')
-            .h(26)
-            .flex_none()
-            .px(8)
-            .gap(7)
-            .items_center()
-            .text_size(11)
-            .text_color(t.dim)
-            .child(
-              svg('mods/workspace-chrome/monitor.svg').size(13).flex_none(),
-            )
-            .child(div().flex_1().truncate().child('This computer'))
-            .child(this.gembaTrigger(null, rows, dashboardActive));
+      const { soloRows, gembaRows } = partitionMachineRows(rows);
+      const showLocalHead = !collapsed && this.hasGemba(null, rows);
+      const localHead = h_flex()
+        .id('machine-local')
+        .h(26)
+        .flex_none()
+        .px(8)
+        .gap(7)
+        .items_center()
+        .text_size(11)
+        .text_color(t.dim)
+        .child(svg('mods/workspace-chrome/monitor.svg').size(13).flex_none())
+        .child(div().flex_1().truncate().child('This computer'));
       const out = [
         ...(showLocalHead ? [localHead] : []),
         ...soloRows.map(draw),
@@ -900,12 +878,6 @@ export class SpaceList {
                   ),
               ),
             )
-            .when(connected && this.hasGemba(m, mine), (el) => {
-              const dashboardActive = mine.some(
-                (r) => r.w.active && isDashboardSpace(r.w.name),
-              );
-              return el.child(this.gembaTrigger(m, mine, dashboardActive));
-            })
             .when(connected, (el) =>
               el.child(
                 div()
@@ -1026,11 +998,7 @@ export class SpaceList {
                 ),
             ]
           : [];
-      const soloRows = mine.filter((r) => !parseGembaSpace(r.w.name));
-      const gembaRows = mine.filter(
-        (r) =>
-          Boolean(parseGembaSpace(r.w.name)) && !isDashboardSpace(r.w.name),
-      );
+      const { soloRows, gembaRows } = partitionMachineRows(mine);
       const gembaItems =
         !folded && gembaRows.length
           ? this.gembaSection(gembaRows, m, t, collapsed, draw)
@@ -1048,30 +1016,6 @@ export class SpaceList {
       before += items.length;
       return items;
     });
-  }
-
-  gembaTrigger(m, mine, dashboardActive) {
-    return div()
-      .id(`machine-gemba-${m ?? 'local'}`)
-      .flex_none()
-      .px(4)
-      .rounded(2)
-      .border_1()
-      .border_color(dashboardActive ? '#D14836' : '#D1483699')
-      .bg(dashboardActive ? '#D14836' : '#D1483622')
-      .text_size(9.5)
-      .font_semibold()
-      .text_color(dashboardActive ? '#FAF3E6' : '#D14836')
-      .tooltip(`Open gemba dashboard on ${m ?? 'this computer'}`)
-      .cursor_pointer()
-      .hover((s) =>
-        s.border_color('#D14836').bg(dashboardActive ? '#D14836' : '#D1483638'),
-      )
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.openGembaDashboard(m, mine, cx);
-      })
-      .child('現場');
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -1378,7 +1322,7 @@ export class SpaceList {
   syncTabsBar(sp) {
     if (checking()) return;
     const active = sp.find((s) => s.active);
-    const isDashboard = parseGembaSpace(active?.name)?.cell === 'dashboard';
+    const isDashboard = isDashboardSpace(active?.name);
     const tabsNode = findNode(layout(), 'tabs');
     if (!tabsNode) return;
     if (isDashboard && !tabsNode.hidden) {

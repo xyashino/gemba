@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { createGembaProbeController } from '../core/gemba-probe.ts';
 import {
@@ -6,18 +9,97 @@ import {
 } from '../../../shared/domain/gemba-machine.ts';
 import { gembaCellLabel, isGembaAgent } from '../domain/gemba-agents.ts';
 import {
+  GLOBAL_DASHBOARD_SPACE_NAME,
   dashboardSpaceNameFor,
+  isDashboardSpace,
   partitionMachineRows,
   resolveGembaDashboardTarget,
 } from '../domain/gemba-spaces.ts';
 import { isLockedGembaSpace } from '../../sheet-tabs-gemba/domain/tab-policy.ts';
 
+const CURRENT_DIR = dirname(fileURLToPath(import.meta.url));
+const UPSTREAM_SPACES_PATH = resolve(CURRENT_DIR, '../upstream/spaces.ts');
+const MOCK_SPACES_STATE: { list: MockSpace[] } = { list: [] };
+const MOCK_RUN = vi.fn();
+
+type MockSpace = {
+  id: string;
+  name: string;
+  machine?: string | null;
+  folder?: string | null;
+  active?: boolean;
+  tabs?: Array<{ id: string; name: string }>;
+};
+
+type TimerCx = {
+  timer: {
+    after: (ms: number, cb: (nextCx: TimerCx) => void) => void;
+  };
+  flushNext: () => void;
+};
+
+type SpaceListConstructor = {
+  prototype: {
+    openDashboard: (cx: TimerCx) => void;
+  };
+};
+
+vi.mock('herdr', () => ({
+  spaces: () => MOCK_SPACES_STATE.list,
+  machines: () => [],
+  panes: () => [],
+  run: MOCK_RUN,
+  openOverlay: vi.fn(),
+  exec: vi.fn(),
+  hc: vi.fn(),
+  shared: () => ({}),
+  setShared: vi.fn(),
+  watchFolder: vi.fn(),
+  window: () => ({}),
+  checking: () => false,
+  layout: () => ({}),
+  layoutOptions: () => ({}),
+}));
+
+vi.mock('gpui-kit', () => ({
+  div: () => ({}),
+  svg: () => ({}),
+}));
+
+vi.mock('gpui-base', () => ({
+  v_flex: () => ({}),
+  h_flex: () => ({}),
+}));
+
+const createTimerCx = (): TimerCx => {
+  const scheduled: Array<(cx: TimerCx) => void> = [];
+  const cx: TimerCx = {
+    timer: {
+      after: (_ms: number, cb: (nextCx: TimerCx) => void) => {
+        scheduled.push(cb);
+      },
+    },
+    flushNext: () => {
+      const cb = scheduled.shift();
+      if (cb) cb(cx);
+    },
+  };
+  return cx;
+};
+
+const loadSpaceList = async (): Promise<SpaceListConstructor> => {
+  const mod = (await import(UPSTREAM_SPACES_PATH)) as {
+    SpaceList: SpaceListConstructor;
+  };
+  return mod.SpaceList;
+};
+
 describe('sheet-side-gemba and sheet-tabs-gemba domain & probe', () => {
-  it('partitions solo, gemba cell, and active dashboard spaces', () => {
+  it('partitions solo, gemba cell, and active global or legacy dashboard spaces', () => {
     const result = partitionMachineRows([
       { w: { name: 'main-dev', active: false } },
       { w: { name: 'genba:repo:cell-1', active: false } },
-      { w: { name: 'genba:repo:dashboard', active: true } },
+      { w: { name: GLOBAL_DASHBOARD_SPACE_NAME, active: true } },
     ]);
 
     expect(result.soloRows.map((r) => r.w.name)).toEqual(['main-dev']);
@@ -25,10 +107,139 @@ describe('sheet-side-gemba and sheet-tabs-gemba domain & probe', () => {
       'genba:repo:cell-1',
     ]);
     expect(result.dashboardActive).toBe(true);
-    expect(dashboardSpaceNameFor('genba:repo:cell-1', null)).toBe(
-      'genba:repo:dashboard',
-    );
-    expect(dashboardSpaceNameFor(null, 'vps-1')).toBe('genba:vps-1:dashboard');
+    expect(dashboardSpaceNameFor()).toBe('gemba:dashboard');
+    expect(isDashboardSpace('gemba:dashboard')).toBe(true);
+    expect(isDashboardSpace('genba:repo:dashboard')).toBe(true);
+    expect(isDashboardSpace('genba:repo:cell-1')).toBe(false);
+    expect(isDashboardSpace('main-dev')).toBe(false);
+  });
+
+  it('keeps dashboardActive false when a non-dashboard space is active', () => {
+    const result = partitionMachineRows([
+      { w: { name: 'main-dev', active: true } },
+      { w: { name: GLOBAL_DASHBOARD_SPACE_NAME, active: false } },
+    ]);
+
+    expect(result.soloRows.map((r) => r.w.name)).toEqual(['main-dev']);
+    expect(result.gembaRows).toEqual([]);
+    expect(result.dashboardActive).toBe(false);
+  });
+
+  it('opens existing global dashboard space and selects its dashboard tab', async () => {
+    const SpaceList = await loadSpaceList();
+    MOCK_RUN.mockReset();
+    MOCK_SPACES_STATE.list = [
+      {
+        id: 's-dash',
+        name: GLOBAL_DASHBOARD_SPACE_NAME,
+        machine: null,
+        tabs: [
+          { id: 't-other', name: 'shell' },
+          { id: 't-dash', name: 'dashboard' },
+        ],
+      },
+    ];
+    const spaceList = Object.create(SpaceList.prototype) as {
+      openDashboard: (cx: TimerCx) => void;
+    };
+
+    spaceList.openDashboard(createTimerCx());
+
+    expect(MOCK_RUN).toHaveBeenNthCalledWith(1, 'space.select', {
+      id: 's-dash',
+    });
+    expect(MOCK_RUN).toHaveBeenNthCalledWith(2, 'tab.select', {
+      id: 't-dash',
+    });
+    expect(MOCK_RUN).toHaveBeenCalledTimes(2);
+  });
+
+  it('attaches gemba-dashboard tab without closing when existing dashboard space has no tabs', async () => {
+    const SpaceList = await loadSpaceList();
+    MOCK_RUN.mockReset();
+    MOCK_SPACES_STATE.list = [
+      {
+        id: 's-dash',
+        name: GLOBAL_DASHBOARD_SPACE_NAME,
+        machine: null,
+        folder: '/srv/local',
+        tabs: [],
+      },
+    ];
+    const spaceList = Object.create(SpaceList.prototype) as {
+      openDashboard: (cx: TimerCx) => void;
+    };
+
+    spaceList.openDashboard(createTimerCx());
+
+    expect(MOCK_RUN).toHaveBeenNthCalledWith(1, 'space.select', {
+      id: 's-dash',
+    });
+    expect(MOCK_RUN).toHaveBeenNthCalledWith(2, 'tab.new', {
+      name: 'dashboard',
+      space: 's-dash',
+      mod: 'gemba-dashboard',
+      props: { machine: null, cwd: '/srv/local' },
+    });
+    expect(MOCK_RUN).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits strictly for gemba:dashboard and ignores unrelated newly created spaces', async () => {
+    const SpaceList = await loadSpaceList();
+    MOCK_RUN.mockReset();
+    MOCK_SPACES_STATE.list = [{ id: 's-1', name: 'main-dev', machine: null }];
+    const spaceList = Object.create(SpaceList.prototype) as {
+      openDashboard: (cx: TimerCx) => void;
+    };
+    const cx = createTimerCx();
+
+    spaceList.openDashboard(cx);
+    expect(MOCK_RUN).toHaveBeenCalledWith('space.new', {
+      name: GLOBAL_DASHBOARD_SPACE_NAME,
+    });
+
+    MOCK_SPACES_STATE.list = [
+      ...MOCK_SPACES_STATE.list,
+      {
+        id: 's-unrelated',
+        name: 'user-new-space',
+        machine: null,
+        tabs: [{ id: 't-u', name: 'shell' }],
+      },
+    ];
+    cx.flushNext();
+    expect(MOCK_RUN).toHaveBeenCalledTimes(1);
+
+    MOCK_SPACES_STATE.list = [
+      ...MOCK_SPACES_STATE.list,
+      {
+        id: 's-dash',
+        name: GLOBAL_DASHBOARD_SPACE_NAME,
+        machine: null,
+        folder: '/home/dev',
+        tabs: [{ id: 't-init', name: 'shell' }],
+      },
+    ];
+    cx.flushNext();
+
+    expect(MOCK_RUN).toHaveBeenNthCalledWith(2, 'tab.new', {
+      name: 'dashboard',
+      space: 's-dash',
+      mod: 'gemba-dashboard',
+      props: { machine: null, cwd: '/home/dev' },
+    });
+    expect(MOCK_RUN).toHaveBeenNthCalledWith(3, 'tab.close', {
+      id: 't-init',
+    });
+  });
+
+  it('removes per-machine gemba triggers and legacy genba-dashboard references from spaces', () => {
+    const source = readFileSync(UPSTREAM_SPACES_PATH, 'utf8');
+
+    expect(source).not.toContain('gembaTrigger');
+    expect(source).not.toContain('machine-gemba-');
+    expect(source).not.toContain('!beforeIds.has');
+    expect(source).not.toContain('genba-dashboard');
   });
 
   it('identifies gemba agents and locked gemba tab spaces', () => {
