@@ -13,6 +13,7 @@ import {
 } from '../domain/connection-fsm.ts';
 import { formatCost, formatDuration } from '../domain/format.ts';
 import type { MachineSession } from '../domain/models.ts';
+import { visibleProjects } from '../domain/remote-url.ts';
 import { badge, button, confirmButton, runAsync } from './primitives.ts';
 
 const spaceForCell = (
@@ -106,6 +107,7 @@ const renderMachineCard = (
   const passedJobs = totals?.passedJobs ?? 0;
   const totalJobs = totals?.jobs ?? 0;
   const cellCount = session.desiredCells;
+  const projects = visibleProjects(session.projects, session.orders);
 
   return v_flex()
     .id(`machine-card-${session.id}`)
@@ -327,9 +329,9 @@ const renderMachineCard = (
                     .text_size(10.5)
                     .font_semibold()
                     .text_color(p.dim)
-                    .child(`REPOS (${session.projects.length})`),
+                    .child(`REPOS (${projects.length})`),
                 )
-                .when(session.projects.length === 0, (el) =>
+                .when(projects.length === 0, (el) =>
                   el.child(
                     div()
                       .text_size(11.5)
@@ -338,7 +340,7 @@ const renderMachineCard = (
                   ),
                 )
                 .children(
-                  session.projects.map((project) =>
+                  projects.map((project) =>
                     h_flex()
                       .id(`machine-repo-${session.id}-${project.id}`)
                       .px(10)

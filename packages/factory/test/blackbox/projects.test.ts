@@ -74,6 +74,27 @@ describe('projects API and project-scoped store', () => {
     expect(list.status).toBe(200);
     const parsedList = listProjectsContract.out[200].parse(list.body);
     expect(parsedList.items.some((item) => item.id === project.id)).toBe(true);
+    expect(
+      parsedList.items.some(
+        (item) => item.id === 'default' && item.rootPath === '__default__',
+      ),
+    ).toBe(false);
+
+    const health = (await replyOf(app.call('GET', '/health'))).body as {
+      projectsCount: number;
+    };
+    expect(health.projectsCount).toBe(parsedList.items.length);
+
+    const snapshot = (await replyOf(app.call('GET', '/snapshot'))).body as {
+      projects: Array<{ id: string; rootPath: string }>;
+      health: { projectsCount: number };
+    };
+    expect(
+      snapshot.projects.some(
+        (item) => item.id === 'default' && item.rootPath === '__default__',
+      ),
+    ).toBe(false);
+    expect(snapshot.health.projectsCount).toBe(snapshot.projects.length);
 
     const fetched = await replyOf(app.call('GET', `/projects/${project.id}`));
     expect(fetched.status).toBe(200);

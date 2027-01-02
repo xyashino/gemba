@@ -10,6 +10,11 @@ import type {
   OrderItem,
 } from './models.ts';
 import { isClaimedByOtherHost, normalizeHost } from './plans.ts';
+import {
+  isPlaceholderProject,
+  normalizeRemoteUrl,
+  projectRemoteUrlOf,
+} from './remote-url.ts';
 
 const HISTORY_STATUS_SET = new Set<string>(['merged', 'closed', 'cancelled']);
 
@@ -25,6 +30,18 @@ export type BuildBoardInput = {
   openPrs?: readonly OpenPrItem[];
   currentHost?: string | null;
   knownHosts?: readonly string[];
+};
+
+type RepoIdentity = {
+  key: string;
+  label: string;
+};
+
+type RepoIndex = {
+  labels: Map<string, string>;
+  byMachineProject: Map<string, RepoIdentity>;
+  byProjectId: Map<string, RepoIdentity>;
+  keyByName: Map<string, string>;
 };
 
 const isKanbanColumn = (status: string): status is KanbanColumnId =>
@@ -152,6 +169,66 @@ const pushUnique = (
   target.push(item);
 };
 
+const buildRepoIndex = (
+  machines: readonly MachineSession[],
+  orders: readonly OrderItem[],
+): RepoIndex => {
+  const usedIds = new Set<string>();
+  for (const order of orders) {
+    if (order.projectId) usedIds.add(order.projectId);
+  }
+  const labels = new Map<string, string>();
+  const byMachineProject = new Map<string, RepoIdentity>();
+  const byProjectId = new Map<string, RepoIdentity>();
+  const keyByName = new Map<string, string>();
+  for (const machine of machines) {
+    for (const project of machine.projects) {
+      if (isPlaceholderProject(project) && !usedIds.has(project.id)) continue;
+      const trimmedName = project.name.trim();
+      const lowerName = trimmedName.toLowerCase();
+      const remoteKey = normalizeRemoteUrl(projectRemoteUrlOf(project));
+      const key = remoteKey ?? lowerName;
+      if (key.length === 0) continue;
+      const label = trimmedName.length > 0 ? trimmedName : key;
+      if (!labels.has(key)) labels.set(key, label);
+      const canonical: RepoIdentity = {
+        key,
+        label: labels.get(key) ?? label,
+      };
+      byMachineProject.set(`${machine.id}:${project.id}`, canonical);
+      if (!byProjectId.has(project.id)) byProjectId.set(project.id, canonical);
+      if (lowerName.length > 0 && !keyByName.has(lowerName)) {
+        keyByName.set(lowerName, key);
+      }
+    }
+  }
+  return { labels, byMachineProject, byProjectId, keyByName };
+};
+
+const resolveOrderRepo = (
+  order: Pick<OrderItem, 'machineId' | 'projectId' | 'projectName'>,
+  index: RepoIndex,
+): RepoIdentity | null => {
+  if (order.machineId && order.projectId) {
+    const exact = index.byMachineProject.get(
+      `${order.machineId}:${order.projectId}`,
+    );
+    if (exact) return exact;
+  }
+  if (order.projectId) {
+    const byId = index.byProjectId.get(order.projectId);
+    if (byId) return byId;
+  }
+  const raw = (order.projectName ?? order.projectId ?? '').trim();
+  if (raw.length === 0) return null;
+  const lower = raw.toLowerCase();
+  const mappedKey = index.keyByName.get(lower);
+  if (mappedKey) {
+    return { key: mappedKey, label: index.labels.get(mappedKey) ?? raw };
+  }
+  return { key: lower, label: raw };
+};
+
 export const hasOpenPr = (
   order: Pick<OrderItem, 'prNumber' | 'prOutcome'>,
 ): boolean =>
@@ -163,37 +240,35 @@ export const filterBoardOrders = (
   orders: readonly OrderItem[],
   machineFilter: MachineId | 'all',
   repoFilter: string | 'all',
-): OrderItem[] =>
-  orders.filter((order) => {
+  machines: readonly MachineSession[] = [],
+): OrderItem[] => {
+  const index = repoFilter === 'all' ? null : buildRepoIndex(machines, orders);
+  return orders.filter((order) => {
     if (
       machineFilter !== 'all' &&
       (order.machineId ?? null) !== machineFilter
     ) {
       return false;
     }
-    if (repoFilter !== 'all') {
-      const repo = order.projectName ?? order.projectId ?? null;
-      if (repo !== repoFilter) return false;
+    if (repoFilter !== 'all' && index) {
+      const repo = resolveOrderRepo(order, index);
+      if (repo?.label !== repoFilter) return false;
     }
     return true;
   });
+};
 
 export const availableRepoFilters = (
   orders: readonly OrderItem[],
   machines: readonly MachineSession[],
 ): string[] => {
-  const repos = new Set<string>();
-  for (const machine of machines) {
-    for (const project of machine.projects) {
-      const name = project.name.trim();
-      if (name.length > 0) repos.add(name);
-    }
-  }
+  const index = buildRepoIndex(machines, orders);
+  const repos = new Map<string, string>(index.labels);
   for (const order of orders) {
-    const repo = order.projectName ?? order.projectId ?? null;
-    if (repo && repo.trim().length > 0) repos.add(repo.trim());
+    const repo = resolveOrderRepo(order, index);
+    if (repo && !repos.has(repo.key)) repos.set(repo.key, repo.label);
   }
-  return [...repos].sort((a, b) => a.localeCompare(b));
+  return [...repos.values()].sort((a, b) => a.localeCompare(b));
 };
 
 export const partitionOrdersForBoard = (

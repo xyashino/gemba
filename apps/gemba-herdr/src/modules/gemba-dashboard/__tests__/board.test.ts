@@ -428,4 +428,90 @@ describe('board domain', () => {
       isForeignIssue: false,
     });
   });
+
+  it('hides unused __default__ placeholder projects from repo filters and keeps them when owning orders', () => {
+    const localSession: MachineSession = {
+      ...createEmptyMachineSession({ machine: null, cwd: '/repo' }),
+      projects: [
+        {
+          id: 'default',
+          name: 'default',
+          adapter: 'git-forge',
+          rootPath: '__default__',
+          maxCells: 1,
+        },
+        {
+          id: 'proj-07608ffe',
+          name: 'genba',
+          adapter: 'git-forge',
+          rootPath: '/repo',
+          maxCells: 2,
+        },
+      ],
+    };
+
+    expect(availableRepoFilters([], [localSession])).toEqual(['genba']);
+    expect(
+      availableRepoFilters(
+        [
+          order('legacy-order', 'queued', {
+            machineId: 'local',
+            projectId: 'default',
+            projectName: null,
+          }),
+        ],
+        [localSession],
+      ),
+    ).toEqual(['default', 'genba']);
+  });
+
+  it('deduplicates repo chips by normalized remote URL across machines and resolves projectId to repo name', () => {
+    const localSession: MachineSession = {
+      ...createEmptyMachineSession({ machine: null, cwd: '/repo' }),
+      projects: [
+        {
+          id: 'proj-07608ffe',
+          name: 'genba',
+          adapter: 'git-forge',
+          rootPath: '/repo',
+          maxCells: 1,
+          remoteUrl: 'git@github.com:xyashino/gemba.git',
+        },
+      ],
+    };
+    const vpsSession: MachineSession = {
+      ...createEmptyMachineSession({ machine: 'genba_1', cwd: '/srv/genba' }),
+      projects: [
+        {
+          id: 'proj-vps-99',
+          name: 'gemba-vps',
+          adapter: 'git-forge',
+          rootPath: '/srv/genba',
+          maxCells: 2,
+          remoteUrl: 'https://github.com/Xyashino/Gemba/',
+        },
+      ],
+    };
+    const orders: OrderItem[] = [
+      order('local-task', 'running', {
+        machineId: 'local',
+        projectId: 'proj-07608ffe',
+        projectName: null,
+      }),
+      order('vps-task', 'queued', {
+        machineId: 'genba_1',
+        projectId: 'proj-vps-99',
+        projectName: 'gemba-vps',
+      }),
+    ];
+
+    expect(availableRepoFilters(orders, [localSession, vpsSession])).toEqual([
+      'genba',
+    ]);
+    expect(
+      filterBoardOrders(orders, 'all', 'genba', [localSession, vpsSession]).map(
+        (o) => o.slug,
+      ),
+    ).toEqual(['local-task', 'vps-task']);
+  });
 });

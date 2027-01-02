@@ -44,6 +44,7 @@ export const renderQueue = (
     mergedOrders,
     state.selectedMachineFilter,
     state.selectedRepoFilter,
+    machines,
   );
   const visibleMachines =
     state.selectedMachineFilter === 'all'

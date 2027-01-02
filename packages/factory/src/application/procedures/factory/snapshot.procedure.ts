@@ -4,6 +4,7 @@ import { nowOf } from '#application/core/context.ts';
 import { BadRequest } from '#application/core/error-handling.ts';
 import { cliProcedure } from '#application/core/procedure.ts';
 import { withZodSchema } from '#application/core/schema/zod.ts';
+import { isPlaceholderProject, visibleProjects } from '#domain/projects.ts';
 import { computeStats, parseSince } from '#domain/stats.ts';
 import { waitingOnOf } from '#domain/waiting-on.ts';
 
@@ -54,7 +55,15 @@ export const snapshotProcedure = cliProcedure({
       sinceIso,
     });
 
-    const projects = ctx.store.listProjects();
+    const rawProjects = ctx.store.listProjects();
+    const projects = rawProjects.some(isPlaceholderProject)
+      ? visibleProjects(
+          rawProjects,
+          query.projectId === undefined || query.projectId === 'default'
+            ? allOrders
+            : ctx.store.listOrders('default'),
+        )
+      : rawProjects;
     return {
       code: 200 as const,
       unchanged: false as const,
