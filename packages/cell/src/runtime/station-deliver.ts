@@ -47,11 +47,6 @@ import { ensureWorktree, removeWorktree } from './worktree.ts';
 
 const ANDON_TITLE_PREFIX = 'genba andon:';
 const FAILURE_LOG_FILES = ['gate.log', 'step.log'];
-const REBASE_LABEL = {
-  name: 'genba:rebase',
-  color: '1D76DB',
-  description: 'Automated rebase in progress or blocked',
-};
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -520,7 +515,7 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
         `secret found, nothing pushed or published: ${describeFindings(findings)}`,
       );
     }
-    if (deliversOf(job)) {
+    if (deliversOf(job) && !rebase) {
       await pushBranch(job, workspace);
       const draft = await forge.publishPr({
         cwd: workspace.path,
@@ -529,7 +524,6 @@ export const runEscalation = async (job: JobContext): Promise<StationRun> => {
         title,
         body: blocksBody(sections),
         draft: true,
-        ...(rebase ? { preserveTitle: true, labels: [REBASE_LABEL] } : {}),
       });
       draftPrUrl = draft.url;
       warnings.push(...draft.warnings);
