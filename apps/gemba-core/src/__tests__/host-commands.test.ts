@@ -9,6 +9,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Project } from '@repo/contracts/projects.contract';
+import { ApiError } from '@repo/factory-client/errors';
 import { createGitAdapter } from '@repo/cell/probes';
 import { createProcessAdapter } from '@repo/os-kit/process/spawn';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -74,20 +75,49 @@ vi.mock('../cli/daemon-link.ts', () => {
         adapter: 'git-forge' | 'dir';
         rootPath: string;
         maxCells: number;
+        configJson?: Record<string, unknown> | null;
       }) => {
         state.calls.push({ op: 'projects.create', args: body });
+        if (state.projects.some((item) => item.rootPath === body.rootPath)) {
+          throw new ApiError(
+            409,
+            'conflict',
+            `project rootPath "${body.rootPath}" already exists`,
+          );
+        }
         const project: Project = {
           id: `proj-${body.name}`,
           name: body.name,
           adapter: body.adapter,
           rootPath: body.rootPath,
           maxCells: body.maxCells,
-          configJson: null,
+          configJson: body.configJson ?? null,
           createdAt: '2026-12-30T00:00:00.000Z',
           updatedAt: '2026-12-30T00:00:00.000Z',
         };
         state.projects.push(project);
         return { code: 201, project };
+      },
+      update: async (
+        id: string,
+        body: { configJson?: Record<string, unknown> | null },
+      ) => {
+        state.calls.push({ op: 'projects.update', args: { id, body } });
+        const index = state.projects.findIndex((item) => item.id === id);
+        if (index === -1) {
+          throw new ApiError(404, 'not_found', `project ${id} missing`);
+        }
+        const existing = state.projects[index]!;
+        const updated: Project = {
+          ...existing,
+          configJson:
+            body.configJson === undefined
+              ? existing.configJson
+              : body.configJson,
+          updatedAt: '2026-12-30T01:00:00.000Z',
+        };
+        state.projects[index] = updated;
+        return { code: 200, project: updated };
       },
       list: async () => {
         state.calls.push({ op: 'projects.list', args: null });
@@ -425,6 +455,188 @@ describe('gc project commands', () => {
         json: false,
       }),
     ).rejects.toBeInstanceOf(CliError);
+  });
+
+  it('auto-detects origin remoteUrl when adding a git-forge project', async () => {
+    const repo = makeRepo();
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'git@github.com:org/genba.git'],
+      { cwd: repo, stdio: 'pipe' },
+    );
+    const out: string[] = [];
+
+    const code = await runProjectAdd(depsOf(tmpdir(), out), {
+      path: repo,
+      adapter: 'git-forge',
+      name: 'genba',
+      json: true,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(out.join('\n'))).toMatchObject({
+      name: 'genba',
+      configJson: { remoteUrl: 'git@github.com:org/genba.git' },
+    });
+  });
+
+  it('skips git remote detection for dir adapter projects', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gc-dir-')));
+    tempDirs.push(dir);
+    const out: string[] = [];
+    const remoteUrl = vi.fn(async () => 'https://github.com/org/should-skip');
+    const processes = createProcessAdapter();
+    const git = { ...createGitAdapter(processes), remoteUrl };
+
+    const code = await runProjectAdd(depsOf(tmpdir(), out, { git }), {
+      path: dir,
+      adapter: 'dir',
+      name: 'notes',
+      json: true,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(remoteUrl).not.toHaveBeenCalled();
+    expect(JSON.parse(out.join('\n')).configJson).toBeNull();
+  });
+
+  it('registers git-forge project normally when origin remote is missing', async () => {
+    const repo = makeRepo();
+    const out: string[] = [];
+
+    const code = await runProjectAdd(depsOf(tmpdir(), out), {
+      path: repo,
+      adapter: 'git-forge',
+      name: 'no-remote',
+      json: true,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(out.join('\n')).configJson).toBeNull();
+  });
+
+  it('backfills missing remoteUrl on server start and skips placeholder and failing paths', async () => {
+    const repo = makeRepo();
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://github.com/org/backfilled.git'],
+      { cwd: repo, stdio: 'pipe' },
+    );
+    state.projects = [
+      {
+        id: 'default',
+        name: 'default',
+        adapter: 'git-forge',
+        rootPath: '__default__',
+        maxCells: 1,
+        configJson: null,
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      },
+      {
+        id: 'proj-missing-path',
+        name: 'gone',
+        adapter: 'git-forge',
+        rootPath: join(tmpdir(), 'missing-repo-xyz'),
+        maxCells: 1,
+        configJson: null,
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      },
+      {
+        id: 'proj-backfill',
+        name: 'backfilled',
+        adapter: 'git-forge',
+        rootPath: repo,
+        maxCells: 1,
+        configJson: { keep: 'value' },
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      },
+    ];
+    const out: string[] = [];
+
+    const code = await runServerStart(depsOf(tmpdir(), out));
+
+    expect(code).toBe(EXIT.ok);
+    const updated = state.projects.find((item) => item.id === 'proj-backfill');
+    expect(updated?.configJson).toEqual({
+      keep: 'value',
+      remoteUrl: 'https://github.com/org/backfilled.git',
+    });
+    expect(
+      state.calls.filter((call) => call.op === 'projects.update'),
+    ).toHaveLength(1);
+  });
+
+  it('backfills existing git-forge project when gc project add re-runs on the same path', async () => {
+    const repo = makeRepo();
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://github.com/org/readded.git'],
+      { cwd: repo, stdio: 'pipe' },
+    );
+    state.projects = [
+      {
+        id: 'proj-existing',
+        name: 'readded',
+        adapter: 'git-forge',
+        rootPath: repo,
+        maxCells: 1,
+        configJson: { team: 'core' },
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      },
+    ];
+    const out: string[] = [];
+
+    const code = await runProjectAdd(depsOf(tmpdir(), out), {
+      path: repo,
+      adapter: 'git-forge',
+      name: 'readded',
+      json: true,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(out.join('\n'))).toMatchObject({
+      id: 'proj-existing',
+      configJson: {
+        team: 'core',
+        remoteUrl: 'https://github.com/org/readded.git',
+      },
+    });
+  });
+
+  it('backfills missing remoteUrl on gc project ls', async () => {
+    const repo = makeRepo();
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://github.com/org/listed.git'],
+      { cwd: repo, stdio: 'pipe' },
+    );
+    state.projects = [
+      {
+        id: 'proj-listed',
+        name: 'listed',
+        adapter: 'git-forge',
+        rootPath: repo,
+        maxCells: 1,
+        configJson: null,
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      },
+    ];
+    const out: string[] = [];
+
+    const code = await runProjectList(depsOf(tmpdir(), out), { json: true });
+
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(out.join('\n'))).toMatchObject([
+      {
+        id: 'proj-listed',
+        configJson: { remoteUrl: 'https://github.com/org/listed.git' },
+      },
+    ]);
   });
 });
 

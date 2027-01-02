@@ -36,6 +36,7 @@ export type StorePort = {
   findProjectByRoot(rootPath: string): Project | undefined;
   findProjectByName(name: string): Project | undefined;
   listProjects(): Project[];
+  updateProject(id: string, patch: Partial<Project>): void;
   deleteProject(id: string): boolean;
   listOrders(projectId?: string): StoredOrder[];
   /** by id or slug */

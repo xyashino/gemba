@@ -26,6 +26,7 @@ import {
   deleteProjectContract,
   getProjectContract,
   listProjectsContract,
+  updateProjectContract,
 } from '@repo/contracts/projects.contract';
 import type { z } from 'zod';
 import { framesOf } from './sse.ts';
@@ -119,6 +120,16 @@ export const createCliFactoryClient = (options: FactoryClientOptions) => {
           'POST',
           '/projects',
           createProjectContract.out[201],
+          body,
+        ),
+      update: (
+        id: string,
+        body: z.input<typeof updateProjectContract.in.body>,
+      ) =>
+        transport.request(
+          'PATCH',
+          `/projects/${encodeURIComponent(id)}`,
+          updateProjectContract.out[200],
           body,
         ),
       delete: (id: string, deleteOptions?: DeleteProjectOptions) =>

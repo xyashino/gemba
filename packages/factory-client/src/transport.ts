@@ -19,7 +19,7 @@ export type FactoryClientOptions = {
 
 export type QueryValue = string | number | boolean | undefined;
 
-export type HttpMethod = 'GET' | 'POST' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export type Transport = {
   send(
