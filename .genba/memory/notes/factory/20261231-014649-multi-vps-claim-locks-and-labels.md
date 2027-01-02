@@ -5,19 +5,19 @@ sources:
   - packages/forge/src/git.ts
   - packages/line/src/claim-labels.ts
   - packages/cell/src/runtime/station-deliver.ts
-  - apps/genba-core/src/cli/services/issue-orders-sync.ts
-  - apps/genba-core/src/cli/services/issue-poller.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands/plans.ts
+  - apps/gemba-core/src/cli/services/issue-orders-sync.ts
+  - apps/gemba-core/src/cli/services/issue-poller.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands/plans.ts
   - turbo.json
 paths:
   - packages/forge/src/git.ts
   - packages/line/src/claim-labels.ts
   - packages/cell/src/runtime/station-deliver.ts
-  - apps/genba-core/src/cli/services/issue-orders-sync.ts
-  - apps/genba-core/src/cli/services/issue-poller.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands/plans.ts
+  - apps/gemba-core/src/cli/services/issue-orders-sync.ts
+  - apps/gemba-core/src/cli/services/issue-poller.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands/plans.ts
 verifiedAt: a86de7c
 ---
 # Multi-VPS git claim locks, orthogonal host labels, and plan ownership

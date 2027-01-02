@@ -2,17 +2,17 @@
 title: herdr genba-dashboard slim architecture without legacy fallbacks
 summary: Legacy CLI polling removed; connection lifecycle splits across connection-controller, tunnel-reconnect, and tunnel-events; queue UI splits under presentation/queue with no barrel exports
 sources:
-  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/connection-controller.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/tunnel-events.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/tunnel-reconnect.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue-view.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/tabs.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/facade.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/connection-controller.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/tunnel-events.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/tunnel-reconnect.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/gemba-client.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/repository.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue-view.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/tabs.ts
   - .genba/memory/decisions/20261229-182514-runners-slim-genba-dashboard.md
 paths:
-  - apps/genba-herdr/src/modules/genba-dashboard/**
+  - apps/gemba-herdr/src/modules/gemba-dashboard/**
 verifiedAt: 19458be
 ---
 

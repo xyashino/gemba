@@ -16,10 +16,10 @@ paths:
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/runtime/station-inspection.ts
   - packages/cell/src/runtime/station-operator.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands/pr.ts
-  - apps/genba-core/src/cli/commands/checks.ts
-  - apps/genba-core/src/cli/commands/sync.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands/pr.ts
+  - apps/gemba-core/src/cli/commands/checks.ts
+  - apps/gemba-core/src/cli/commands/sync.ts
 sources:
   - packages/contracts/src/orders.contract.ts
   - packages/contracts/src/jobs.contract.ts
@@ -35,10 +35,10 @@ sources:
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/runtime/station-inspection.ts
   - packages/cell/src/runtime/station-operator.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands/pr.ts
-  - apps/genba-core/src/cli/commands/checks.ts
-  - apps/genba-core/src/cli/commands/sync.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands/pr.ts
+  - apps/gemba-core/src/cli/commands/checks.ts
+  - apps/gemba-core/src/cli/commands/sync.ts
   - .genba/memory/decisions/20261231-011800-genba-extract-workspace-delivery-adapters.md
 verifiedAt: b0b1f47
 ---

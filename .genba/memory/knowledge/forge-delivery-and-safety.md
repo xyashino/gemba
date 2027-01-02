@@ -27,7 +27,7 @@ sources:
   - .genba/memory/decisions/20261218-230709-genba-add-rebaser-role-and-rebase-line.md
   - .genba/memory/decisions/20261219-231635-genba-run-kaizen-before-pr-create.md
   - .genba/memory/decisions/20261220-143700-genba-add-rebase-pr-label.md
-verifiedAt: b637068
+verifiedAt: d7120f8
 ---
 # Forge Delivery and Safety
 
@@ -39,12 +39,14 @@ See [Index](./index.md), [Lines, Roles, and Cell Runtime](./lines-and-roles.md),
 - Andon issue lookup matches body marker (`genba:andon:<slug>`) without label filters so issues do not duplicate. Refused issue updates still return the found issue with warning `andon issue not updated`.
 - CI lookup (`ForgePort.getPrChecks`) reads `statusCheckRollup` on `gh` (`SKIPPED` = pass) and head pipeline jobs on `glab` (ignores retried/skipped jobs).
 - PR info lookup (`ForgePort.getPrInfo`) maps `gh` `UNKNOWN` and `glab` `checking`/`unchecked`/`cannot_be_merged_recheck` `detailed_merge_status` to `mergeable: 'unknown'`; `glab` `has_conflicts` or `conflict` maps to `'conflicting'`.
-- `PublishPrSpec` supports optional `preserveTitle`, `labels`, and `removeLabels` (`packages/forge/src/types.ts`, forwarded by `createForgeRouter`). `gh` uses `label create` + `gh api` POST/DELETE on `issues/<id>/labels` (ignoring 404 on DELETE); `glab` uses `label create` + `mr update --label/--unlabel`. Label `ForgeError`s record warnings instead of failing delivery.
+- `PublishPrSpec` supports optional `preserveTitle`, `labels`, and `removeLabels` (`packages/forge/src/types.ts`, forwarded by `createForgeRouter`). `gh` uses `label create --force` + `gh api` POST/DELETE on `issues/<id>/labels` (ignoring 404 on DELETE); `glab` uses `label create` + shared `updateLabels('mr' | 'issue', ...)` (`--label`/`--unlabel`). Label `ForgeError`s record warnings instead of failing delivery.
+- Issue APIs (`gh`/`glab`): `gh issue list/view` maps `OPEN`/`CLOSED`, `{ name }[]`, and nullable `body`; `glab issue list` uses no state flag for `open`, `--closed`, `--all` with `--page`/`--per-page` (cap `100`). `closeIssue` swallows `ForgeError` matching `/already\s+(?:been\s+)?closed/i` and skips `beforePublish`/secret scanning; `gc order close` checks `getIssue` first.
+- PR list/close/draft APIs: `listPrs` defaults to `state: 'open'`, `limit: 100` (returns `[]` for `limit <= 0`). `gh pr close` uses `--comment`; `glab` posts `mr note` first and aborts before `mr close` if it fails. `gh pr ready [--undo]` vs `glab mr update --draft/--ready --yes`. Both `closePr` and `setPrDraft` run `beforePublish`.
 - `genba test pr` tests real forge create/update flows; never run in CI (needs write token and leaves test PR/issue).
 
-## Order File Removal & Decision Records
+## Order Closing & Decision Records
 
-- After secret scan and before push, `deliver` removes tracked `orders/<slug>.md` in its own `chore(orders)` commit so delivered orders do not re-import (`station-deliver.ts`), unless `job.skipOrderRemoval` is set or `deliver.to === 'branch'`. `GitPort.removeTracked` leaves untracked orders alone and commits with `--no-verify`.
+- For issue-backed orders (`order.issueNumber` set), `station-deliver.ts` appends `\n\nCloses #<n>` via `withClosingIssue` inside the PR body `fit(budget)` and releases multi-VPS claim locks via `releaseDeliveryLock` (order lock immediately; plan lock only when no other open issue in the plan remains non-`genba:delivered`).
 - When `deliver.to === 'branch'`, `deliver` pushes the branch (using `.cell/replaces` or `job.replacesSha` for force-with-lease) and skips `publishPr`; `deliver.commit` is optional in line YAML.
 - `requireAdr` needs one new file under `<memory>/decisions/`; delivered PR `Decision` section lists new entries there.
 
@@ -69,7 +71,7 @@ Default sections: `Summary` (`## Objective` else first paragraph else title), `C
 
 ## Blocked-Work Handoff (`Escalate`)
 
-- Opens/updates Draft PR/MR + `genba:andon` issue with `Work Order`, `Completed` stations, failure/diagnosis, `Incident` id, and `Resume` command (`run --once` omits `Resume`). Not templated.
+- Opens/updates Draft PR/MR + `genba:andon` issue with `Work Order`, `Completed` stations, failure/diagnosis, `Incident` id, and `Resume` command (`run --once` omits `Resume`). Not templated. When `issueNumber` is set, escalation posts `redactSecrets(blocksBody(...).full)` directly via `forge.commentIssue`; `upsertAndonIssue` is used only when `issueNumber` is null.
 - Non-rebase orders title Draft PRs `chore(genba): WIP <order.title>`. Rebase orders (`line === 'rebase'` or `slug` starting with `rebase-pr-`) set `preserveTitle: true`, skip the `WIP` prefix, and attach `genba:rebase` (`1D76DB`). `glab` still omits `--title` when `preserveTitle` is set and draft state is unchanged.
 - `scrubLocalPaths` (`pr-body.ts`) strips ANSI codes, replaces repo root with `<repo>`, `/home/<user>`/`/Users/<user>`/`/root` prefixes with `~`, known OS absolute paths with `[local path]`, `user@host` with `[user@host]`, and `.cell/` paths with `genba run file`. Best effort: bare hostnames and custom roots are not scrubbed.
 - Doctor and mechanic reports must stay self-contained without `.cell/` paths or operator commands.

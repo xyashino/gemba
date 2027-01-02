@@ -2,19 +2,19 @@
 title: herdr dashboard awaiting column and delivered archive invariants
 summary: Keep state.inbox loaded after Inbox tab removal; archive delivered orders in localStorage without changing order.status
 paths:
-  - apps/genba-herdr/src/modules/genba-dashboard/configuration/constraints.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/store.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/domain/board.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue-view.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/history-view.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/tabs.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/configuration/constraints.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/facade.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/store.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/domain/board.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue-view.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/history-view.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/tabs.ts
 sources:
-  - apps/genba-herdr/src/modules/genba-dashboard/domain/board.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/core/facade.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue-view.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/history-view.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/tabs.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/domain/board.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/core/facade.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue-view.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/history-view.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/tabs.ts
   - packages/factory/src/application/procedures/orders/sync-prs.procedure.ts
   - .genba/memory/decisions/20261229-104912-genba-fix-delivered-open-pr-sync.md
 verifiedAt: a2b3c2d

@@ -2,16 +2,16 @@
 title: genba orders publish validation, idempotency, and partial-failure invariants
 summary: Pre-forge validation runs before listIssues; existing open labeled issues skip duplicates and resolve parents; --delete removes files per-issue after createIssue succeeds
 sources:
-  - apps/genba-core/src/cli/services/orders-publish.ts
-  - apps/genba-core/src/cli/services/orders-reader.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands-registry.ts
-  - apps/genba-core/src/__tests__/orders-publish.test.ts
+  - apps/gemba-core/src/cli/services/orders-publish.ts
+  - apps/gemba-core/src/cli/services/orders-reader.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/__tests__/orders-publish.test.ts
 paths:
-  - apps/genba-core/src/cli/services/orders-publish.ts
-  - apps/genba-core/src/cli/services/orders-reader.ts
-  - apps/genba-core/src/cli/commands/orders.ts
-  - apps/genba-core/src/cli/commands-registry.ts
+  - apps/gemba-core/src/cli/services/orders-publish.ts
+  - apps/gemba-core/src/cli/services/orders-reader.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/cli/commands-registry.ts
 verifiedAt: d5f8fd1
 ---
 # genba orders publish invariants

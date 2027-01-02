@@ -3,16 +3,16 @@ title: Opt-in daemon issue poller and Factory onStarted hook
 summary: Polling runs in apps/genba via FactoryOptions.onStarted with non-overlapping ticks, warning-only error retry, and shared issue-orders-sync helpers
 sources:
   - packages/factory/src/start.ts
-  - apps/genba-core/src/bin.ts
-  - apps/genba-core/src/cli/services/issue-poller.ts
-  - apps/genba-core/src/cli/services/issue-orders-sync.ts
-  - apps/genba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/bin.ts
+  - apps/gemba-core/src/cli/services/issue-poller.ts
+  - apps/gemba-core/src/cli/services/issue-orders-sync.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
 paths:
   - packages/factory/src/start.ts
-  - apps/genba-core/src/bin.ts
-  - apps/genba-core/src/cli/services/issue-poller.ts
-  - apps/genba-core/src/cli/services/issue-orders-sync.ts
-  - apps/genba-core/src/cli/commands/orders.ts
+  - apps/gemba-core/src/bin.ts
+  - apps/gemba-core/src/cli/services/issue-poller.ts
+  - apps/gemba-core/src/cli/services/issue-orders-sync.ts
+  - apps/gemba-core/src/cli/commands/orders.ts
 verifiedAt: d976e60
 ---
 # Opt-in daemon issue poller and Factory onStarted hook

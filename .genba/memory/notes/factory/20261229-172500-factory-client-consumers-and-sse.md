@@ -5,19 +5,19 @@ sources:
   - packages/cell/src/runtime/loop.ts
   - packages/cell/src/runtime/deps.ts
   - packages/cell/src/runtime/main.ts
-  - apps/genba-core/src/cli/daemon-link.ts
-  - apps/genba-core/src/cli/services/factory-queries.ts
-  - apps/genba-core/src/standalone/local-api.ts
-  - apps/genba-core/src/standalone/main.ts
-  - apps/genba-core/src/__tests__/update.test.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/__tests__/genba-client.test.ts
+  - apps/gemba-core/src/cli/daemon-link.ts
+  - apps/gemba-core/src/cli/services/factory-queries.ts
+  - apps/gemba-core/src/standalone/local-api.ts
+  - apps/gemba-core/src/standalone/main.ts
+  - apps/gemba-core/src/__tests__/update.test.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/gemba-client.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/__tests__/gemba-client.test.ts
   - .genba/memory/decisions/20261229-171752-repo-migrate-factory-client.md
 paths:
   - packages/cell/src/runtime/**
-  - apps/genba-core/src/cli/**
-  - apps/genba-core/src/standalone/**
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/genba-client.ts
+  - apps/gemba-core/src/cli/**
+  - apps/gemba-core/src/standalone/**
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/gemba-client.ts
 verifiedAt: 1ef306f
 ---
 

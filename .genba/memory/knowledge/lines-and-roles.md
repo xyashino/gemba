@@ -9,15 +9,16 @@ paths:
   - packages/cell/src/runtime/**
   - packages/cell/src/domain/role.ts
   - packages/cell/src/domain/guidance.ts
-  - apps/genba-core/src/builtin/**
-  - apps/genba-core/src/cli/commands/clean.ts
-  - apps/genba-core/src/cli/commands/config.ts
-  - apps/genba-core/src/cli/commands/doctor.ts
-  - apps/genba-core/src/cli/main.ts
-  - apps/genba-core/src/cli/services/cleaner.ts
+  - apps/gemba-core/src/builtin/**
+  - apps/gemba-core/src/cli/commands/clean.ts
+  - apps/gemba-core/src/cli/commands/config.ts
+  - apps/gemba-core/src/cli/commands/doctor.ts
+  - apps/gemba-core/src/cli/main.ts
+  - apps/gemba-core/src/cli/services/cleaner.ts
 sources:
   - packages/line/src/manifest.ts
   - packages/line/src/line.ts
+  - packages/line/src/cells.ts
   - packages/cell/src/domain/role.ts
   - packages/cell/src/domain/guidance.ts
   - packages/cell/src/runtime/context.ts
@@ -38,17 +39,18 @@ sources:
   - packages/runners/src/herdr-core.ts
   - packages/runners/src/routing.ts
   - packages/contracts/src/operator.contract.ts
-  - apps/genba-core/src/operator/main.ts
-  - apps/genba-core/src/cli/commands/clean.ts
-  - apps/genba-core/src/cli/commands/config.ts
-  - apps/genba-core/src/cli/commands/doctor.ts
-  - apps/genba-core/src/cli/main.ts
-  - apps/genba-core/src/cli/services/cleaner.ts
-  - apps/genba-core/src/standalone/main.ts
-  - apps/genba-core/src/standalone/rebase.ts
+  - apps/gemba-core/src/operator/main.ts
+  - apps/gemba-core/src/cli/commands/clean.ts
+  - apps/gemba-core/src/cli/commands/config.ts
+  - apps/gemba-core/src/cli/commands/doctor.ts
+  - apps/gemba-core/src/cli/main.ts
+  - apps/gemba-core/src/cli/services/cleaner.ts
+  - apps/gemba-core/src/standalone/main.ts
+  - apps/gemba-core/src/standalone/rebase.ts
   - packages/line/src/branch.ts
   - packages/line/src/order.ts
   - packages/factory/src/application/services/cells/cell-homes.ts
+  - packages/factory/src/application/services/cells/supervisor.ts
   - .genba/memory/decisions/20261205-143106-genba-add-local-run-flags.md
   - .genba/memory/decisions/20261214-192809-genba-add-repo-wide-operators.md
   - .genba/memory/decisions/20261218-230709-genba-add-rebaser-role-and-rebase-line.md
@@ -76,7 +78,8 @@ sources:
   - .genba/memory/decisions/20261227-162442-runners-add-herdr-keep-recovery.md
   - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
   - .genba/memory/decisions/20261227-164611-runners-add-model-pricing-table.md
-verifiedAt: 081d9fa
+  - .genba/memory/decisions/20270102-113037-gemba-replace-cell-slot-ids.md
+verifiedAt: d7120f8
 ---
 # Lines, Roles, and Cell Runtime
 
@@ -150,7 +153,9 @@ Omitted `--feedback` / `--diagnosis` reads `audit.md` / `diagnosis.md`. Exit cod
 ## Mechanic, Logs, and Run Archiving
 
 - Mechanic agent: `job.line.mechanic ?? job.manifest.mechanic` (`mechanic-agent.ts`).
-- Per Cell: timeline `.genba-local/cells/<cell>/events.jsonl`, process log `.genba-local/logs/<cell>.log`. Legacy `herdr: 'old'` runner and workspace creation on `CellHomes.open` were removed. Crash preserves `crash.jsonl`.
+- **Random Cell IDs & scale draining**: Managed cells use `newCellId()` (`cell_<8-char lowercase hex>`, `packages/line/src/cells.ts`); `isCellId` accepts managed random IDs and `once-<hex>`, rejecting legacy `cell_1`/`cell-1`. `supervisor.ts` orders cells by `startedAt` + monotonic `seq`. Scale-down stops excess idle cells first, drains running cells newest-first (`state: 'draining'`), and scaling back up clears `stopping` oldest-first; `scale --force` and `stopAll()` kill newest-first. Slot-reuse crash carryover is removed.
+- **CLI command wrapper**: `apps/gemba-core/src/cli/core/command.ts` wraps `node:util` `parseArgs` + Zod v4 (`runRaw` replaces `CommandEntry.run`; `project add|ls|rm` and `cell ls|scale` migrated). Validate before `resolveContext`; avoid `z.coerce.number()` for CLI ints.
+- Per Cell: timeline under `hostTimelinePathOf` (or `.genba-local/cells/<cell>/events.jsonl`), process log under `hostProcessLogPathOf` (or `.genba-local/logs/<cell>.log`). Legacy `herdr: 'old'` runner and workspace creation on `CellHomes.open` were removed. Crash preserves `crash.jsonl`.
 - `RunnerPort.closeFinished?.()` removes the finished terminal best-effort via `terminal.rm` (`herdr-core.ts`) after `archiveOrNote` when `DELIVER_STATION` passes (`routing.ts` forwards to headless and core runners); rejections log a `tab close failed` timeline note. Non-final transitions, failures, and escalations keep the terminal open.
 - Agent status, blocked detection & silent-idle nudge: `RunSpec.onStatus` emits deduplicated `(status, turn, msg)` transitions (`working`, `idle`, `done`, `blocked`, `error`) from `herdr-core` (`events.subscribe`, snapshot sync, `terminal.get` fallback; forwarded by `routing.ts`, ignored by `headless.ts`). `station-operator.ts` logs redacted `agent status` notes via `job.note`, rebinds the callback on warm retries via `WarmSession.setStatusHandler`, debounces `blocked` for `BLOCKED_DEBOUNCE_MS = 3_000` (cancelled if status leaves `blocked` or report is accepted), and races it in `ProcessEnd`/`raceEnd`/`runTracked`. On sustained `blocked`, warm sessions abort before reading `step.log` so `terminal.read` (`lines: 500`) captures the screen tail: `turn === 0` returns `env_error` (skips Mechanic) and `turn > 0` returns `blocked` (Draft PR + Andon handoff), both with redacted tail. For silent `idle`/`done` with `turn > 0` and no accepted report, `createStatusObserver` waits `IDLE_NUDGE_SETTLE_MS = 5_000` (cancelled on status change or accept) and sends at most `MAX_IDLE_NUDGES = 1` reminder via `runner.send` (`{ ifStatus: 'idle' }` for `idle`, plain `send` for `done`; [hc send --if quirk](../notes/runners/hc-send-if-status.md)), logging `agent idle nudge`. A second silent `idle`/`done` after another settle delay resolves `silent_idle` in `ProcessEnd`/`raceEnd`/`runTracked`, aborts warm sessions before reading `step.log`, and returns `failed` with redacted tail.
 - Warm retries: `loop.ts` owns `WarmSessionHolder` lifecycle (`context.ts`, `MAX_WARM_RETRIES = 2`), parking live sessions across `inspection` stations and tearing down before a different order, different operator station, `mechanic`, `deliver`, `escalate`, stop signal, or loop exit. `station-operator.ts` tracks `WarmSession.lastStatus` and reuses an eligible session (same order/station/runner/model/profile/permission, non-empty feedback, under cap) without logging raw feedback text: when `lastStatus === 'idle'`, it tries `send(..., { ifStatus: 'idle' })` first to skip `interrupt`; if rejected or status is not `idle`, it falls back to `interrupt` + plain `send`; absent/`false` `send` or hitting the cap falls back to cold `abort` + `start`. `headless.ts` stays cold-only.

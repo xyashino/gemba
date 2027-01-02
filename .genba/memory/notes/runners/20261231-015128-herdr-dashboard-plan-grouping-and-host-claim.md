@@ -2,15 +2,15 @@
 title: herdr genba-dashboard plan grouping and host claim guardrails
 summary: "Plan groups use full queue/inbox counts, genba:host: normalization, snapshot host enrichment via server status, and cross-host import lockouts"
 sources:
-  - apps/genba-herdr/src/modules/genba-dashboard/domain/plans.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/mappers.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/integration/repository.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue/plan-group.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue/awaiting-column.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue/kanban-column.ts
-  - apps/genba-herdr/src/modules/genba-dashboard/presentation/queue/inbox-detail.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/domain/plans.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/mappers.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/integration/repository.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue/plan-group.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue/awaiting-column.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue/kanban-column.ts
+  - apps/gemba-herdr/src/modules/gemba-dashboard/presentation/queue/inbox-detail.ts
 paths:
-  - apps/genba-herdr/src/modules/genba-dashboard/**
+  - apps/gemba-herdr/src/modules/gemba-dashboard/**
 verifiedAt: bac171e
 ---
 
