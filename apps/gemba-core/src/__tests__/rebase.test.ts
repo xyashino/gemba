@@ -741,4 +741,100 @@ describe('genba rebase', () => {
     expect(pushFailCode).toBe(EXIT.refused);
     expect(agentFailCode).toBe(EXIT.refused);
   });
+
+  it('attaches original order issueNumber and issueUrl when submitting a conflicting rebase', async () => {
+    const { root, origin } = makeRepoWithOrigin();
+    const conflictSha = createRemotePrBranch(
+      origin,
+      join(root, '..'),
+      'feat/linked-issue',
+      'conflict.txt',
+      'branch conflict\n',
+      { file: 'conflict.txt', content: 'main conflict\n' },
+    );
+    const linkedOrder: WorkOrder = {
+      ...orderOf('linked-issue', 'delivered', 81),
+      issueNumber: 204,
+      issueUrl: 'https://github.com/org/repo/issues/204',
+    };
+    const port = await startDaemon(root, [linkedOrder]);
+    const deps = makeDeps(
+      root,
+      port,
+      stubForge({
+        81: {
+          number: 81,
+          url: 'https://github.com/org/repo/pull/81',
+          state: 'open',
+          headBranch: 'feat/linked-issue',
+          baseBranch: 'main',
+          headSha: conflictSha,
+          mergeable: 'conflicting',
+        },
+      }),
+      { herdrRunning: true },
+    );
+    vi.mocked(orderCommands.submitAndFollowOrder).mockResolvedValueOnce(
+      EXIT.ok,
+    );
+
+    const code = await runRebase(deps, '81', {
+      dryRun: false,
+      json: false,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    expect(orderCommands.submitAndFollowOrder).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({
+        slug: 'rebase-pr-81',
+        issueNumber: 204,
+        issueUrl: 'https://github.com/org/repo/issues/204',
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('omits issueNumber and issueUrl when no matching order exists for a conflicting rebase', async () => {
+    const { root, origin } = makeRepoWithOrigin();
+    const conflictSha = createRemotePrBranch(
+      origin,
+      join(root, '..'),
+      'feat/orphan-pr',
+      'conflict.txt',
+      'branch conflict\n',
+      { file: 'conflict.txt', content: 'main conflict\n' },
+    );
+    const port = await startDaemon(root, []);
+    const deps = makeDeps(
+      root,
+      port,
+      stubForge({
+        82: {
+          number: 82,
+          url: 'https://github.com/org/repo/pull/82',
+          state: 'open',
+          headBranch: 'feat/orphan-pr',
+          baseBranch: 'main',
+          headSha: conflictSha,
+          mergeable: 'conflicting',
+        },
+      }),
+      { herdrRunning: true },
+    );
+    vi.mocked(orderCommands.submitAndFollowOrder).mockResolvedValueOnce(
+      EXIT.ok,
+    );
+
+    const code = await runRebase(deps, '82', {
+      dryRun: false,
+      json: false,
+    });
+
+    expect(code).toBe(EXIT.ok);
+    const submittedOrder = vi.mocked(orderCommands.submitAndFollowOrder).mock
+      .calls[0]?.[1];
+    expect(submittedOrder?.issueNumber).toBeUndefined();
+    expect(submittedOrder?.issueUrl).toBeUndefined();
+  });
 });

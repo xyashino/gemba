@@ -84,7 +84,7 @@ const rebaseTarget = async (
   deps: CliDeps,
   root: string,
   resolved: ResolvedLine,
-  { slug, info }: TargetPr,
+  { slug, issueNumber, issueUrl, info }: TargetPr,
   explicit: boolean,
   herdrState: HerdrState,
 ): Promise<RebaseEntry> => {
@@ -214,6 +214,7 @@ const rebaseTarget = async (
     resolved.name,
     linesFrom(conflictOut.stdout),
     linesFrom(logOut.stdout),
+    { issueNumber, issueUrl },
   );
   if (!(await ensureHerdrRunning(deps, root, herdrState))) {
     return {

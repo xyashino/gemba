@@ -18,7 +18,10 @@ import type {
   OperatorHandler,
 } from '../ports/operator.port.ts';
 import type { JobContext, Workspace } from '../runtime/context.ts';
-import { guardCheckViolations } from '../runtime/guard-validator.ts';
+import {
+  guardCheckViolations,
+  guardViolations,
+} from '../runtime/guard-validator.ts';
 import { runAgent } from '../runtime/station-operator.ts';
 
 const REPO = '/repo';
@@ -143,7 +146,10 @@ const assignmentOf = (): JobAssignment => ({
   incident: null,
 });
 
-const manifestOf = (envAllowlist: string[] = ['CUSTOM_VAR']): RepoManifest =>
+const manifestOf = (
+  envAllowlist: string[] = ['CUSTOM_VAR'],
+  memoryEnabled = false,
+): RepoManifest =>
   parseRepoManifest({
     project: 'genba',
     rules: '.agents/rules',
@@ -151,7 +157,7 @@ const manifestOf = (envAllowlist: string[] = ['CUSTOM_VAR']): RepoManifest =>
     envAllowlist,
     herdr: 'core',
     memory: {
-      enabled: false,
+      enabled: memoryEnabled,
       dir: '.genba/memory',
       autoUpdate: false,
     },
@@ -164,6 +170,7 @@ const makeJob = (opts: {
   runner: RunnerPort;
   operator?: OperatorEndpointPort;
   envAllowlist?: string[];
+  memoryEnabled?: boolean;
 }): JobContext => ({
   cellId: 'cell_1',
   repoRoot: REPO,
@@ -194,7 +201,7 @@ const makeJob = (opts: {
   trackRunner: async () => undefined,
   signal: new AbortController().signal,
   assignment: assignmentOf(),
-  manifest: manifestOf(opts.envAllowlist),
+  manifest: manifestOf(opts.envAllowlist, opts.memoryEnabled),
   line: {
     name: 'standard',
     description: 'Standard line',
@@ -448,5 +455,37 @@ describe('guard check scripts', () => {
     const result = await runPromise;
     expect(result.outcome).toEqual({ kind: 'blocked', reason: 'needs input' });
     expect(guardRuns).toHaveLength(0);
+  });
+
+  it('scopes memory guard to changed files during preserveCommits stations', async () => {
+    const stalePath = '.genba/memory/notes/old.md';
+    const editedPath = '.genba/memory/notes/edited.md';
+    const { fs } = fakeFs({
+      [`${WORKSPACE.path}/${stalePath}`]:
+        '---\ntitle: Old\nsummary: Stale source\nsources:\n  - apps/removed/file.ts\n---\n\n# Old\n',
+      [`${WORKSPACE.path}/${editedPath}`]:
+        '---\ntitle: Edited\nsummary: Broken link\nsources:\n  - apps/missing/file.ts\n---\n\n# Edited\n',
+      [`${STATION_DIR}/report.md`]: '# Report\n- rebased\n',
+    });
+    const runner: RunnerPort = {
+      start: unused,
+      abort: unused,
+      wait: unused,
+    };
+    const role = parseRole(roleMarkdown('  preserveCommits: true'));
+    const git = fakeGit({ changedPaths: async () => [editedPath] });
+    const job = makeJob({ fs, git, runner, memoryEnabled: true });
+
+    const violations = await guardViolations(job, {
+      role,
+      workspace: WORKSPACE,
+      stationDir: STATION_DIR,
+      permission: 'write',
+      startSha: 'start123',
+    });
+
+    expect(violations).toEqual([
+      `source "apps/missing/file.ts" in ${editedPath} is not a file in the repo`,
+    ]);
   });
 });
