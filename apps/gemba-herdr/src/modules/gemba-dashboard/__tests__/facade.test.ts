@@ -100,7 +100,6 @@ const createMockRepo = (
   ),
   mergePr: vi.fn(async () => ok()),
   rebasePr: vi.fn(async () => ok({ entries: [{ status: 'rebased-clean' }] })),
-  pullRepo: vi.fn(async () => ok('Already up to date.\n')),
   openUrl: vi.fn(async () => ok()),
   ...overrides,
 });
@@ -608,11 +607,9 @@ describe('dashboard facade', () => {
     expect(facade.state.orderDetails['old-order']).toBeDefined();
 
     facade.selectInboxIssue(9);
-    facade.toggleTargetPicker();
 
     expect(facade.state.selectedSlug).toBeNull();
     expect(facade.state.selectedInboxIssue).toBe(9);
-    expect(facade.state.targetPickerOpen).toBe(true);
 
     await facade.selectTarget(
       { machine: 'remote-a', cwd: '/srv/new-repo' },
@@ -627,7 +624,6 @@ describe('dashboard facade', () => {
       machine: 'remote-a',
       cwd: '/srv/new-repo',
     });
-    expect(facade.state.targetPickerOpen).toBe(false);
     expect(facade.state.queue).toBeNull();
     expect(facade.state.inbox).toBeNull();
     expect(facade.state.incidents).toEqual([]);

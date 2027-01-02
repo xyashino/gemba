@@ -18,7 +18,6 @@ import type {
   MergeMethod,
   OrderItem,
   StatsRange,
-  StatusFilter,
 } from '../domain/models.ts';
 import { machineIdOf } from '../domain/models.ts';
 import type { GembaClient } from '../integration/gemba-client.ts';
@@ -32,7 +31,7 @@ import {
   type UpdateServerFn,
 } from './actions/machine-actions.ts';
 import type { CliActionOptions } from './actions/order-actions.ts';
-import { pullRepo, runCliAction } from './actions/order-actions.ts';
+import { runCliAction } from './actions/order-actions.ts';
 import {
   closeMachinePicker,
   openMachinePicker,
@@ -114,8 +113,6 @@ export type DashboardFacade = {
   pause: (notify?: () => void) => Promise<void>;
   resume: (notify: () => void) => Promise<void>;
   selectTarget: (target: DashboardTarget, notify: () => void) => Promise<void>;
-  toggleTargetPicker: () => void;
-  closeTargetPicker: () => void;
   loadOrderDetail: (slug: string, notify: () => void) => Promise<void>;
   act: (
     label: string,
@@ -123,7 +120,6 @@ export type DashboardFacade = {
     notify: () => void,
     opts?: CliActionOptions,
   ) => Promise<void>;
-  pullRepo: (notify: () => void) => Promise<void>;
   openUrl: (url: string) => void;
   selectTab: (tab: DashboardTab) => void;
   selectMachineFilter: (filter: MachineId | 'all') => void;
@@ -139,9 +135,7 @@ export type DashboardFacade = {
     notify: () => void,
   ) => Promise<void>;
   unlockFailedPromotion: (notify: () => void) => Promise<void>;
-  selectFilter: (filter: StatusFilter) => void;
   selectActivityFilter: (filter: ActivityFilter) => void;
-  selectPage: (page: number) => void;
   selectHistoryFilter: (filter: HistoryFilter) => void;
   selectHistoryPage: (page: number) => void;
   selectStatsRange: (range: StatsRange, notify: () => void) => Promise<void>;
@@ -268,7 +262,6 @@ export const createDashboardFacade = (
         machine: target.machine ?? null,
         cwd: target.cwd ?? null,
       };
-      store.state.targetPickerOpen = false;
       store.state.page = 0;
       store.state.selectedSlug = null;
       store.state.selectedInboxIssue = null;
@@ -304,17 +297,10 @@ export const createDashboardFacade = (
       }
       await connection.connect(notify);
     },
-    toggleTargetPicker: () => {
-      store.state.targetPickerOpen = !store.state.targetPickerOpen;
-    },
-    closeTargetPicker: () => {
-      store.state.targetPickerOpen = false;
-    },
     loadOrderDetail: (slug, notify) =>
       loadOrderDetail(store, repo, slug, notify),
     act: (label, args, notify, actionOpts) =>
       runCliAction(store, repo, label, args, notify, actionOpts),
-    pullRepo: (notify) => pullRepo(store, repo, notify),
     openUrl: (url) => {
       if (!url) return;
       repo.openUrl(url).catch(() => {});
@@ -346,17 +332,8 @@ export const createDashboardFacade = (
       ),
     unlockFailedPromotion: (notify) =>
       unlockFailedPromotion(store, repo, notify),
-    selectFilter: (filter) => {
-      store.state.filter = filter;
-      store.state.page = 0;
-      store.state.selectedSlug = null;
-    },
     selectActivityFilter: (filter) => {
       store.state.activityFilter = filter;
-    },
-    selectPage: (page) => {
-      store.state.page = page;
-      store.state.selectedSlug = null;
     },
     selectHistoryFilter: (filter) => {
       store.state.historyFilter = filter;

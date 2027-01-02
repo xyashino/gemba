@@ -3,7 +3,6 @@ import type {
   HISTORY_FILTERS,
   KANBAN_COLUMNS,
   MERGE_METHODS,
-  MODAL_FIELDS,
   ORDER_PRIORITIES,
   STATS_RANGES,
   STATUS_FILTERS,
@@ -19,7 +18,6 @@ export type KanbanColumnId = (typeof KANBAN_COLUMNS)[number]['id'];
 export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
 export type StatsRange = (typeof STATS_RANGES)[number]['id'];
 export type OrderPriority = (typeof ORDER_PRIORITIES)[number];
-export type ModalField = (typeof MODAL_FIELDS)[number];
 export type MergeMethod = (typeof MERGE_METHODS)[number];
 
 export type MachineId = string;
@@ -128,12 +126,6 @@ export type InboxData = {
   label?: string;
   lines?: string[];
   issues?: InboxIssue[];
-};
-
-export type CreatedOrderResult = {
-  issueNumber: number | null;
-  issueUrl: string | null;
-  slug: string;
 };
 
 export type IncidentItem = {
@@ -283,26 +275,6 @@ export type PrPreviewState = {
   confirmingMerge: boolean;
 };
 
-export type OrderDraft = {
-  title: string;
-  slug: string;
-  line: string;
-  priority: OrderPriority;
-  parent: string;
-  body: string;
-};
-
-export type KeyInput = {
-  key: string;
-  key_char?: string;
-  modifiers?: {
-    shift?: boolean;
-    control?: boolean;
-    alt?: boolean;
-    platform?: boolean;
-  };
-};
-
 export type LiveActivity = 'streaming' | 'sending' | 'paused';
 
 export type ConnectionState =
@@ -363,7 +335,6 @@ export type PromotionErrorState = {
 export type DashboardState = {
   machines: Record<MachineId, MachineSession>;
   selectedTarget: DashboardTarget | null;
-  targetPickerOpen: boolean;
   selectedMachineFilter: MachineId | 'all';
   selectedRepoFilter: string | 'all';
   machinePicker: MachinePickerState | null;

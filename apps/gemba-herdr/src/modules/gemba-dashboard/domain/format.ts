@@ -1,30 +1,9 @@
 import {
   IMAGE_EXT_RE,
   INBOX_STATE_ORDER,
-  ISSUE_REF_RE,
   SAFE_URL_RE,
-  SHIFT_CHAR_MAP,
-  SLUG_RE,
 } from '../configuration/constraints.ts';
-import type {
-  CreatedOrderResult,
-  InboxIssue,
-  KeyInput,
-  OrderDraft,
-} from './models.ts';
-
-export type ValidatedOrderDraft =
-  | {
-      ok: true;
-      title: string;
-      rawSlug: string;
-      slug: string;
-      line: string;
-      priority: string;
-      parent: string;
-      body: string;
-    }
-  | { ok: false; error: string };
+import type { InboxIssue } from './models.ts';
 
 const parseJsonSafe = (text: string): unknown => {
   try {
@@ -79,13 +58,6 @@ export const formatIssueRef = (
   issueNumber > 0
     ? `#${issueNumber}`
     : null;
-
-export const formatCreatedOrderNotice = (
-  created: CreatedOrderResult,
-): string =>
-  created.issueNumber !== null
-    ? `Created #${created.issueNumber} (${created.slug})`
-    : `Created ${created.slug}`;
 
 export const formatCloseIssueNotice = (stdout: string): string => {
   const report = parseJsonSafe(stdout) as {
@@ -151,85 +123,6 @@ export const sortInboxIssues = (
     const nameB = b.slug || String(b.issueNumber);
     return nameA.localeCompare(nameB);
   });
-
-export const slugifyTitle = (title: string): string =>
-  title
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-
-export const emptyOrderDraft = (line: string): OrderDraft => ({
-  title: '',
-  slug: '',
-  line,
-  priority: 'medium',
-  parent: '',
-  body: '',
-});
-
-export const validateOrderDraft = (
-  draft: OrderDraft,
-  availableLines: readonly string[],
-): ValidatedOrderDraft => {
-  const title = draft.title.trim();
-  const rawSlug = draft.slug.trim();
-  const slug = rawSlug || slugifyTitle(title);
-  const line = draft.line || availableLines[0] || '';
-  const priority = draft.priority || 'medium';
-  const rawParent = draft.parent.trim();
-  if (!title) return { ok: false, error: 'Title is required.' };
-  if (!SLUG_RE.test(slug)) {
-    return {
-      ok: false,
-      error: 'Slug must be lowercase kebab-case (letters, digits, hyphens).',
-    };
-  }
-  if (!line) {
-    return { ok: false, error: 'Select a line (none available from inbox).' };
-  }
-  let parent = '';
-  if (rawParent) {
-    const issueMatch = ISSUE_REF_RE.exec(rawParent);
-    if (issueMatch) {
-      const parsed = Number(issueMatch[1]);
-      if (!Number.isSafeInteger(parsed) || parsed < 1) {
-        return {
-          ok: false,
-          error: 'Depends on must be a #<number> or lowercase kebab-case slug.',
-        };
-      }
-      parent = `#${parsed}`;
-    } else if (SLUG_RE.test(rawParent)) {
-      parent = rawParent;
-    } else {
-      return {
-        ok: false,
-        error: 'Depends on must be a #<number> or lowercase kebab-case slug.',
-      };
-    }
-  }
-  return {
-    ok: true,
-    title,
-    rawSlug,
-    slug,
-    line,
-    priority,
-    parent,
-    body: draft.body,
-  };
-};
-
-export const keyTextOf = (e: KeyInput): string | null => {
-  if (typeof e.key_char === 'string' && e.key_char.length > 0) {
-    return e.key_char;
-  }
-  const key = e.key;
-  if (key === 'space') return ' ';
-  if (typeof key !== 'string' || key.length !== 1) return null;
-  if (e.modifiers?.shift) return SHIFT_CHAR_MAP[key] ?? key.toUpperCase();
-  return key;
-};
 
 export const isSafeHttpUrl = (url: string | null | undefined): url is string =>
   typeof url === 'string' && SAFE_URL_RE.test(url);
