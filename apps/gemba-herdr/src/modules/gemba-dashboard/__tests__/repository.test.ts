@@ -74,11 +74,9 @@ describe('dashboard repository', () => {
     await repo.getOpenPrs();
     await repo.getChecks();
     await repo.syncPrs();
-    await repo.getPrView('order-1');
-    await repo.mergePr('order-1', 'squash');
     await repo.rebasePr('order-1');
 
     expect(execTarget).not.toHaveBeenCalled();
-    expect(execLocal).toHaveBeenCalledTimes(7);
+    expect(execLocal).toHaveBeenCalledTimes(5);
   });
 });

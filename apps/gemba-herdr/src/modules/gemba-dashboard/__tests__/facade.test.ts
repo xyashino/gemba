@@ -87,18 +87,6 @@ const createMockRepo = (
   getOrderDetail: vi.fn(async () =>
     ok({ steps: [{ stationId: 'build', status: 'passed' }] }),
   ),
-  getPrView: vi.fn(async () =>
-    ok({
-      pr: {
-        number: 42,
-        title: 'Add feature',
-        state: 'open',
-        url: 'https://github.com/xyashino/gemba/pull/42',
-      },
-      checks: { state: 'passing' },
-    }),
-  ),
-  mergePr: vi.fn(async () => ok()),
   rebasePr: vi.fn(async () => ok({ entries: [{ status: 'rebased-clean' }] })),
   openUrl: vi.fn(async () => ok()),
   ...overrides,
@@ -522,38 +510,6 @@ describe('dashboard facade', () => {
     await facade.updateMachine('vps-off', () => {});
     await facade.updateMachine('vps-auth', () => {});
     expect(updateServer).not.toHaveBeenCalled();
-  });
-
-  it('requires two-step merge confirmation in PR preview and reports merge failure', async () => {
-    const store = createDashboardStore();
-    const mergePr = vi
-      .fn<DashboardRepository['mergePr']>()
-      .mockResolvedValueOnce(fail('merge conflict'))
-      .mockResolvedValueOnce(ok());
-    const repo = createMockRepo({ mergePr });
-    const facade = createDashboardFacade(store, repo, () => ({
-      machine: null,
-      cwd: '/repo',
-    }));
-
-    await facade.openPrPreview(
-      { slug: 'add-feature', status: 'delivered', prNumber: 42 },
-      () => {},
-    );
-    expect(facade.state.prPreview?.data?.pr.number).toBe(42);
-
-    await facade.triggerPreviewMerge(() => {});
-    expect(facade.state.prPreview?.confirmingMerge).toBe(true);
-    expect(mergePr).not.toHaveBeenCalled();
-
-    await facade.triggerPreviewMerge(() => {});
-    expect(mergePr).toHaveBeenCalledWith('add-feature', 'squash');
-    expect(facade.state.prPreview?.error).toBe('merge conflict');
-
-    await facade.triggerPreviewMerge(() => {});
-    await facade.triggerPreviewMerge(() => {});
-    expect(facade.state.prPreview).toBeNull();
-    expect(facade.state.notice).toBe('Merged add-feature (squash)');
   });
 
   it('resets stale repo state and refreshes when switching target', async () => {
@@ -1542,25 +1498,12 @@ describe('dashboard facade', () => {
     }
   });
 
-  it('opens external PR preview using numeric prNumber and skips local order detail load', async () => {
+  it('skips local order detail load when toggling an external PR', async () => {
     const store = createDashboardStore();
-    const getPrView = vi.fn<DashboardRepository['getPrView']>(async () =>
-      ok({
-        pr: {
-          number: 77,
-          title: 'Human PR',
-          state: 'open',
-          isDraft: false,
-          mergeable: 'mergeable',
-          url: 'https://github.com/xyashino/gemba/pull/77',
-          files: [],
-        },
-      }),
-    );
     const getOrderDetail = vi.fn<DashboardRepository['getOrderDetail']>(
       async () => ok({ steps: [] }),
     );
-    const repo = createMockRepo({ getPrView, getOrderDetail });
+    const repo = createMockRepo({ getOrderDetail });
     const facade = createDashboardFacade(store, repo, () => ({
       machine: null,
       cwd: '/repo',
@@ -1583,19 +1526,5 @@ describe('dashboard facade', () => {
 
     await facade.toggleOrder('pr-77', () => {});
     expect(getOrderDetail).not.toHaveBeenCalled();
-
-    await facade.openPrPreview(
-      {
-        slug: 'pr-77',
-        status: 'delivered',
-        prNumber: 77,
-        prUrl: 'https://github.com/xyashino/gemba/pull/77',
-        isExternalPr: true,
-      },
-      () => {},
-    );
-    expect(getPrView).toHaveBeenCalledWith('77');
-    expect(facade.state.prPreview?.isExternalPr).toBe(true);
-    expect(facade.state.prPreview?.prNumber).toBe(77);
   });
 });

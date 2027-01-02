@@ -13,12 +13,10 @@ export const ACTIVITY_LIMIT = 50;
 export const DEFAULT_TIMEOUT_MS = 15000;
 export const CHECKS_TIMEOUT_MS = 20000;
 export const PR_SYNC_TIMEOUT_MS = 20000;
-export const PR_ACTION_TIMEOUT_MS = 30000;
 export const PR_REBASE_TIMEOUT_MS = 60000;
 export const UPDATE_TIMEOUT_MS = 120000;
 export const REBASE_TIMEOUT_MS = 300000;
 export const PAGE_SIZE = 10;
-export const MAX_DIFF_LINES = 500;
 export const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
 export const SAFE_URL_RE = /^https?:\/\//i;
 
@@ -72,8 +70,6 @@ export const INBOX_STATE_ORDER = [
 ] as const;
 
 export const ORDER_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
-
-export const MERGE_METHODS = ['squash', 'rebase', 'merge'] as const;
 
 export const STATUS_ORDER = [
   'running',

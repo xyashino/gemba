@@ -57,7 +57,6 @@ export const createDashboardStore = (): DashboardStore => ({
     lastInboxAt: null,
     lastOpenPrsAt: null,
     lastSyncAt: null,
-    prPreview: null,
   },
 });
 

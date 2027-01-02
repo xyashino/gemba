@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit';
-import type { ElementBuilder, ViewContext } from 'gpui-kit';
+import type { ElementBuilder } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import type { Palette } from '../../configuration/palette.ts';
 import { statusTone } from '../../configuration/palette.ts';
@@ -28,7 +28,6 @@ export const renderKanbanColumn = (
   items: readonly OrderItem[],
   cells: readonly CellSummary[],
   p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
   allBoardItems?: readonly OrderItem[],
 ): ElementBuilder => {
   const tone = statusTone(p, col.id);
@@ -116,14 +115,14 @@ export const renderKanbanColumn = (
               },
               p,
               plan.items.map((order) =>
-                renderKanbanCard(facade, order, cells, p, onOpenPrPreview),
+                renderKanbanCard(facade, order, cells, p),
               ),
             );
           }),
         )
         .children(
           grouped.standalone.map((order) =>
-            renderKanbanCard(facade, order, cells, p, onOpenPrPreview),
+            renderKanbanCard(facade, order, cells, p),
           ),
         ),
     );

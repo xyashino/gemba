@@ -2,7 +2,6 @@ import type {
   ACTIVITY_FILTERS,
   HISTORY_FILTERS,
   KANBAN_COLUMNS,
-  MERGE_METHODS,
   ORDER_PRIORITIES,
   STATS_RANGES,
   STATUS_FILTERS,
@@ -18,7 +17,6 @@ export type KanbanColumnId = (typeof KANBAN_COLUMNS)[number]['id'];
 export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
 export type StatsRange = (typeof STATS_RANGES)[number]['id'];
 export type OrderPriority = (typeof ORDER_PRIORITIES)[number];
-export type MergeMethod = (typeof MERGE_METHODS)[number];
 
 export type MachineId = string;
 export type MachineKind = 'local' | 'vps';
@@ -227,54 +225,6 @@ export type SnapshotData = {
 export type SnapshotResult =
   { unchanged: true; seq: number } | ({ unchanged: false } & SnapshotData);
 
-export type PrChangedFile = {
-  path: string;
-  additions?: number;
-  deletions?: number;
-};
-
-export type PrDetails = {
-  number: number;
-  title: string;
-  state: string;
-  isDraft?: boolean;
-  mergeable?: string;
-  url?: string;
-  headBranch?: string;
-  baseBranch?: string;
-  additions?: number;
-  deletions?: number;
-  files?: PrChangedFile[];
-  diff?: string;
-  diffTruncated?: boolean;
-};
-
-export type PrChecks = {
-  state?: string;
-  failed?: string[];
-  error?: string;
-};
-
-export type PrViewData = {
-  pr: PrDetails;
-  checks?: PrChecks;
-  evidenceFiles?: string[];
-};
-
-export type PrPreviewState = {
-  slug: string;
-  status: string;
-  prUrl: string | null;
-  prNumber?: number | null;
-  isExternalPr?: boolean;
-  loading: boolean;
-  error: string | null;
-  notice: string | null;
-  data: PrViewData | null;
-  mergeMethod: MergeMethod;
-  confirmingMerge: boolean;
-};
-
 export type LiveActivity = 'streaming' | 'sending' | 'paused';
 
 export type ConnectionState =
@@ -372,7 +322,6 @@ export type DashboardState = {
   lastInboxAt: number | null;
   lastOpenPrsAt: number | null;
   lastSyncAt: number | null;
-  prPreview: PrPreviewState | null;
 };
 
 export const machineIdOf = (machine: string | null | undefined): MachineId => {

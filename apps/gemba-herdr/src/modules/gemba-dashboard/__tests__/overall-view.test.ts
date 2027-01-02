@@ -187,13 +187,6 @@ const createTestFacade = () => {
     togglePlanCollapsed: () => {},
     selectInboxIssue: () => {},
     armConfirm,
-    openPrPreview: async () => {},
-    closePrPreview: () => {},
-    setPreviewMergeMethod: () => {},
-    cancelPreviewMerge: () => {},
-    triggerPreviewMerge: async () => {},
-    triggerPreviewRebase: async () => {},
-    openPreviewUrl: async () => {},
   };
   return {
     facade,

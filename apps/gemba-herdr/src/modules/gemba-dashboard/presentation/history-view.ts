@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit';
-import type { ElementBuilder, ViewContext } from 'gpui-kit';
+import type { ElementBuilder } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { HISTORY_FILTERS, PAGE_SIZE } from '../configuration/constraints.ts';
 import type { Palette } from '../configuration/palette.ts';
@@ -17,7 +17,6 @@ const renderHistoryRow = (
   facade: DashboardFacade,
   order: OrderItem,
   p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const selected = state.selectedSlug === order.slug;
@@ -27,9 +26,9 @@ const renderHistoryRow = (
   const detail = selected ? (state.orderDetails[order.slug] ?? null) : null;
   const steps = Array.isArray(detail?.steps) ? detail.steps : [];
   const waitingOn = detail?.waitingOn ?? order.waitingOn ?? null;
-  const canPreview = Boolean(order.prNumber);
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
+  const prUrl = isSafeHttpUrl(order.prUrl) ? order.prUrl : null;
 
   return v_flex()
     .w_full()
@@ -190,7 +189,7 @@ const renderHistoryRow = (
                     ),
                 ),
               )
-              .when(Boolean(order.prUrl), (row) =>
+              .when(Boolean(prUrl), (row) =>
                 row.child(
                   div()
                     .id(`history-pr-url-${order.slug}`)
@@ -198,18 +197,15 @@ const renderHistoryRow = (
                     .text_color(p.kin)
                     .cursor_pointer()
                     .hover((s) => s.text_color(p.ink))
-                    .on_click(() => facade.openUrl(order.prUrl!))
-                    .child(order.prUrl),
+                    .on_click(() => facade.openUrl(prUrl!))
+                    .child(prUrl!),
                 ),
               )
               .child(div().flex_1())
-              .when(canPreview, (row) =>
+              .when(Boolean(prUrl), (row) =>
                 row.child(
-                  button(
-                    `history-preview-pr-${order.slug}`,
-                    'Preview PR',
-                    p,
-                    (_e, cx) => onOpenPrPreview(order, cx),
+                  button(`history-open-pr-${order.slug}`, 'Open PR ↗', p, () =>
+                    facade.openUrl(prUrl!),
                   ),
                 ),
               ),
@@ -281,7 +277,6 @@ const renderHistoryRow = (
 export const renderHistory = (
   facade: DashboardFacade,
   p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const orders = state.queue?.orders ?? [];
@@ -346,11 +341,7 @@ export const renderHistory = (
               ),
           ),
         )
-        .children(
-          pageItems.map((order) =>
-            renderHistoryRow(facade, order, p, onOpenPrPreview),
-          ),
-        ),
+        .children(pageItems.map((order) => renderHistoryRow(facade, order, p))),
     )
     .when(total > 0, (el) =>
       el.child(

@@ -8,7 +8,6 @@ import type {
   OpenPrItem,
   OrderDetail,
   ProjectSummary,
-  PrViewData,
   QueueData,
   SnapshotResult,
   StatsData,
@@ -225,11 +224,6 @@ export const parseChecksMap = (
     if (row?.slug) map[row.slug] = row;
   }
   return map;
-};
-
-export const parsePrView = (stdout: string): PrViewData | null => {
-  const parsed = parseJson<PrViewData>(stdout);
-  return parsed?.pr ? parsed : null;
 };
 
 export const parseFirstRebaseEntry = (stdout: string): RebaseEntry | null => {
