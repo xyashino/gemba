@@ -119,8 +119,6 @@ export const inboxTone = (p: Palette, state: string): Tone => {
       return { fg: p.aizome, bg: p.aizomeSoft };
     case 'invalid':
       return { fg: p.shu, bg: p.shuSoft };
-    case 'not_queued':
-      return { fg: p.kin, bg: p.kinSoft };
     default:
       return { fg: p.dim, bg: p.inset };
   }

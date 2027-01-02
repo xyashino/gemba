@@ -246,7 +246,6 @@ describe('syncIssueOrders', () => {
       updated: 0,
       cancelled: 0,
       skipped: 0,
-      notQueued: 0,
     });
     expect(posted).toEqual([
       {

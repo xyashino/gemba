@@ -32,7 +32,6 @@ Support GitHub OAuth.
       priority: 'high',
       parentSlug: 'add-users',
       planId: 'auth-v1',
-      status: 'queued',
     });
   });
 
@@ -125,7 +124,6 @@ Support GitHub OAuth.
       parentSlug: null,
       parentRef: null,
       planId: null,
-      status: 'queued',
       issueNumber: 10,
       issueUrl: 'https://github.com/acme/app/issues/10',
     });
@@ -164,5 +162,23 @@ Support GitHub OAuth.
     expect(() => resolveIssueOrderRefs([dangling])).toThrow(
       /missing issue "#99"/,
     );
+  });
+
+  it('ignores legacy status keys in markdown and issue frontmatter', () => {
+    const markdownOrder = parseOrderMarkdown(
+      'legacy-md',
+      '---\nstatus: draft\npriority: low\n---\n# Legacy MD',
+    );
+    const issueOrder = parseOrderIssue({
+      number: 14,
+      url: 'https://github.com/acme/app/issues/14',
+      title: 'Legacy issue',
+      body: '---\nstatus: draft\npriority: low\n---\nBody.',
+    });
+
+    expect(markdownOrder).not.toHaveProperty('status');
+    expect(markdownOrder.priority).toBe('low');
+    expect(issueOrder).not.toHaveProperty('status');
+    expect(issueOrder.priority).toBe('low');
   });
 });

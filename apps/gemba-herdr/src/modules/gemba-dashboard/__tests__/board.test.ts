@@ -132,7 +132,7 @@ describe('board domain', () => {
         issueNumber: 3,
         issueUrl: 'https://github.com/xyashino/gemba/issues/3',
         slug: 'later',
-        state: 'not_queued',
+        state: 'updated',
       },
       {
         issueNumber: 4,
@@ -144,8 +144,8 @@ describe('board domain', () => {
 
     expect(awaitingInboxIssues(issues).map((i) => i.slug)).toEqual([
       'next',
-      'bad',
       'later',
+      'bad',
     ]);
   });
 

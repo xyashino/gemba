@@ -117,9 +117,6 @@ const singleOrder = async (
       '--once runs one order alone: remove depends_on, or use the queue',
     );
   }
-  if (order.status !== 'queued') {
-    throw new CliError(`order status is "${order.status}", not queued`);
-  }
   return order;
 };
 

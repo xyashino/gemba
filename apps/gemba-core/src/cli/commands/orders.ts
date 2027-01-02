@@ -82,8 +82,7 @@ export type QueueOptions = {
   all?: boolean;
 };
 
-export type InboxState =
-  'ready' | 'known' | 'updated' | 'not_queued' | 'invalid';
+export type InboxState = 'ready' | 'known' | 'updated' | 'invalid';
 
 export type InboxItem = {
   issueNumber: number;
@@ -96,7 +95,6 @@ export type InboxItem = {
   planId: string | null;
   host: string | null;
   statusLabel: string | null;
-  status: string | null;
   body: string | null;
   state: InboxState;
   error: string | null;
@@ -165,7 +163,6 @@ type OrderDraftMeta = {
   parent?: string;
   dependsOn?: string;
   plan?: string;
-  status: string;
 };
 
 const parseLimit = (value: string): number => {
@@ -192,7 +189,6 @@ const renderIssueBody = (meta: OrderDraftMeta, body: string): string => {
       ...(meta.dependsOn !== undefined ? { depends_on: meta.dependsOn } : {}),
       ...(meta.parent !== undefined ? { parent: meta.parent } : {}),
       ...(meta.plan !== undefined ? { plan: meta.plan } : {}),
-      status: meta.status,
     },
     { lineWidth: 0 },
   ).trimEnd();
@@ -315,7 +311,6 @@ export const runImport = async (
     updated,
     cancelled,
     skipped,
-    notQueued,
     skippedLocked = 0,
     warnings = [],
   } = outcome;
@@ -327,7 +322,6 @@ export const runImport = async (
           updated,
           cancelled,
           skipped,
-          notQueued,
           skippedLocked,
           warnings,
         },
@@ -338,7 +332,7 @@ export const runImport = async (
     return EXIT.ok;
   }
   deps.out(
-    `imported ${imported}, updated ${updated}, cancelled ${cancelled}, already known ${skipped}, not queued ${notQueued}${skippedLocked > 0 ? `, locked by another host ${skippedLocked}` : ''}`,
+    `imported ${imported}, updated ${updated}, cancelled ${cancelled}, already known ${skipped}${skippedLocked > 0 ? `, locked by another host ${skippedLocked}` : ''}`,
   );
   for (const warning of warnings) {
     deps.err(`warning: ${warning}`);
@@ -403,7 +397,6 @@ export const readInboxResult = async (
         planId: labelPlanId,
         host: labelHost,
         statusLabel,
-        status: null,
         body: null,
         state: 'invalid',
         error: parseError ?? 'failed to parse order issue',
@@ -426,7 +419,6 @@ export const readInboxResult = async (
           planId: parsed.planId ?? labelPlanId,
           host: labelHost,
           statusLabel,
-          status: parsed.status,
           body: parsed.body,
           state: 'invalid',
           error: `order "${parsed.slug}" depends on missing issue "${parsed.parentRef}"`,
@@ -441,9 +433,7 @@ export const readInboxResult = async (
           hasIssueOrderChanges(existing, resolved)
           ? 'updated'
           : 'known'
-        : resolved.status !== 'queued'
-          ? 'not_queued'
-          : 'ready';
+        : 'ready';
     return {
       issueNumber: issue.number,
       issueUrl: issue.url,
@@ -455,7 +445,6 @@ export const readInboxResult = async (
       planId: resolved.planId ?? labelPlanId,
       host: labelHost,
       statusLabel,
-      status: resolved.status,
       body: resolved.body,
       state,
       error: null,
@@ -575,7 +564,6 @@ export const runCreate = async (
       type: typeResult?.data,
       priority: priorityResult.data,
       parent: parentRef ?? undefined,
-      status: 'queued',
     },
     body,
   );
@@ -631,7 +619,6 @@ export const runCreate = async (
           type: parsed.type,
           priority: parsed.priority,
           parentSlug: parsed.parentSlug,
-          status: parsed.status,
           ...(inputJson !== null ? { inputJson } : {}),
           imported,
           updated,
@@ -779,7 +766,6 @@ export const runPublish = async (
         dependsOn:
           parentIssueNumber === null ? undefined : `#${parentIssueNumber}`,
         plan: step.order.planId ?? undefined,
-        status: step.order.status,
       },
       step.order.body,
     );

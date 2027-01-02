@@ -25,7 +25,6 @@ Issue title = order title. Issue body = YAML frontmatter, blank line, markdown b
 | `priority`   | `low`, `medium` (default), `high`, `critical`.                                                                                                                                                 |
 | `depends_on` | Optional. One parent order as `#<n>` (preferred for issues) or slug. Alias `parent`; `depends_on` wins if both are set.                                                                        |
 | `plan`       | Optional. Plan id, free text.                                                                                                                                                                  |
-| `status`     | Leave out (defaults to `queued`). Only `queued` orders are imported.                                                                                                                           |
 
 - Create command: `genba order create --title "<title>" --line <line> --priority <priority> [--slug <slug>] [--type <type>] [--parent #<n>] [--import] --body-stdin`.
 - Unknown keys are ignored silently. Do not add `model` or `runner`: pick a `line`.
@@ -95,7 +94,7 @@ Use the template body with `genba order create --title "<title>" --line <line> -
 
 1. **Cold-reader self-check (before creating)**: re-read the drafted body pretending you have zero memory of this chat. Ask: *"What 2-3 wrong turns could a fresh builder model take?"* Close every ambiguity explicitly in `Decisions & Do not`, `Edge cases & Invariants`, or `Implementation steps` before running `genba order create`.
 2. Create the issue(s) via `genba order create` (labeled `genba:order`).
-3. Verify each issue against Format: title set, `line`, `priority`, `status` (absent or `queued`), `#<n>` parent exists, no cycle, body starts with `## Objective`, `## Done when` present, no chat references, no secrets.
+3. Verify each issue against Format: title set, `line`, `priority`, `#<n>` parent exists, no cycle, body starts with `## Objective`, `## Done when` present, no chat references, no secrets.
 4. Report: issue numbers/URLs created, order of work (parent chain), choices the user should check (defaults, open decisions, unchecked facts).
 
 ## Guardrails

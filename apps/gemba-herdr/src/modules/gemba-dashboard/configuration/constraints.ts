@@ -69,7 +69,6 @@ export const INBOX_STATE_ORDER = [
   'ready',
   'updated',
   'invalid',
-  'not_queued',
   'known',
 ] as const;
 

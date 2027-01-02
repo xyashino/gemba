@@ -161,7 +161,6 @@ const consolidationOrderOf = (
   priority: 'medium',
   parentSlug: null,
   planId: null,
-  status: 'queued',
 });
 
 const emitReport = (
