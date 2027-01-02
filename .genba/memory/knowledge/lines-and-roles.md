@@ -79,7 +79,7 @@ sources:
   - .genba/memory/decisions/20261227-164200-runners-add-antigravity-usage.md
   - .genba/memory/decisions/20261227-164611-runners-add-model-pricing-table.md
   - .genba/memory/decisions/20270102-113037-gemba-replace-cell-slot-ids.md
-verifiedAt: d7120f8
+verifiedAt: d712ba2
 ---
 # Lines, Roles, and Cell Runtime
 

@@ -7,7 +7,6 @@ sources:
   - apps/gemba-herdr/src/modules/gemba-dashboard/configuration/constraints.ts
   - apps/gemba-herdr/src/modules/gemba-dashboard/domain/format.ts
   - apps/gemba-herdr/src/modules/gemba-dashboard/integration/mappers.ts
-  - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/new-order.ts
   - apps/gemba-herdr/src/modules/gemba-dashboard/core/actions/order-actions.ts
   - .genba/memory/decisions/20261229-112224-runners-update-dashboard-issue-orders.md
 verifiedAt: 8bda2a4
@@ -15,7 +14,7 @@ verifiedAt: 8bda2a4
 
 # herdr `genba-dashboard` issue-backed inbox and order creation
 
-Related: [modal input note](./20261227-214200-herdr-dashboard-modal-input.md), [PR preview note](./20261227-214804-herdr-dashboard-pr-preview.md).
+Related: [PR preview note](./20261227-214804-herdr-dashboard-pr-preview.md), [Overall tab and machine controls](./20270102-124730-herdr-overall-tab-and-machine-controls.md) (blank order modal removed).
 
 - `normalizeInboxData` (`mappers.ts`) drops entries without a positive safe-integer `issueNumber` and string `state`; missing/empty `slug` falls back to `String(issueNumber)`.
 - `parseCreatedOrder` (`mappers.ts`) accepts `slug`, positive safe-integer `issueNumber`, or both; returns `null` only when both are missing.

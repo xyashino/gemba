@@ -30,7 +30,8 @@ sources:
   - .genba/memory/decisions/20261220-115847-genba-add-config-versioning.md
   - .genba/memory/decisions/20261227-153640-genba-make-kaizen-append-only.md
   - .genba/memory/decisions/20261228-110500-genba-add-memory-consolidate.md
-verifiedAt: d7120f8
+  - .genba/memory/decisions/20270102-123200-gemba-scope-rebase-memory-guard.md
+verifiedAt: d712ba2
 ---
 # Memory and Kaizen
 
@@ -76,7 +77,7 @@ See [Index](./index.md) and [Lines, Roles, and Cell Runtime](./lines-and-roles.m
   - Missing `title`/`summary`/`sources` on `knowledge/` or `notes/`, or missing `summary`/`why` on `decisions/`, fail.
   - Non-repo `sources` (URLs, PR numbers, `.genba-local/`, missing files) on `knowledge/` or `notes/` fail (historical `decisions/` are exempt).
   - `knowledge/` or `notes/` pages citing a `decisions/` record replaced via `supersedes` fail.
-  - `memoryViolations` scopes checks to changed files when all memory changes are newly added `decisions/` or `notes/` files, so pre-existing memory issues do not block order PRs.
+  - `memoryViolations` scopes checks to changed files when all memory changes are newly added `decisions/` or `notes/` files, or when `preserveCommits` is true (rebase stations), so pre-existing stale memory issues on `main` do not block order PRs or rebases.
   - `doctor` warns when `git diff --stat <verifiedAt>..HEAD -- <paths>` is non-empty and hints `(run \`genba memory consolidate\`)`.
 - Pitfalls:
   - `doctor` silently skips staleness if `git diff <verifiedAt>..HEAD` fails — set `verifiedAt` to a commit reachable on base (`git merge-base --is-ancestor <sha> origin/main`).
