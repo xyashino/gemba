@@ -167,13 +167,6 @@ const createTestFacade = (sessions: MachineSession[]) => {
     togglePlanCollapsed: () => {},
     selectInboxIssue: () => {},
     armConfirm: () => {},
-    openPrPreview: async () => {},
-    closePrPreview: () => {},
-    setPreviewMergeMethod: () => {},
-    cancelPreviewMerge: () => {},
-    triggerPreviewMerge: async () => {},
-    triggerPreviewRebase: async () => {},
-    openPreviewUrl: async () => {},
   };
   return { facade, state: store.state, selectStatsRange };
 };
@@ -192,8 +185,6 @@ const createRepoStub = (
   syncPrs: async () => null,
   getSnapshot: getSnapshotImpl,
   getOrderDetail: async () => ({ code: 0, stdout: '{}', stderr: '' }),
-  getPrView: async () => ({ code: 0, stdout: '{}', stderr: '' }),
-  mergePr: async () => ({ code: 0, stdout: '{}', stderr: '' }),
   rebasePr: async () => ({ code: 0, stdout: '{}', stderr: '' }),
   openUrl: async () => ({ code: 0, stdout: '', stderr: '' }),
 });

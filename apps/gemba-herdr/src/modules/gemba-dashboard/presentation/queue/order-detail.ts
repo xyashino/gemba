@@ -1,9 +1,9 @@
 import { div } from 'gpui-kit';
-import type { ElementBuilder, ViewContext } from 'gpui-kit';
+import type { ElementBuilder } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { REBASE_TIMEOUT_MS } from '../../configuration/constraints.ts';
 import type { Palette } from '../../configuration/palette.ts';
-import { statusTone } from '../../configuration/palette.ts';
+import { mergeableBadge, statusTone } from '../../configuration/palette.ts';
 import type { DashboardFacade } from '../../core/facade.ts';
 import {
   formatIssueRef,
@@ -19,11 +19,16 @@ export const renderSelectedDetail = (
   facade: DashboardFacade,
   order: OrderItem,
   p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const isExternalPr = Boolean(order.isExternalPr);
   const tone = statusTone(p, order.status);
+  const check = isExternalPr ? null : (state.checksBySlug[order.slug] ?? null);
+  const checkTone = check ? statusTone(p, check.state) : null;
+  const mergeTone =
+    order.mergeable && order.mergeable !== 'unknown'
+      ? mergeableBadge(p, order.mergeable)
+      : null;
   const detail = isExternalPr ? null : (state.orderDetails[order.slug] ?? null);
   const steps = Array.isArray(detail?.steps) ? detail.steps : [];
   const waitingOn = isExternalPr
@@ -48,12 +53,13 @@ export const renderSelectedDetail = (
       order.status === 'running' ||
       order.status === 'blocked');
   const canRebase =
-    !isExternalPr && order.status === 'delivered' && Boolean(order.prNumber);
-  const canPreview =
+    order.status === 'delivered' &&
+    !isExternalPr &&
     Boolean(order.prNumber) &&
-    (order.status === 'delivered' || order.status === 'blocked');
+    order.mergeable === 'conflicting';
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
+  const prUrl = isSafeHttpUrl(order.prUrl) ? order.prUrl : null;
   const heading =
     isExternalPr && order.prNumber ? `PR #${order.prNumber}` : order.slug;
 
@@ -112,17 +118,41 @@ export const renderSelectedDetail = (
           ),
         )
         .when(Boolean(order.isDraft), (row) =>
-          row.child(div().text_size(11).text_color(p.dim).child('Draft')),
+          row.child(
+            div()
+              .px(5)
+              .py(1)
+              .border_1()
+              .border_color(p.border)
+              .bg(p.inset)
+              .text_size(10)
+              .text_color(p.dim)
+              .child('draft'),
+          ),
         )
-        .when(
-          Boolean(order.mergeable && order.mergeable !== 'unknown'),
-          (row) =>
-            row.child(
-              div()
-                .text_size(11)
-                .text_color(p.dim)
-                .child(`Mergeable: ${order.mergeable}`),
-            ),
+        .when(Boolean(mergeTone), (row) =>
+          row.child(
+            div()
+              .px(5)
+              .py(1)
+              .border_1()
+              .border_color(mergeTone!.fg)
+              .bg(mergeTone!.bg)
+              .text_size(10)
+              .text_color(mergeTone!.fg)
+              .child(mergeTone!.label),
+          ),
+        )
+        .when(Boolean(check && checkTone), (row) =>
+          row.child(
+            div()
+              .px(5)
+              .py(1)
+              .bg(checkTone!.bg)
+              .text_size(10)
+              .text_color(checkTone!.fg)
+              .child(`CI: ${check!.state}`),
+          ),
         )
         .when(Boolean(order.planId), (row) =>
           row.child(
@@ -163,7 +193,7 @@ export const renderSelectedDetail = (
               .child(issueUrl ? `Issue ${issueRef} ↗` : `Issue ${issueRef}`),
           ),
         )
-        .when(Boolean(order.prUrl), (row) =>
+        .when(Boolean(prUrl), (row) =>
           row.child(
             div()
               .id(`pr-url-${order.slug}`)
@@ -171,15 +201,15 @@ export const renderSelectedDetail = (
               .text_color(p.kin)
               .cursor_pointer()
               .hover((s) => s.text_color(p.ink))
-              .on_click(() => facade.openUrl(order.prUrl!))
-              .child(order.prUrl),
+              .on_click(() => facade.openUrl(prUrl!))
+              .child(prUrl!),
           ),
         )
         .child(div().flex_1())
-        .when(canPreview, (row) =>
+        .when(Boolean(prUrl), (row) =>
           row.child(
-            button(`preview-pr-${order.slug}`, 'Preview PR', p, (_e, cx) =>
-              onOpenPrPreview(order, cx),
+            button(`open-pr-${order.slug}`, 'Open PR ↗', p, () =>
+              facade.openUrl(prUrl!),
             ),
           ),
         )
@@ -187,7 +217,7 @@ export const renderSelectedDetail = (
           row.child(
             button(
               `rebase-${order.slug}`,
-              'Rebase',
+              'AI Rebase',
               p,
               (_e, cx) =>
                 runAsync(cx, (notify) =>

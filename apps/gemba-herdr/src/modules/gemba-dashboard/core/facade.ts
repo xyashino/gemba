@@ -15,7 +15,6 @@ import type {
   MachineId,
   MachinePickerState,
   MachineSession,
-  MergeMethod,
   OrderItem,
   StatsRange,
 } from '../domain/models.ts';
@@ -38,15 +37,6 @@ import {
   promoteToMachine,
   unlockFailedPromotion,
 } from './actions/promote.ts';
-import {
-  cancelPreviewMerge,
-  closePrPreview,
-  openPrPreview,
-  openPreviewUrl,
-  setPreviewMergeMethod,
-  triggerPreviewMerge,
-  triggerPreviewRebase,
-} from './actions/pr-preview.ts';
 import {
   loadOrderDetail,
   type RefreshOptions,
@@ -143,16 +133,6 @@ export type DashboardFacade = {
   togglePlanCollapsed: (key: string) => void;
   selectInboxIssue: (issueNumber: number) => void;
   armConfirm: (key: string | null) => void;
-  openPrPreview: (order: OrderItem, notify: () => void) => Promise<void>;
-  closePrPreview: () => void;
-  setPreviewMergeMethod: (method: MergeMethod) => void;
-  cancelPreviewMerge: () => void;
-  triggerPreviewMerge: (notify: () => void) => Promise<void>;
-  triggerPreviewRebase: (notify: () => void) => Promise<void>;
-  openPreviewUrl: (
-    url: string | null | undefined,
-    notify: () => void,
-  ) => Promise<void>;
 };
 
 export const createDashboardFacade = (
@@ -286,7 +266,6 @@ export const createDashboardFacade = (
       store.state.lastInboxAt = null;
       store.state.lastOpenPrsAt = null;
       store.state.lastSyncAt = null;
-      store.state.prPreview = null;
       store.state.connection = transitionConnection(store.state.connection, {
         type: 'disconnect',
       });
@@ -389,12 +368,5 @@ export const createDashboardFacade = (
     armConfirm: (key) => {
       store.state.confirmKey = key;
     },
-    openPrPreview: (order, notify) => openPrPreview(store, repo, order, notify),
-    closePrPreview: () => closePrPreview(store),
-    setPreviewMergeMethod: (method) => setPreviewMergeMethod(store, method),
-    cancelPreviewMerge: () => cancelPreviewMerge(store),
-    triggerPreviewMerge: (notify) => triggerPreviewMerge(store, repo, notify),
-    triggerPreviewRebase: (notify) => triggerPreviewRebase(store, repo, notify),
-    openPreviewUrl: (url, notify) => openPreviewUrl(store, repo, url, notify),
   };
 };

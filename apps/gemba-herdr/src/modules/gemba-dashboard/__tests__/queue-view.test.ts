@@ -75,6 +75,7 @@ import type {
   InboxIssue,
   OrderItem,
 } from '../domain/models.ts';
+import { renderHistory } from '../presentation/history-view.ts';
 import { renderAwaitingColumn } from '../presentation/queue/awaiting-column.ts';
 import { renderSelectedInboxDetail } from '../presentation/queue/inbox-detail.ts';
 import { renderKanbanColumn } from '../presentation/queue/kanban-column.ts';
@@ -175,13 +176,6 @@ const createFacade = (stateOverrides: Partial<DashboardState> = {}) => {
     togglePlanCollapsed,
     selectInboxIssue,
     armConfirm,
-    openPrPreview: async () => {},
-    closePrPreview: () => {},
-    setPreviewMergeMethod: () => {},
-    cancelPreviewMerge: () => {},
-    triggerPreviewMerge: async () => {},
-    triggerPreviewRebase: async () => {},
-    openPreviewUrl: async () => {},
   };
   return {
     facade,
@@ -280,7 +274,6 @@ describe('queue presentation helpers', () => {
 
   it('renders kanban column empty state and populated card count', () => {
     const { facade } = createFacade();
-    const onOpenPrPreview = vi.fn();
     const empty = asMock(
       renderKanbanColumn(
         facade,
@@ -288,7 +281,6 @@ describe('queue presentation helpers', () => {
         [],
         [],
         DARK_PALETTE,
-        onOpenPrPreview,
       ),
     );
     expect(collectText(empty)).toContain('No orders.');
@@ -306,7 +298,6 @@ describe('queue presentation helpers', () => {
         [order],
         [],
         DARK_PALETTE,
-        onOpenPrPreview,
       ),
     );
     expect(collectText(populated)).toContain('Running');
@@ -314,31 +305,34 @@ describe('queue presentation helpers', () => {
     expect(collectText(populated)).toContain('alpha');
   });
 
-  it('renders kanban card metadata, CI badge, awaiting label, and preview action', () => {
+  it('renders kanban card metadata, CI badge, mergeable badge, and Open PR link without AI Rebase when mergeable', () => {
     const { facade, toggleOrder, openUrl } = createFacade({
       checksBySlug: {
         'delivered-1': { slug: 'delivered-1', state: 'passing' },
       },
     });
-    const onOpenPrPreview = vi.fn();
     const order: OrderItem = {
       slug: 'delivered-1',
       status: 'delivered',
       title: 'Ship dashboard slim',
       line: 'standard',
+      isDraft: true,
+      mergeable: 'mergeable',
       issueNumber: 55,
       issueUrl: 'https://github.com/xyashino/gemba/issues/55',
       prNumber: 99,
       prUrl: 'https://github.com/xyashino/gemba/pull/99',
     };
-    const card = asMock(
-      renderKanbanCard(facade, order, [], DARK_PALETTE, onOpenPrPreview),
-    );
+    const card = asMock(renderKanbanCard(facade, order, [], DARK_PALETTE));
     const text = collectText(card);
     expect(text).toContain('delivered-1');
     expect(text).toContain('Ship dashboard slim');
+    expect(text).toContain('draft');
+    expect(text).toContain('mergeable');
     expect(text).toContain('CI: passing');
-    expect(text).toContain('Preview PR');
+    expect(text).toContain('Open PR ↗');
+    expect(text).not.toContain('Preview PR');
+    expect(findById(card, 'card-rebase-delivered-1')).toBeUndefined();
 
     const cx = createCx();
     findById(card, 'order-delivered-1')?.onClick?.(undefined, cx);
@@ -353,12 +347,91 @@ describe('queue presentation helpers', () => {
     findById(card, 'card-pr-delivered-1')?.onClick?.(undefined, cx);
     expect(openUrl).toHaveBeenCalledWith(order.prUrl);
 
-    findById(card, 'card-preview-pr-delivered-1')?.onClick?.(undefined, cx);
-    expect(onOpenPrPreview).toHaveBeenCalledWith(order, cx);
+    openUrl.mockClear();
+    toggleOrder.mockClear();
+    const openCx = createCx();
+    findById(card, 'card-open-pr-delivered-1')?.onClick?.(undefined, openCx);
+    expect(openCx.stop_propagation).toHaveBeenCalled();
+    expect(openUrl).toHaveBeenCalledWith(order.prUrl);
+    expect(toggleOrder).not.toHaveBeenCalled();
   });
 
-  it('renders selected order detail with steps, preview, rebase, and close actions', () => {
+  it('shows AI Rebase on conflicting delivered card, stops propagation, and disables when busy', () => {
+    const order: OrderItem = {
+      slug: 'conflict-1',
+      status: 'delivered',
+      title: 'Conflicting PR',
+      prNumber: 123,
+      prUrl: 'https://github.com/xyashino/gemba/pull/123',
+      mergeable: 'conflicting',
+    };
+    const { facade, act, toggleOrder } = createFacade();
+    const card = asMock(renderKanbanCard(facade, order, [], DARK_PALETTE));
+    const text = collectText(card);
+    expect(text).toContain('conflicting');
+    expect(text).toContain('AI Rebase');
+
+    const cx = createCx();
+    findById(card, 'card-rebase-conflict-1')?.onClick?.(undefined, cx);
+    expect(cx.stop_propagation).toHaveBeenCalled();
+    expect(toggleOrder).not.toHaveBeenCalled();
+    expect(act).toHaveBeenCalledWith(
+      'Rebase conflict-1',
+      ['pr', 'rebase', 'conflict-1', '--json'],
+      expect.any(Function),
+      expect.any(Object),
+    );
+
+    const busy = createFacade({ busy: 'Running action' });
+    const busyCard = asMock(
+      renderKanbanCard(busy.facade, order, [], DARK_PALETTE),
+    );
+    findById(busyCard, 'card-rebase-conflict-1')?.onClick?.(
+      undefined,
+      createCx(),
+    );
+    expect(busy.act).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsafe PR URLs on card, detail, and history rows', () => {
+    const unsafeOrder: OrderItem = {
+      slug: 'unsafe-1',
+      status: 'delivered',
+      prNumber: 12,
+      prUrl: 'javascript:alert(1)',
+    };
+    const { facade } = createFacade({
+      selectedSlug: 'unsafe-1',
+      queue: { orders: [unsafeOrder], cells: [] },
+    });
+    const card = asMock(
+      renderKanbanCard(facade, unsafeOrder, [], DARK_PALETTE),
+    );
+    expect(findById(card, 'card-open-pr-unsafe-1')).toBeUndefined();
+    const detail = asMock(
+      renderSelectedDetail(facade, unsafeOrder, DARK_PALETTE),
+    );
+    expect(findById(detail, 'open-pr-unsafe-1')).toBeUndefined();
+    expect(findById(detail, 'pr-url-unsafe-1')).toBeUndefined();
+    const unsafeHistoryOrder: OrderItem = {
+      ...unsafeOrder,
+      status: 'merged',
+    };
+    const historyFacade = createFacade({
+      selectedSlug: 'unsafe-1',
+      queue: { orders: [unsafeHistoryOrder], cells: [] },
+    }).facade;
+    const history = asMock(renderHistory(historyFacade, DARK_PALETTE));
+    expect(collectText(history)).toContain('unsafe-1');
+    expect(findById(history, 'history-open-pr-unsafe-1')).toBeUndefined();
+    expect(findById(history, 'history-pr-url-unsafe-1')).toBeUndefined();
+  });
+
+  it('renders selected order detail with status badges, Open PR, conflict-only AI Rebase, and close actions', () => {
     const { facade, act, toggleOrder, openUrl } = createFacade({
+      checksBySlug: {
+        'ord-1': { slug: 'ord-1', state: 'failing' },
+      },
       orderDetails: {
         'ord-1': {
           steps: [
@@ -373,33 +446,36 @@ describe('queue presentation helpers', () => {
         },
       },
     });
-    const onOpenPrPreview = vi.fn();
     const order: OrderItem = {
       slug: 'ord-1',
       status: 'delivered',
       title: 'Order one',
       priority: 'high',
+      isDraft: true,
+      mergeable: 'conflicting',
       issueNumber: 3,
       issueUrl: 'https://github.com/xyashino/gemba/issues/3',
       prNumber: 42,
       prUrl: 'https://github.com/xyashino/gemba/pull/42',
       body: 'Order body',
     };
-    const detail = asMock(
-      renderSelectedDetail(facade, order, DARK_PALETTE, onOpenPrPreview),
-    );
+    const detail = asMock(renderSelectedDetail(facade, order, DARK_PALETTE));
     const text = collectText(detail);
     expect(text).toContain('ord-1');
+    expect(text).toContain('draft');
+    expect(text).toContain('conflicting');
+    expect(text).toContain('CI: failing');
     expect(text).toContain('waiting on dep-1 (running)');
     expect(text).toContain('build');
     expect(text).toContain('done (1/2)');
     expect(text).toContain('Order body');
-    expect(text).toContain('Rebase');
-    expect(text).toContain('Preview PR');
+    expect(text).toContain('AI Rebase');
+    expect(text).toContain('Open PR ↗');
+    expect(text).not.toContain('Preview PR');
 
     const cx = createCx();
-    findById(detail, 'preview-pr-ord-1')?.onClick?.(undefined, cx);
-    expect(onOpenPrPreview).toHaveBeenCalledWith(order, cx);
+    findById(detail, 'open-pr-ord-1')?.onClick?.(undefined, cx);
+    expect(openUrl).toHaveBeenCalledWith(order.prUrl);
 
     findById(detail, 'rebase-ord-1')?.onClick?.(undefined, cx);
     expect(act).toHaveBeenCalledWith(
@@ -417,6 +493,37 @@ describe('queue presentation helpers', () => {
 
     findById(detail, 'detail-close-ord-1')?.onClick?.(undefined, cx);
     expect(toggleOrder).toHaveBeenCalledWith('ord-1', expect.any(Function));
+
+    const cleanDetail = asMock(
+      renderSelectedDetail(
+        facade,
+        { ...order, mergeable: 'mergeable' },
+        DARK_PALETTE,
+      ),
+    );
+    expect(findById(cleanDetail, 'rebase-ord-1')).toBeUndefined();
+  });
+
+  it('renders history row Open PR button for safe PR URL', () => {
+    const order: OrderItem = {
+      slug: 'hist-1',
+      status: 'merged',
+      prNumber: 77,
+      prUrl: 'https://github.com/xyashino/gemba/pull/77',
+    };
+    const { facade, openUrl } = createFacade({
+      selectedSlug: 'hist-1',
+      queue: { orders: [order], cells: [] },
+    });
+    const history = asMock(renderHistory(facade, DARK_PALETTE));
+    expect(collectText(history)).toContain('Open PR ↗');
+    expect(collectText(history)).not.toContain('Preview PR');
+
+    findById(history, 'history-open-pr-hist-1')?.onClick?.(
+      undefined,
+      createCx(),
+    );
+    expect(openUrl).toHaveBeenCalledWith(order.prUrl);
   });
 
   it('groups queue column orders by plan with progress, host badge, collapse toggle, and standalone items', () => {
@@ -436,7 +543,6 @@ describe('queue presentation helpers', () => {
         [orders[1]!, orders[2]!],
         [],
         DARK_PALETTE,
-        vi.fn(),
       ),
     );
     const text = collectText(col);
@@ -687,7 +793,7 @@ describe('queue presentation helpers', () => {
     };
     const { facade, act } = createFacade({ currentHost: 'vps-us' });
     const card = asMock(
-      renderKanbanCard(facade, foreignOrder, [], DARK_PALETTE, vi.fn()),
+      renderKanbanCard(facade, foreignOrder, [], DARK_PALETTE),
     );
     expect(collectText(card).join(' ')).toContain('vps-eu');
 
@@ -696,7 +802,7 @@ describe('queue presentation helpers', () => {
     expect(act).not.toHaveBeenCalled();
 
     const armedCard = asMock(
-      renderKanbanCard(facade, foreignOrder, [], DARK_PALETTE, vi.fn()),
+      renderKanbanCard(facade, foreignOrder, [], DARK_PALETTE),
     );
     findById(armedCard, 'card-unlock-foreign-task')?.onClick?.(undefined, cx);
     expect(act).toHaveBeenCalledWith(
@@ -708,13 +814,13 @@ describe('queue presentation helpers', () => {
 
     act.mockClear();
     const detail = asMock(
-      renderSelectedDetail(facade, foreignOrder, DARK_PALETTE, vi.fn()),
+      renderSelectedDetail(facade, foreignOrder, DARK_PALETTE),
     );
     findById(detail, 'cancel-foreign-task')?.onClick?.(undefined, cx);
     expect(act).not.toHaveBeenCalled();
   });
 
-  it('renders external PR cards with Preview PR and without order-only actions', () => {
+  it('renders external PR cards with Open PR link and without order-only actions', () => {
     const externalPr: OrderItem = {
       slug: 'pr-99',
       status: 'delivered',
@@ -722,27 +828,23 @@ describe('queue presentation helpers', () => {
       prNumber: 99,
       prUrl: 'https://github.com/xyashino/gemba/pull/99',
       isDraft: true,
-      mergeable: 'mergeable',
+      mergeable: 'conflicting',
       isExternalPr: true,
     };
-    const onOpenPrPreview = vi.fn();
-    const { facade } = createFacade();
-    const card = asMock(
-      renderKanbanCard(facade, externalPr, [], DARK_PALETTE, onOpenPrPreview),
-    );
+    const { facade, openUrl } = createFacade();
+    const card = asMock(renderKanbanCard(facade, externalPr, [], DARK_PALETTE));
     const cardText = collectText(card).join(' ');
     expect(cardText).toContain('PR #99');
     expect(cardText).toContain('draft');
-    findById(card, 'card-preview-pr-pr-99')?.onClick?.(undefined, createCx());
-    expect(onOpenPrPreview).toHaveBeenCalledWith(
-      externalPr,
-      expect.any(Object),
-    );
+    expect(cardText).toContain('conflicting');
+    expect(findById(card, 'card-rebase-pr-99')).toBeUndefined();
+    findById(card, 'card-open-pr-pr-99')?.onClick?.(undefined, createCx());
+    expect(openUrl).toHaveBeenCalledWith(externalPr.prUrl);
 
     const detail = asMock(
-      renderSelectedDetail(facade, externalPr, DARK_PALETTE, onOpenPrPreview),
+      renderSelectedDetail(facade, externalPr, DARK_PALETTE),
     );
-    expect(findById(detail, 'preview-pr-pr-99')).toBeDefined();
+    expect(findById(detail, 'open-pr-pr-99')).toBeDefined();
     expect(findById(detail, 'rebase-pr-99')).toBeUndefined();
     expect(findById(detail, 'cancel-pr-99')).toBeUndefined();
   });

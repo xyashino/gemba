@@ -54,10 +54,6 @@ const createMockRepo = (
   syncPrs: vi.fn(async () => ok({ updated: [] })),
   getSnapshot: vi.fn(async () => snapshotJson(1)),
   getOrderDetail: vi.fn(async () => ok({ steps: [] })),
-  getPrView: vi.fn(async () =>
-    ok({ pr: { number: 1, title: 'T', state: 'open' } }),
-  ),
-  mergePr: vi.fn(async () => ok()),
   rebasePr: vi.fn(async () => ok({ entries: [] })),
   openUrl: vi.fn(async () => ok()),
   ...overrides,

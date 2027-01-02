@@ -4,7 +4,6 @@ import {
   parseChecksMap,
   parseFirstRebaseEntry,
   parseOpenPrs,
-  parsePrView,
   parseServerHost,
   parseSnapshot,
 } from '../integration/mappers.ts';
@@ -29,13 +28,7 @@ describe('dashboard integration mappers', () => {
     expect(parseChecksMap('invalid')).toBeNull();
   });
 
-  it('parses PR view and first rebase entry safely', () => {
-    expect(parsePrView(JSON.stringify({ checks: {} }))).toBeNull();
-    expect(
-      parsePrView(
-        JSON.stringify({ pr: { number: 12, title: 'Fix', state: 'open' } }),
-      )?.pr.number,
-    ).toBe(12);
+  it('parses first rebase entry safely', () => {
     expect(
       parseFirstRebaseEntry(
         JSON.stringify({ entries: [{ status: 'failed', reason: 'conflict' }] }),

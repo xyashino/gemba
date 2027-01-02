@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit';
-import type { ElementBuilder, ViewContext } from 'gpui-kit';
+import type { ElementBuilder } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { run, spaces } from 'herdr';
 import type { HerdrSpace } from 'herdr';
@@ -13,7 +13,6 @@ import {
   filterBoardOrders,
 } from '../domain/board.ts';
 import { isImportableInboxIssue } from '../domain/format.ts';
-import type { OrderItem } from '../domain/models.ts';
 import { button } from './primitives.ts';
 import { renderAwaitingColumn } from './queue/awaiting-column.ts';
 import { renderSelectedInboxDetail } from './queue/inbox-detail.ts';
@@ -34,7 +33,6 @@ const spaceForCell = (
 export const renderQueue = (
   facade: DashboardFacade,
   p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const machines = facade.allMachines();
@@ -227,16 +225,13 @@ export const renderQueue = (
               columns[col.id],
               cells,
               p,
-              onOpenPrPreview,
               allBoardItems,
             ),
           ),
         ),
     )
     .when(Boolean(selectedOrder), (el) =>
-      el.child(
-        renderSelectedDetail(facade, selectedOrder!, p, onOpenPrPreview),
-      ),
+      el.child(renderSelectedDetail(facade, selectedOrder!, p)),
     )
     .when(Boolean(selectedInboxIssue), (el) =>
       el.child(renderSelectedInboxDetail(facade, selectedInboxIssue!, p)),

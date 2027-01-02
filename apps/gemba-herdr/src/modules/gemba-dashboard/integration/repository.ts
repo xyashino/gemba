@@ -6,12 +6,11 @@ import type {
 import {
   CHECKS_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  PR_ACTION_TIMEOUT_MS,
   PR_REBASE_TIMEOUT_MS,
   PR_SYNC_TIMEOUT_MS,
 } from '../configuration/constraints.ts';
 import { normalizeLockRef } from '../domain/claim-labels.ts';
-import type { MergeMethod, SnapshotOptions } from '../domain/models.ts';
+import type { SnapshotOptions } from '../domain/models.ts';
 import type { GembaClient } from './gemba-client.ts';
 
 const LOCK_CONFLICT_RE =
@@ -28,8 +27,6 @@ export type DashboardRepository = {
   syncPrs: () => Promise<ExecResult | null>;
   getSnapshot: (opts: SnapshotOptions) => Promise<ExecResult>;
   getOrderDetail: (slug: string) => Promise<ExecResult>;
-  getPrView: (slug: string) => Promise<ExecResult>;
-  mergePr: (slug: string, method: MergeMethod) => Promise<ExecResult>;
   rebasePr: (slug: string) => Promise<ExecResult>;
   openUrl: (url: string) => Promise<ExecResult>;
   getLocalRemoteUrl?: () => Promise<string | null>;
@@ -114,13 +111,6 @@ export const createDashboardRepository = (
       return { code: 0, stdout: snap.body, stderr: '' };
     },
     getOrderDetail: (slug) => runGemba(['order', 'show', slug, '--json']),
-    getPrView: (slug) =>
-      runLocalGemba(['pr', 'view', slug, '--json'], PR_ACTION_TIMEOUT_MS),
-    mergePr: (slug, method) =>
-      runLocalGemba(
-        ['pr', 'merge', slug, '--method', method, '--json'],
-        PR_ACTION_TIMEOUT_MS,
-      ),
     rebasePr: (slug) =>
       runLocalGemba(['pr', 'rebase', slug, '--json'], PR_REBASE_TIMEOUT_MS),
     openUrl,

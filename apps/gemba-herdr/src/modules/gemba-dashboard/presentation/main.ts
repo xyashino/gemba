@@ -1,5 +1,5 @@
 import { View, div, image } from 'gpui-kit';
-import type { ElementBuilder, FocusHandle, ViewContext } from 'gpui-kit';
+import type { ElementBuilder, ViewContext } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { checking, exec, props, spaces, theme, window } from 'herdr';
 import type { SharedMachineEntry } from '../../../shared/domain/gemba-machine.ts';
@@ -25,7 +25,6 @@ import {
   machineIdOf,
   type DashboardTarget,
   type MachineId,
-  type OrderItem,
 } from '../domain/models.ts';
 import { resolveLocalRepoCwd } from '../domain/targets.ts';
 import { createGembaClient } from '../integration/gemba-client.ts';
@@ -39,7 +38,6 @@ import { renderHeader } from './header.ts';
 import { renderHistory } from './history-view.ts';
 import { renderIncidents } from './incidents-view.ts';
 import { renderOverall } from './overall-view.ts';
-import { renderPrPreview } from './pr-preview-modal.ts';
 import { button, runAsync } from './primitives.ts';
 import { renderMachinePickerModal } from './queue/machine-picker-modal.ts';
 import { renderQueue } from './queue-view.ts';
@@ -87,7 +85,6 @@ export default class GembaDashboard extends View {
   private readonly facade: DashboardFacade;
   private readonly localExec: ExecFn;
   private hcMachines: SharedMachineEntry[] = [];
-  private previewFocus: FocusHandle | null = null;
   private lastRefreshAt = 0;
   private hiddenSinceAt: number | null = null;
 
@@ -208,14 +205,6 @@ export default class GembaDashboard extends View {
         });
       }
     });
-  }
-
-  private openPrPreview(order: OrderItem, cx: ViewContext): void {
-    if (!this.previewFocus && typeof cx.focus_handle === 'function') {
-      this.previewFocus = cx.focus_handle();
-    }
-    this.previewFocus?.focus?.();
-    runAsync(cx, (notify) => this.facade.openPrPreview(order, notify));
   }
 
   private renderConnectionBanner(): ElementBuilder | null {
@@ -386,13 +375,9 @@ export default class GembaDashboard extends View {
       state.tab === 'overall'
         ? renderOverall(this.facade, p)
         : state.tab === 'queue'
-          ? renderQueue(this.facade, p, (order, cx) =>
-              this.openPrPreview(order, cx),
-            )
+          ? renderQueue(this.facade, p)
           : state.tab === 'history'
-            ? renderHistory(this.facade, p, (order, cx) =>
-                this.openPrPreview(order, cx),
-              )
+            ? renderHistory(this.facade, p)
             : state.tab === 'activity'
               ? renderActivity(this.facade, p)
               : state.tab === 'incidents'
@@ -421,9 +406,6 @@ export default class GembaDashboard extends View {
               .when(Boolean(banner), (el) => el.child(banner))
               .child(activeView),
           ),
-      )
-      .when(Boolean(state.prPreview), (el) =>
-        el.child(renderPrPreview(this.facade, this.previewFocus, p)),
       )
       .when(Boolean(state.machinePicker), (el) => {
         const modal = renderMachinePickerModal(this.facade, p);

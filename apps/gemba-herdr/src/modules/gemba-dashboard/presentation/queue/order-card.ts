@@ -1,14 +1,16 @@
 import { div } from 'gpui-kit';
-import type { ElementBuilder, ViewContext } from 'gpui-kit';
+import type { ElementBuilder } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { REBASE_TIMEOUT_MS } from '../../configuration/constraints.ts';
 import type { Palette } from '../../configuration/palette.ts';
-import { statusTone } from '../../configuration/palette.ts';
+import { mergeableBadge, statusTone } from '../../configuration/palette.ts';
 import type { DashboardFacade } from '../../core/facade.ts';
 import { queuedAwaitingLabel } from '../../domain/board.ts';
 import {
   formatIssueRef,
   formatOrderUnlockNotice,
   isSafeHttpUrl,
+  summarizeRebase,
 } from '../../domain/format.ts';
 import type { CellSummary, OrderItem } from '../../domain/models.ts';
 import { isClaimedByOtherHost, resolveOrderHost } from '../../domain/plans.ts';
@@ -20,7 +22,6 @@ export const renderKanbanCard = (
   order: OrderItem,
   cells: readonly CellSummary[],
   p: Palette,
-  onOpenPrPreview: (order: OrderItem, cx: ViewContext) => void,
 ): ElementBuilder => {
   const { state } = facade;
   const selected = state.selectedSlug === order.slug;
@@ -28,11 +29,17 @@ export const renderKanbanCard = (
   const tone = statusTone(p, order.status);
   const check = isExternalPr ? null : (state.checksBySlug[order.slug] ?? null);
   const checkTone = check ? statusTone(p, check.state) : null;
+  const mergeTone =
+    order.mergeable && order.mergeable !== 'unknown'
+      ? mergeableBadge(p, order.mergeable)
+      : null;
   const awaitingText =
     order.status === 'queued' ? queuedAwaitingLabel(order, cells) : null;
-  const canPreview =
+  const canRebase =
+    order.status === 'delivered' &&
+    !isExternalPr &&
     Boolean(order.prNumber) &&
-    (order.status === 'delivered' || order.status === 'blocked');
+    order.mergeable === 'conflicting';
   const issueRef = formatIssueRef(order.issueNumber);
   const issueUrl = isSafeHttpUrl(order.issueUrl) ? order.issueUrl : null;
   const prUrl = isSafeHttpUrl(order.prUrl) ? order.prUrl : null;
@@ -195,17 +202,17 @@ export const renderKanbanCard = (
               .child('draft'),
           ),
         )
-        .when(Boolean(order.mergeable && order.mergeable !== 'unknown'), (el) =>
+        .when(Boolean(mergeTone), (el) =>
           el.child(
             div()
               .px(5)
               .py(1)
               .border_1()
-              .border_color(p.border)
-              .bg(p.inset)
+              .border_color(mergeTone!.fg)
+              .bg(mergeTone!.bg)
               .text_size(9.5)
-              .text_color(p.muted)
-              .child(order.mergeable ?? ''),
+              .text_color(mergeTone!.fg)
+              .child(mergeTone!.label),
           ),
         )
         .when(Boolean(machineRepoLabel), (el) =>
@@ -270,16 +277,37 @@ export const renderKanbanCard = (
             ),
           ),
         )
-        .when(canPreview, (el) =>
+        .when(Boolean(prUrl), (el) =>
+          el.child(
+            button(`card-open-pr-${order.slug}`, 'Open PR ↗', p, (e, cx) => {
+              e?.stop_propagation?.();
+              cx.stop_propagation();
+              facade.openUrl(prUrl!);
+            }),
+          ),
+        )
+        .when(canRebase, (el) =>
           el.child(
             button(
-              `card-preview-pr-${order.slug}`,
-              'Preview PR',
+              `card-rebase-${order.slug}`,
+              'AI Rebase',
               p,
-              (_e, cx) => {
+              (e, cx) => {
+                e?.stop_propagation?.();
                 cx.stop_propagation();
-                onOpenPrPreview(order, cx);
+                runAsync(cx, (notify) =>
+                  facade.act(
+                    `Rebase ${order.slug}`,
+                    ['pr', 'rebase', order.slug, '--json'],
+                    notify,
+                    {
+                      timeout: REBASE_TIMEOUT_MS,
+                      formatNotice: summarizeRebase,
+                    },
+                  ),
+                );
               },
+              { disabled: Boolean(state.busy) },
             ),
           ),
         ),
